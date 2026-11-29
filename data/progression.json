@@ -1,0 +1,52 @@
+{
+  "_comment": "局外永久加成設定。所有『圖鑑 / 鍛造 / 家園』提供的永久屬性都在這裡定義，程式只負責疊加。",
+  "base_extra_stats": {
+    "_comment": "四項基礎屬性以外、但戰鬥會用到的第二層屬性初始值。",
+    "move_speed": 100.0,
+    "crit_dmg": 2.0,
+    "damage_reduction": 0.0,
+    "hp_regen": 0.0
+  },
+
+  "permanent_bonus": {
+    "_comment": "各系統圖鑑/等級提供的永久加成。type=flat 為固定值，type=percent 為『基礎屬性 × 百分比』。",
+    "cooking": {
+      "_comment": "美食圖鑑：首次製作某道料理 → 該屬性永久加成一次（不重複）。",
+      "per_recipe_discovered": { "max_hp": 8, "hp_regen": 0.05 },
+      "milestone_every": 3,
+      "milestone_bonus": { "max_hp": 30 }
+    },
+    "mining": {
+      "_comment": "鍛造階級提供的加成；等級由 MiningSystem.forge_level 決定，數值在 mining.json 的 forge 區塊。",
+      "apply_from": "forge"
+    },
+    "fishing": {
+      "_comment": "魚拓圖鑑：每發現一種魚 → 該屬性永久加成；稀有魚額外一份。",
+      "per_species": { "atk_speed": 0.01, "move_speed": 2.0 },
+      "rarity_bonus": {
+        "common": {},
+        "uncommon": { "atk_speed": 0.005 },
+        "rare": { "atk_speed": 0.01, "move_speed": 3.0 },
+        "legendary": { "atk_speed": 0.02, "move_speed": 6.0 }
+      }
+    },
+    "homestead": {
+      "_comment": "訓練場：依建築等級提供 atk 百分比加成。",
+      "buildings": {
+        "training_ground": { "atk_percent_per_level": 0.03 }
+      }
+    },
+    "territory": {
+      "_comment": "神殿：依核心格數提供 max_hp 百分比加成。",
+      "core_hp_percent": 0.01
+    }
+  },
+
+  "stat_caps": {
+    "_comment": "最終屬性硬上限，避免百分比加成無限疊加。",
+    "crit_rate": 1.0,
+    "crit_dmg": 10.0,
+    "damage_reduction": 0.8,
+    "atk_speed": 5.0
+  }
+}

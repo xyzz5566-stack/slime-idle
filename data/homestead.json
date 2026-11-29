@@ -1,0 +1,159 @@
+{
+  "_comment": "家園：建築被動產出（只產農作物）+ 農地種植 + 市集（把區塊產物賣成金幣，每級賣價 +5%）。",
+  "plots": {
+    "_comment": "農地格數隨家園等級增加。",
+    "base_unlock": 3,
+    "per_level": 1,
+    "max": 9
+  },
+  "crops": [
+    {
+      "id": "wheat",
+      "name": "小麥",
+      "unlock_level": 1,
+      "grow_minutes": 30,
+      "seed_cost": {
+        "gold": 20
+      },
+      "yield": {
+        "crops": 6
+      }
+    },
+    {
+      "id": "carrot",
+      "name": "胡蘿蔔",
+      "unlock_level": 1,
+      "grow_minutes": 60,
+      "seed_cost": {
+        "gold": 35
+      },
+      "yield": {
+        "crops": 14
+      }
+    },
+    {
+      "id": "berry",
+      "name": "莓果",
+      "unlock_level": 2,
+      "grow_minutes": 120,
+      "seed_cost": {
+        "gold": 60
+      },
+      "yield": {
+        "crops": 30
+      },
+      "_comment": "移除原本的 fish 副產物：農地只產農作物。"
+    },
+    {
+      "id": "golden_melon",
+      "name": "黃金瓜",
+      "unlock_level": 3,
+      "grow_minutes": 240,
+      "seed_cost": {
+        "gold": 120
+      },
+      "yield": {
+        "crops": 120
+      },
+      "_comment": "黃金瓜只是高價農作；金幣要靠市集賣掉才有。"
+    }
+  ],
+  "buildings": [
+    {
+      "id": "well",
+      "name": "水井",
+      "unlock_level": 1,
+      "base_cost": {
+        "gold": 150,
+        "crops": 20
+      },
+      "cost_growth": 1.55,
+      "max_level": 10,
+      "per_hour": {
+        "crops": 8
+      },
+      "_comment": "每小時產出，離線也累積（上限見 collect_cap_hours）。"
+    },
+    {
+      "id": "granary",
+      "name": "穀倉",
+      "unlock_level": 1,
+      "base_cost": {
+        "gold": 220,
+        "crops": 30
+      },
+      "cost_growth": 1.6,
+      "max_level": 10,
+      "per_hour": {
+        "crops": 6
+      },
+      "_comment": "穀倉只產農作物：家園不產礦石（礦石只在礦坑）。"
+    },
+    {
+      "id": "greenhouse",
+      "name": "溫室",
+      "unlock_level": 2,
+      "base_cost": {
+        "gold": 400,
+        "crops": 25
+      },
+      "cost_growth": 1.65,
+      "max_level": 8,
+      "per_hour": {
+        "crops": 5
+      },
+      "_comment": "溫室只產農作物：魚獲只在釣魚產出。"
+    },
+    {
+      "id": "market",
+      "name": "市集",
+      "unlock_level": 3,
+      "base_cost": {
+        "gold": 800,
+        "crops": 60
+      },
+      "cost_growth": 1.7,
+      "max_level": 8,
+      "per_hour": {},
+      "sell_bonus_per_level": 0.05,
+      "_comment": "市集本身不產資源，它是把農作／魚／礦石／肉賣成金幣的地方；每升一級賣價 +5%。"
+    },
+    {
+      "id": "training_ground",
+      "name": "訓練場",
+      "unlock_level": 2,
+      "base_cost": {
+        "gold": 600,
+        "crops": 50
+      },
+      "cost_growth": 1.65,
+      "max_level": 10,
+      "per_hour": {},
+      "_comment": "訓練場不產資源，提供 atk 百分比永久加成（見 data/progression.json）。"
+    }
+  ],
+  "collect": {
+    "_comment": "被動產出最多累積幾小時，避免離線一週回來爆量。",
+    "cap_hours": 12
+  },
+  "auto": {
+    "_comment": "自動耕種：佃農等級決定自動播種/收成的間隔；只種已解鎖作物，收成直接進背包。離線只結算建築產出＋自動耕種的作物。",
+    "enabled": true,
+    "cap_hours": 8,
+    "farmer": {
+      "base_level": 1,
+      "max_level": 15,
+      "base_interval_seconds": 420,
+      "interval_decay": 0.93,
+      "min_interval_seconds": 90,
+      "base_upgrade_cost": {
+        "gold": 240,
+        "crops": 30,
+        "ore": 10
+      },
+      "cost_growth": 1.55,
+      "_plot_comment": "佃農自動耕作的額外虛擬農地數（不佔玩家手動農地）。",
+      "virtual_plots": 3
+    }
+  }
+}

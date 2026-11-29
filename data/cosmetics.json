@@ -1,0 +1,15 @@
+{
+  "_comment": "外觀清單。id 為空字串代表「不穿戴」。unlocked_by_default=true 者不需解鎖。",
+  "headwear": [
+    { "id": "", "name": "不戴", "unlocked_by_default": true, "cost": {} },
+    { "id": "hat_leaf", "name": "葉片帽", "unlocked_by_default": true, "cost": {} },
+    { "id": "hat_bow", "name": "蝴蝶結", "unlocked_by_default": false, "cost": { "heart_coins": 3 } },
+    { "id": "hat_crown", "name": "小皇冠", "unlocked_by_default": false, "cost": { "heart_coins": 8 } }
+  ],
+  "expression": [
+    { "id": "", "name": "預設", "unlocked_by_default": true, "cost": {} },
+    { "id": "happy", "name": "開心", "unlocked_by_default": true, "cost": {} },
+    { "id": "sleepy", "name": "想睡", "unlocked_by_default": false, "cost": { "heart_coins": 2 } },
+    { "id": "excited", "name": "興奮", "unlocked_by_default": false, "cost": { "heart_coins": 5 } }
+  ]
+}

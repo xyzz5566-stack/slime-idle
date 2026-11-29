@@ -1,0 +1,252 @@
+# 專案開發規範（SlimeIdle / Godot 4.5 / GDScript）
+
+> 這份文件是本專案的**唯一開發準則**。任何後續任務都必須以此為準；
+> 若規範與舊程式碼衝突，以本文件為準並順手修正舊碼。
+
+## 1. 純程式碼架構
+
+- 引擎：**Godot 4.5 stable**，語言：**純 GDScript**。
+- **嚴禁建立或修改任何 `.tscn` / `.tres` 檔案。**
+- 所有場景節點與 UI 必須完全透過 GDScript 動態生成
+  （`Control.new()`、`add_child()`、`queue_free()`）。
+- `tests/*.tscn` 是測試的啟動殼（單節點，掛 `Test*.gd`），屬於測試設施，
+  不是遊戲場景；但仍**不得**在裡面放 UI 節點或當成 UI 開發方式。
+- 唯一遊戲場景例外：`scenes/Main.tscn` 是專案的**啟動殼**（單節點，掛 `UIRoot.gd`）。
+  Godot 需要一個 main scene 才能開機，此檔不視為「建立場景」，
+  但**不得再往裡面加節點、也不得新增其他 `.tscn`**。
+- 禁止使用編輯器建的 Theme 資源；樣式一律走 `UIStyle.gd`。
+
+## 2. 直屏 UI 與字型規範
+
+- 設計基準解析度：**1080 × 1920**（Android 直屏），Web WASM 共用同一份 UI。
+- 所有動態生成的 UI 節點必須正確設定 `anchor` 與 `size_flags_horizontal` / `size_flags_vertical`，
+  確保在手機與瀏覽器上都不會擠壓或溢出。
+- 版面留白一律使用 `UIStyle.SAFE_TOP` / `SAFE_BOTTOM` / `PAD` / `GAP`，不要自己發明數字。
+- 配色與字型**只能**透過 `UIStyle` 取得：
+  - 顏色：`UIStyle.MINT` / `TEXT_LIGHT` / `CARD` … 等常數。
+  - 字型：`UIStyle.get_font()`，粗體用 `UIStyle.get_bold_font()`
+    （以 `FontVariation` 拉 `wght` 軸，軸標籤 `0x77676874`）。
+  - **禁止額外載入任何字型檔**，也禁止 `load("res://assets/fonts/...")` 直接取用。
+- 按鈕狀態會變動時，必須呼叫 `UIStyle.apply_button_style(node, bg, text_color)`
+  重新上色；只改 `text` / `disabled` 會留下「假禁用」外觀。
+
+## 3. 數據與邏輯分離
+
+- 所有配方、作物、魚種、礦石階級、建築升級消耗與數值成長公式參數，
+  一律放在 `res://data/*.json`。
+- **腳本中禁止寫死數值（Magic Numbers）**：
+  讀取時給的 fallback 必須是「明顯的預設常數」或 0，不可當成平衡數值來源。
+- 新增資料時：先改 JSON，再讓系統讀取；不要在 GDScript 裡加 `if id == "xxx"` 的特例。
+
+## 4. 存檔與 WASM 相容性
+
+- 所有持久化狀態必須經由 `GameManager` 的
+  **JSON → UTF-8 → XOR → Base64（+ `SID1` 標頭與 SHA-256 校驗）** 流程，
+  寫入 `user://savegame.dat`，並維護 `user://savegame.bak` 備援。
+- 檔案寫入 / 重新命名必須考慮 **Godot Web Export（Emscripten IndexedDB 虛擬檔案系統）**：
+  - 寫入後呼叫 `FileAccess.flush()`，確保資料真的落盤。
+  - `DirAccess.rename_absolute()` **前**若目標檔已存在，先 `DirAccess.remove_absolute()` 再 rename。
+  - rename 失敗時要有 fallback（直接覆寫主檔），不可讓存檔整個失效。
+- 任何新增的存檔欄位，都要在 `_migrate()` / `_apply_save_data()` 裡補上預設值，
+  確保舊存檔可升級。
+
+## 5. 自我驗證
+
+- 每次修改程式碼後，必須執行：
+
+```bash
+godot --headless --quit
+```
+
+  （本機為 `/tmp/Godot_v4.5-stable_linux.x86_64 --headless --path <專案> --quit`）
+  確認沒有 GDScript 語法或型別錯誤；有錯就修到乾淨再交付。
+- 動到系統邏輯時，另外跑 `tests/` 下的 headless 測試（各 `project_*.godot`）。
+- 測試前先清掉 `~/.local/share/godot/app_userdata/SlimeTest*`：
+  測試會讀到上一次執行留下的 `savegame.dat`，殘留進度會讓「初始狀態」斷言整批失敗。
+- 在暫存目錄跑測試前要先 `--import`，否則 `class_name`（`UIStyle` 等）快取不存在，
+  整份測試會以 Parse Error 失敗而不是真的執行。
+
+## 6. 命名與結構
+
+- Autoload 順序固定：`GameManager` → `StageSystem` → `CookingSystem` → `BattleSystem`
+  → `MiningSystem` → `FishingSystem` → `HomesteadSystem` → `TerritorySystem`。
+- 系統腳本放 `scripts/`，UI 放 `scripts/ui/`，頁面模組放 `scripts/ui/modules/<id>/`。
+- 新增頁面時：建 `scripts/ui/modules/<id>/module.gd`，並把路徑加進
+  `data/ui_modules.json`（Web 匯出後 `DirAccess` 無法列舉 `res://`）。
+
+## 7. 掛機面板與「玩法 / 掛機」雙頁
+
+- 四個掛機模組（`mine` / `fish` / `cook` / `home_stead`）的自動化面板
+  一律繼承 `scripts/ui/modules/shared/AutoPanel.gd`，不要各自重寫骨架。
+  子類別只覆寫 `_panel_title()`、`_systems()`、`_build_cards()`、`_refresh_all()`。
+- 同一模組若同時有手動玩法頁與掛機面板，`module.gd` 的 `PAGE_SCRIPT`
+  指向該模組的 `hub.gd`（繼承 `ModuleHub`），由它疊放兩份內容並切 `visibility`；
+  不要為了兩份內容多佔一格底部導覽。
+- `ModuleHub` 會把內層設成 `embedded = true`：`UIPage` 與 `AutoPanel` 在
+  `embedded` 時不畫自己的標題列／資源列／導覽列，也不再加一次 `PAD`
+  邊界（外框已經留過，重複會出現雙標題與兩倍縮排）。
+
+## 8. 開發用時間加速（`data/dev_config.json`）
+
+掛機遊戲的驗證成本幾乎都在「等」：等 8 小時看離線結算、等 30 分鐘看體力、
+等作物成熟。因此專案內建一個**純文字檔**控制的虛擬時鐘，正式版預設關閉。
+
+- **唯一時間來源**：`GameManager.now_unix()`。
+  任何系統、UI 想拿「現在幾點」都必須經由 `GameManager`，
+  禁止直接呼叫 `Time.get_unix_time_from_system()`（`GameManager` 內部除外）。
+  各系統既有的 `_now()` 已經是薄包裝，新程式碼照這個模式寫。
+- `dev_config.json` 的 `enabled=false` 時，`now_unix()` 完全等於系統時間，
+  行為與沒有這個功能一模一樣——**上架前確認這裡是 `false`**。
+- `time_scale`：1 真實秒 = N 遊戲秒（`_process` 依 delta 累加偏移）。
+- `warp_seconds`：啟動時一次性往前跳；採「增量」語意
+  （改成 8h 跳 8h，再改成 16h 只再跳 8h），要歸零就刪 `user://dev_clock_state.json`。
+- 偏移會寫進 `user://dev_clock_state.json`，所以關掉遊戲再開會延續，
+  不會因為重啟而讓成熟中的作物倒退。
+- 離線結算、體力回復、作物成熟、週預算換週、每日出戰鎖全部走同一個時鐘，
+  改時間就能一次驗到全部。
+
+指令（專案根目錄）：
+
+```bash
+GODOT=/tmp/Godot_v4.5-stable_linux.x86_64
+$GODOT --headless --path . -s tools/dev/dev_time.gd -- status
+$GODOT --headless --path . -s tools/dev/dev_time.gd -- on 60      # 60 倍速
+$GODOT --headless --path . -s tools/dev/dev_time.gd -- warp 8h    # 跳 8 小時
+$GODOT --headless --path . -s tools/dev/dev_time.gd -- off
+$GODOT --headless --path . -s tools/dev/dev_time.gd -- reset      # 關加速＋清存檔
+```
+
+無畫面模擬器（不開 UI、不開瀏覽器，直接在終端機看數值曲線）：
+
+```bash
+$GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
+# 產出 tools/sim/out/sim_report.md（每輪資源、等級、每小時淨收益）
+```
+
+`sim.gd` 每輪做的事等於一個真實玩家：離線 → 回來 → 領取 → 升級 → 再離線。
+它只動資料層，不會產生任何 UI，因此可以在 CI 或純終端環境跑。
+
+## 9. 經濟分區（每個區塊只產自己的東西）
+
+**唯一原則：一個資源只有一個產地。** 打怪不會掉農作物，釣魚不會噴礦石，
+家園種不出魚。跨區漏出會讓每個系統都變成裝飾（玩家不必挖礦也能有礦）。
+
+- 資源定義只在 `data/resources.json`；`ResourceDB`（Autoload，排在 `GameManager`
+  **之前**）負責讀取與查詢。新增資源 = 改 JSON，不要改程式。
+- 產地規則在 `data/resource_rules.json` 的 `producers`。系統要發資源前呼叫
+  `GameManager.add_resource_from(source_id, key, amount)`；越界會 `push_warning`
+  並忽略，不會默默寫進背包。
+- **`gold` 只由戰鬥產出**（`domain = battle`）。其他區塊的產物一律不能當錢用，
+  只能拿到市集賣（`GameManager.sell_resource()` / `sell_all_sellable()`）。
+  離線時的金幣也走同一條路：`GameManager._offline_battle_sweep()` 依關卡掉落表
+  推算「離線期間自動掃蕩幾場」，所以離線包裹的 `gold` 一定掛在 `battle` 底下。
+- 市集價目在 `data/resources.json` 的 `sell_price`（0 = 不可賣，例如金幣本身、
+  榮譽、愛心幣）。市集建築升級會提高賣價（`sell_bonus_per_level`，每級 +5%）。
+- 目前的分工：
+
+| 區塊 | 產出 | 消耗 |
+|---|---|---|
+| 戰鬥（`stage`） | **金幣**、肉類、皮革 | 體力／入場費 |
+| 挖礦（`mine`） | 礦石 | 鎬子能量、工具 |
+| 釣魚（`fish`） | 魚獲 | 體力 |
+| 家園（`home_stead`） | 農作物 | 種子、建材 |
+| 烹飪（`cook`） | 料理（可賣）、愛心幣、屬性 | 農作／魚／礦／肉 |
+| 領地（`territory`） | **只有領地榮譽** | 金幣（佔領）、榮譽（戰敗） |
+| 市集（`market`） | 把上述產物換成金幣 | 產物本身 |
+
+- 離線金幣的旋鈕只有一個：`data/balance_config.json` 的
+  `battle.offline_runs_per_hour`（每小時最多掃蕩幾場，預設 6）。
+  這個值決定離線收入上限，調高會直接讓金幣通膨（實測 5 天會從 6 萬變 44 萬）。
+
+- `stage_drops` 已廢除。舊存檔由 `ResourceDB.migrate_legacy()` 依
+  `resources.json` 的 `legacy_map`（肉 60% / 皮革 40%）轉換；測試會驗
+  「總量不變、舊 key 不殘留」。
+
+## 10. 領地爭奪（賽季制）
+
+- 一季 **5 天**（`data/territory.json` 的 `season.duration_hours = 120`），
+  `season.epoch_unix` 是第 0 季起算點。換季時地圖重開、對手重生。
+- 地圖上除了玩家，還有 `rivals.count` 個對手（目前是 AI，佔地圖四角）。
+  **真正的玩家對戰需要伺服器**；單機版用 AI 對手模擬「別人在搶」的壓力，
+  資料結構（`owners` 是 `格 → 擁有者 id`）已經可以直接換成真實玩家 id。
+- 兩種行動：
+  - **佔領**空格：花金幣，只能點相鄰我方的格，成本隨格數成長。
+  - **進攻**對手格：比「玩家戰力 vs 該對手防禦」，勝率約
+    `power / (power + defense)`，並有 `power_variance` 浮動。
+    贏了搶下該格並得榮譽，輸了掉榮譽。
+- 玩家戰力 = `GameManager.get_player_combat_stats()` 的
+  `attack × 2 + max_hp × 0.25`——所以鍛造、烹飪、圖鑑的成長會直接反映在搶地上。
+- 季末依**佔領格數**排名（同分比榮譽），發放榮譽與愛心幣，**不發其他區塊的資源**。
+- 離線跨季時，`_restore_from_save()` 必須**先結算舊賽季再清地圖**，
+  否則玩家的地盤被清掉、獎勵也跟著消失。
+- **對手會反擊**（`data/territory.json` 的 `backlash` 區塊）：
+  每 `interval_seconds` 嘗試搶一格「與自己相鄰的玩家領地」，
+  單次結算硬上限 `max_cells_per_settlement`（預設 3）。
+  離線一週回來跟離線三小時被搶的量一樣——**上限不隨時間放大**，
+  否則掛機會變成懲罰。被搶會扣 `honor_loss` 榮譽，
+  進領地頁時 `take_backlash_report()` 取一次就清空（避免重複提示）。
+
+## 11. Android 打包
+
+- Preset 在 `export_presets.cfg`（`Web` + `Android`），產物放 `build/android/`。
+- `project.godot` **必須**有 `rendering/textures/vram_compression/import_etc2_astc=true`。
+  少了它 Godot 只印 `Cannot export project ... due to configuration errors` 加一行空白，
+  完全看不出原因（已踩過兩次）。
+- 金鑰三件套（path / user / password）要嘛全給、要嘛全空，半套會驗證失敗。
+  簽章密碼用 `GODOT_ANDROID_KEYSTORE_RELEASE_*` 環境變數傳，不寫進 repo。
+- 打包指令會吃 1GB 記憶體；在資源有限的機器上先把專案複製到 `/tmp` 再匯出，
+  避免和執行中的遊戲程序搶記憶體被 OOM 砍掉。
+- `package/unique_name = com.slimeidle.game`、`minSdk 24`、`targetSdk 35`，只打 `arm64-v8a`。
+- release 金鑰：`dist/keys/release.keystore`（PKCS12、alias `slimeidle`、RSA 2048／10000 天），
+  說明在 `dist/keys/keystore-note.txt`。`dist/keys/` 已進 `.gitignore`，
+  另備份在 `projects/backups/keys/`。SHA-256：
+  `FA:2F:10:50:AD:16:13:7A:B1:F5:AE:96:07:FD:F0:ED:4B:65:DF:E9:CB:49:72:97:97:F4:29:8F:9A:5F:81:EC`
+  **這是 2026-11-29 重建的新金鑰**，舊 APK（`6e71…a124`）無法用它升級；
+  上架後不可再換，務必離線備份。
+- Android 匯出除了環境變數，還需要 `~/.config/godot/editor_settings-4.5.tres` 的
+  `export/android/java_sdk_path`／`android_sdk_path`／`debug_keystore` 三項齊備，
+  否則在 `--export-release` 前就會被 configuration errors 擋下（訊息不會指出是哪一項）。
+- Web 匯出的 `404.html` 是**部署產物**，不能是 `location.replace('./index.html')`：
+  GitHub Pages 對任何不存在的路徑都回 404.html，深層網址會自己餵自己造成
+  「一直重新載入」。`deploy/404.html` 用 sessionStorage 8 秒鎖 + `HEAD` 探測真正站台根目錄，
+  匯出 Web 後要記得 `cp deploy/404.html build/web/404.html`。
+- 測試的經濟入口是 `tests/TestEconomyRunner.gd`（`-s` 執行），**不要再為測試新增 `.tscn`**。
+
+## 12. 每日任務與圖鑑
+
+- 每日任務在 `scripts/DailySystem.gd`，任務資料在 `data/daily.json`。
+  - 事件由系統**自己訂閱**子系統訊號（`cell_dug` / `fish_shot` /
+    `battle_finished` / `slot_collected`），不要叫子系統反過來呼叫每日任務。
+  - 日期用 `GameManager.now_unix()`，跨日靠「日期字串不同」重置，不寫計時器。
+  - 獎勵**只發愛心幣**（走 `meta` 產地）。發金幣會直接和戰鬥經濟打架。
+  - 存檔區塊 `daily`；`_ensure_today()` 會補齊缺少的 quest key，
+    所以新增任務不用寫遷移。
+- 圖鑑頁在 `scripts/ui/modules/codex/`，只讀資料不改狀態：
+  魚拓來自 `FishingSystem.get_species_progress()`，美食來自
+  `GameManager.has_cooking_discovery()`，加成分解讀 `data/progression.json`
+  的 `permanent_bonus`。改加成公式時，`GameManager.get_player_combat_stats()`
+  與這一頁要一起看，否則玩家看到的數字和實際戰力會對不上。
+- **UI 重建清單時一定要 `remove_child()` 再 `queue_free()`。**
+  `queue_free()` 是延後執行，剛清掉的節點還算在 `get_child_count()` 裡，
+  會出現「明明有資料卻整張卡空白」這種極難查的 bug（踩過一次）。
+
+## 13. 關卡與內容擴充
+
+- 關卡在 `data/stages.json`、敵人在 `data/enemies.json`，目前 10 關。
+  加關卡只改 JSON：`enemy_pool` 引用敵人 id，`enemy_repeat` 讓同一批敵人重複幾輪。
+- 測試**不要寫死關卡數／敵人數**，用 `>= N` 或 `get_stage_count()` 推算，
+  否則每加內容就要改一堆測試。
+
+## 14. 音效（程式合成，不載入音檔）
+
+- `scripts/AudioSystem.gd` 在 `_ready()` 依 `data/audio.json` 合成 8 個
+  `AudioStreamWAV`（方波／三角波／雜訊 + 掃頻 + 指數衰減）。
+  **不要**新增 .wav/.ogg；改音色只改 JSON。
+- 觸發點一律由系統訊號驅動（`cell_dug` / `fish_shot` / `slot_collected` /
+  `battle_finished` / `quest_completed` / `quest_claimed`），
+  不在各 UI 按鈕裡重複寫 `play()`。
+- 播放器池 `max_concurrent`（預設 6），滿了就輪替最舊的；
+  掛機遊戲常一瞬間爆出一堆產出，全部同時播會變噪音。
+- 開關與音量存在 `user://audio_settings.cfg`（`ConfigFile`），
+  刻意不進遊戲存檔：換裝置各自記，也不影響存檔遷移。
+- 開關 UI 在外觀頁最上方。

@@ -1,0 +1,113 @@
+{
+  "_comment": "資源註冊表：唯一真相。每個資源屬於一個『產地』(domain)，系統只能產出自己 domain 的資源。新增資源只改這裡，程式與 UI 都從此讀取。sell_price = 市集每單位可換的金幣（0 = 不可賣）。",
+  "_domain_comment": "battle=戰鬥狩獵（金幣唯一來源，另有肉類與皮革）、mining=礦坑、fishing=釣魚、homestead=農作、cooking=烹飪（料理）、territory=領地爭奪、meta=系統性特殊貨幣。",
+  "resources": [
+    {
+      "id": "gold",
+      "name": "金幣",
+      "short": "金幣",
+      "domain": "battle",
+      "color": "#ffd166",
+      "show_in_bar": true,
+      "_comment": "戰鬥掉落的唯一貨幣來源。其他產物只能在市集賣掉換金幣，離線掛機則靠自動掃蕩戰鬥取得。",
+      "sell_price": 0
+    },
+    {
+      "id": "ore",
+      "name": "礦石",
+      "short": "礦石",
+      "domain": "mining",
+      "color": "#9aa7b4",
+      "show_in_bar": true,
+      "_comment": "只有礦坑產出。鍛造、部分建築與配方會消耗；多餘的可在市集賣掉。",
+      "sell_price": 2
+    },
+    {
+      "id": "fish",
+      "name": "魚獲",
+      "short": "魚",
+      "domain": "fishing",
+      "color": "#8fd8e8",
+      "show_in_bar": true,
+      "_comment": "只有釣魚產出（手動射魚 + 魚網掛機）；多餘的可在市集賣掉。",
+      "sell_price": 3
+    },
+    {
+      "id": "crops",
+      "name": "農作物",
+      "short": "農作",
+      "domain": "homestead",
+      "color": "#a8e6cf",
+      "show_in_bar": true,
+      "_comment": "只有家園農地與佃農產出；多餘的可在市集賣掉。",
+      "sell_price": 1
+    },
+    {
+      "id": "meat",
+      "name": "肉類",
+      "short": "肉",
+      "domain": "battle",
+      "color": "#ff8a7a",
+      "show_in_bar": true,
+      "_comment": "只有戰鬥掉落。烹飪的高階料理會消耗；多餘的可在市集賣掉。",
+      "sell_price": 6
+    },
+    {
+      "id": "leather",
+      "name": "皮革",
+      "short": "皮革",
+      "domain": "battle",
+      "color": "#c98a5b",
+      "show_in_bar": true,
+      "_comment": "只有戰鬥掉落。裝備與建築升級會消耗；多餘的可在市集賣掉。",
+      "sell_price": 8
+    },
+    {
+      "id": "dish",
+      "name": "料理",
+      "short": "料理",
+      "domain": "cooking",
+      "color": "#ffb86b",
+      "show_in_bar": false,
+      "sell_price": 14,
+      "_comment": "烹飪產出。自動廚房持續生產，可在市集賣成金幣；不佔主資源列以免擠掉區塊資源。"
+    },
+    {
+      "id": "war_token",
+      "name": "戰令",
+      "short": "戰令",
+      "domain": "battle",
+      "color": "#ff9e6b",
+      "show_in_bar": true,
+      "sell_price": 0,
+      "_comment": "戰鬥專屬資源（手動通關與離線掃蕩都會給）。唯一用途是進攻領地；不可賣、不可購買。"
+    },
+    {
+      "id": "honor",
+      "name": "領地榮譽",
+      "short": "榮譽",
+      "domain": "territory",
+      "color": "#b892ff",
+      "show_in_bar": true,
+      "_comment": "只有領地爭奪產出；季末依排名結算。屬於戰功，不可賣成金幣。",
+      "sell_price": 0
+    },
+    {
+      "id": "heart_coins",
+      "name": "愛心幣",
+      "short": "愛心",
+      "domain": "meta",
+      "color": "#ff9ec4",
+      "show_in_bar": true,
+      "_comment": "特殊貨幣：離線雙倍領取、外觀解鎖。不列入任何系統的常態產出，也不可賣。",
+      "sell_price": 0
+    }
+  ],
+  "legacy_map": {
+    "_comment": "舊存檔欄位遷移：stage_drops 已廢除，依此比例拆成戰鬥資源。",
+    "stage_drops": {
+      "meat": 0.6,
+      "leather": 0.4
+    }
+  }
+}

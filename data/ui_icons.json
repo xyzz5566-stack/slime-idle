@@ -1,0 +1,48 @@
+{
+  "_comment": "圓形圖示設定。目錄裡的檔案會蓋掉內建幾何圖形：把 <key>.png 或 <key>.svg 放進 assets/ui/icons/ 就會自動套用，不必改程式。圖片建議透明背景 256×256（SVG 不限尺寸）。",
+  "icons_dir": "res://assets/ui/icons",
+  "fallback": {
+    "_comment": "找不到圖檔時畫的內建圖形：圓餅圖的扇角比例。0=只剩底圓，1=整個填滿。",
+    "home": 1.0,
+    "daily": 0.72,
+    "territory": 0.55
+  },
+  "icons": {
+    "home": {
+      "label": "史萊姆",
+      "color": "#6ee7b7"
+    },
+    "daily": {
+      "label": "每日",
+      "color": "#ffd166"
+    },
+    "territory": {
+      "label": "地盤",
+      "color": "#b892ff"
+    },
+    "fish": {
+      "label": "釣魚",
+      "color": "#6ee7b7"
+    },
+    "stage": {
+      "label": "戰鬥",
+      "color": "#ff8a7a"
+    },
+    "mine": {
+      "label": "挖礦",
+      "color": "#ffd166"
+    },
+    "cook": {
+      "label": "烹飪",
+      "color": "#ffb4a2"
+    },
+    "market": {
+      "label": "市集",
+      "color": "#8ecae6"
+    },
+    "homestead": {
+      "label": "家園",
+      "color": "#a7d489"
+    }
+  }
+}

@@ -1,0 +1,686 @@
+extends Node
+
+## ============================================================================
+## HomesteadSystem.gd — 家園（資料層）
+## 建議 Autoload 名稱：HomesteadSystem（必須排在 GameManager 之後）
+##
+## 兩套獨立機制：
+##   1. 建築被動產出 —— 每棟建築有等級，每小時產資源，最多累積 cap_hours。
+##   2. 農地種植 —— 每格種一種作物，成熟後收成。
+##
+## 家園等級（homestead_level）由「建築總等級」推算，解鎖更多農地與作物。
+## 不含 UI。所有數值來自 res://data/homestead.json。
+## ============================================================================
+
+signal homestead_changed()
+signal crops_changed()
+signal buildings_changed()
+signal crop_planted(plot_index: int, crop_id: String, ready_at: float)
+signal crop_ready(plot_index: int, crop_id: String)
+signal crop_harvested(plot_index: int, crop_id: String, gained: Dictionary)
+signal building_upgraded(building_id: String, level: int)
+signal passive_collected(gained: Dictionary)
+signal level_changed(new_level: int)
+signal farmer_changed(level: int, interval_seconds: float)
+signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
+
+const CONFIG_PATH: String = "res://data/homestead.json"
+const SAVE_SECTION_ID: String = "homestead"
+
+## 農地格狀態
+const PLOT_EMPTY: int = 0
+const PLOT_GROWING: int = 1
+const PLOT_READY: int = 2
+
+var plot_base_unlock: int = 3
+var plot_per_level: int = 1
+var plot_max: int = 9
+
+var crops: Array[Dictionary] = []           ## 依 JSON 順序
+var crop_by_id: Dictionary = {}             ## id -> Dictionary
+var buildings: Array[Dictionary] = []       ## 定義
+var building_by_id: Dictionary = {}         ## id -> 定義
+var collect_cap_hours: float = 12.0
+
+var plots: Array[Dictionary] = []           ## {crop_id, ready_at}
+var building_levels: Dictionary = {}        ## id -> level
+var last_collect_ts: float = 0.0
+
+## --- 自動耕種（佃農）------------------------------------------------------
+var auto_enabled: bool = true
+var auto_cap_hours: float = 8.0
+var farmer_level: int = 1
+var farmer_max_level: int = 15
+var farmer_base_interval: float = 420.0
+var farmer_interval_decay: float = 0.93
+var farmer_min_interval: float = 90.0
+var farmer_base_cost: Dictionary = {"gold": 240, "crops": 30}
+var farmer_cost_growth: float = 1.55
+var farmer_virtual_plots: int = 3
+var auto_last_ts: float = 0.0
+
+var _gm: Node = null
+var _initialized: bool = false
+
+
+func _ready() -> void:
+	_gm = get_node_or_null("/root/GameManager")
+	_load_config()
+	_build_default_state()
+
+	if _gm != null:
+		if _gm.has_signal("game_loaded"):
+			_gm.connect("game_loaded", _on_game_loaded)
+		if _gm.has_signal("game_saving"):
+			_gm.connect("game_saving", _on_game_saving)
+		if bool(_gm.call("is_game_ready")):
+			_restore_from_save()
+
+	_initialized = true
+
+
+func _process(_delta: float) -> void:
+	_check_crops_ready()
+
+
+# ============================================================================
+# 設定
+# ============================================================================
+
+func _load_config() -> void:
+	if _gm == null:
+		return
+	var cfg: Dictionary = _gm.call("read_json_file", CONFIG_PATH) as Dictionary
+	if cfg.is_empty():
+		push_warning("HomesteadSystem: 找不到 %s，使用預設值。" % CONFIG_PATH)
+		return
+
+	var p: Dictionary = _dict(cfg, "plots")
+	plot_base_unlock = maxi(1, int(_num(p, "base_unlock", 3)))
+	plot_per_level = maxi(0, int(_num(p, "per_level", 1)))
+	plot_max = maxi(plot_base_unlock, int(_num(p, "max", 9)))
+
+	crops.clear()
+	crop_by_id.clear()
+	var crop_list: Variant = cfg.get("crops", [])
+	if typeof(crop_list) == TYPE_ARRAY:
+		for item: Variant in (crop_list as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var c: Dictionary = item as Dictionary
+			var entry := {
+				"id": str(c.get("id", "")),
+				"name": str(c.get("name", "")),
+				"unlock_level": maxi(1, int(_num(c, "unlock_level", 1))),
+				"grow_minutes": maxf(0.1, _num(c, "grow_minutes", 30.0)),
+				"seed_cost": _dict(c, "seed_cost"),
+				"yield": _dict(c, "yield"),
+			}
+			if str(entry["id"]).is_empty():
+				continue
+			crops.append(entry)
+			crop_by_id[str(entry["id"])] = entry
+
+	buildings.clear()
+	building_by_id.clear()
+	var b_list: Variant = cfg.get("buildings", [])
+	if typeof(b_list) == TYPE_ARRAY:
+		for item: Variant in (b_list as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var b: Dictionary = item as Dictionary
+			var entry := {
+				"id": str(b.get("id", "")),
+				"name": str(b.get("name", "")),
+				"unlock_level": maxi(1, int(_num(b, "unlock_level", 1))),
+				"base_cost": _dict(b, "base_cost"),
+				"cost_growth": maxf(1.0, _num(b, "cost_growth", 1.6)),
+				"max_level": maxi(1, int(_num(b, "max_level", 10))),
+				"per_hour": _dict(b, "per_hour"),
+				"sell_bonus_per_level": maxf(0.0, _num(b, "sell_bonus_per_level", 0.0)),
+			}
+			if str(entry["id"]).is_empty():
+				continue
+			buildings.append(entry)
+			building_by_id[str(entry["id"])] = entry
+
+	var col: Dictionary = _dict(cfg, "collect")
+	collect_cap_hours = maxf(0.1, _num(col, "cap_hours", 12.0))
+
+	_load_auto_config(cfg)
+
+
+func _load_auto_config(cfg: Dictionary) -> void:
+	var a: Dictionary = _dict(cfg, "auto")
+	if a.is_empty():
+		return
+	auto_enabled = bool(a.get("enabled", auto_enabled))
+	auto_cap_hours = maxf(0.1, _num(a, "cap_hours", auto_cap_hours))
+
+	var f: Dictionary = _dict(a, "farmer")
+	if not f.is_empty():
+		farmer_max_level = maxi(1, int(_num(f, "max_level", float(farmer_max_level))))
+		farmer_base_interval = maxf(10.0, _num(f, "base_interval_seconds", farmer_base_interval))
+		farmer_interval_decay = clampf(_num(f, "interval_decay", farmer_interval_decay), 0.1, 1.0)
+		farmer_min_interval = maxf(5.0, _num(f, "min_interval_seconds", farmer_min_interval))
+		farmer_cost_growth = maxf(1.01, _num(f, "cost_growth", farmer_cost_growth))
+		farmer_virtual_plots = maxi(1, int(_num(f, "virtual_plots", float(farmer_virtual_plots))))
+		var base_cost: Variant = f.get("base_upgrade_cost", {})
+		if typeof(base_cost) == TYPE_DICTIONARY:
+			farmer_base_cost = (base_cost as Dictionary).duplicate(true)
+
+
+func _build_default_state() -> void:
+	for b: Dictionary in buildings:
+		if not building_levels.has(str(b["id"])):
+			building_levels[str(b["id"])] = 1 if str(b["id"]) == "well" else 0
+
+	# 農地：至少 1 格（well 起始就有 1 級，家園等級 = 1 + 其他建築）
+	var target := get_plot_count()
+	while plots.size() < target:
+		plots.append({"crop_id": "", "ready_at": 0.0})
+	if last_collect_ts <= 0.0:
+		last_collect_ts = _now()
+
+
+# ============================================================================
+# 等級 / 農地數量
+# ============================================================================
+
+## 家園等級 = 1 + 所有建築等級總和（不含初始贈送的水井 1 級）。
+func get_level() -> int:
+	var total := 0
+	for id: Variant in building_levels.keys():
+		total += int(building_levels[id])
+	return maxi(1, total)
+
+
+func get_plot_count() -> int:
+	var lv := get_level()
+	var count := plot_base_unlock + (lv - 1) * plot_per_level
+	return clampi(count, 1, plot_max)
+
+
+func _sync_plots() -> void:
+	var target := get_plot_count()
+	while plots.size() < target:
+		plots.append({"crop_id": "", "ready_at": 0.0})
+	# 只增不減：縮減會讓種好的作物消失
+
+
+# ============================================================================
+# 農地
+# ============================================================================
+
+func get_plot_state(index: int) -> int:
+	if index < 0 or index >= plots.size():
+		return PLOT_EMPTY
+	var p: Dictionary = plots[index]
+	if str(p.get("crop_id", "")).is_empty():
+		return PLOT_EMPTY
+	return PLOT_READY if _now() >= float(p.get("ready_at", 0.0)) else PLOT_GROWING
+
+
+func get_plot(index: int) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {}
+	return (plots[index] as Dictionary).duplicate()
+
+
+func can_plant(index: int, crop_id: String) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {"ok": false, "reason": "沒有這塊農地"}
+	if not crop_by_id.has(crop_id):
+		return {"ok": false, "reason": "未知作物"}
+	if get_plot_state(index) != PLOT_EMPTY:
+		return {"ok": false, "reason": "這塊地已經在種東西"}
+
+	var crop: Dictionary = crop_by_id[crop_id] as Dictionary
+	if get_level() < int(crop["unlock_level"]):
+		return {"ok": false, "reason": "家園等級不足（需 %d）" % int(crop["unlock_level"])}
+
+	var cost: Dictionary = crop["seed_cost"] as Dictionary
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "種子成本不足"}
+
+	return {"ok": true}
+
+
+func plant(index: int, crop_id: String) -> Dictionary:
+	var check := can_plant(index, crop_id)
+	if not bool(check.get("ok", false)):
+		return check
+
+	var crop: Dictionary = crop_by_id[crop_id] as Dictionary
+	var cost: Dictionary = crop["seed_cost"] as Dictionary
+	if _gm != null:
+		for key: Variant in cost.keys():
+			if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+				return {"ok": false, "reason": "資源不足"}
+
+	var ready_at := _now() + float(crop["grow_minutes"]) * 60.0
+	plots[index] = {"crop_id": crop_id, "ready_at": ready_at}
+	crop_planted.emit(index, crop_id, ready_at)
+	crops_changed.emit()
+	homestead_changed.emit()
+	return {"ok": true, "ready_at": ready_at}
+
+
+func harvest(index: int) -> Dictionary:
+	if get_plot_state(index) != PLOT_READY:
+		return {"ok": false, "reason": "還沒成熟"}
+
+	var p: Dictionary = plots[index]
+	var crop_id := str(p.get("crop_id", ""))
+	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
+	if crop.is_empty():
+		plots[index] = {"crop_id": "", "ready_at": 0.0}
+		return {"ok": false, "reason": "作物資料遺失"}
+
+	var gained: Dictionary = {}
+	var y: Dictionary = crop["yield"] as Dictionary
+	for key: Variant in y.keys():
+		gained[str(key)] = int(y[key])
+
+	if _gm != null:
+		for key: Variant in gained.keys():
+			_gm.call("add_resource_from", "homestead", str(key), int(gained[key]))
+
+	plots[index] = {"crop_id": "", "ready_at": 0.0}
+	crop_harvested.emit(index, crop_id, gained)
+	crops_changed.emit()
+	homestead_changed.emit()
+	return {"ok": true, "gained": gained, "crop": crop}
+
+
+func _check_crops_ready() -> void:
+	# 只發「剛成熟」的通知，不重複發
+	for i in range(plots.size()):
+		var p: Dictionary = plots[i]
+		var crop_id := str(p.get("crop_id", ""))
+		if crop_id.is_empty():
+			continue
+		var ready_at := float(p.get("ready_at", 0.0))
+		if ready_at <= 0.0:
+			continue
+		if _now() >= ready_at and not bool(p.get("notified", false)):
+			p["notified"] = true
+			crop_ready.emit(i, crop_id)
+			crops_changed.emit()
+
+
+func seconds_to_ready(index: int) -> int:
+	if index < 0 or index >= plots.size():
+		return 0
+	var p: Dictionary = plots[index]
+	if str(p.get("crop_id", "")).is_empty():
+		return 0
+	return maxi(0, int(ceil(float(p.get("ready_at", 0.0)) - _now())))
+
+
+# ============================================================================
+# 建築
+# ============================================================================
+
+## 舊存檔的建築 id 對應到新 id。
+## 經濟分區後「礦工小屋」「魚塘」不再產礦／魚（那違反一區一產），
+## 改成產農作物的穀倉與溫室；舊玩家的等級直接沿用，不沒收。
+const LEGACY_BUILDING_IDS: Dictionary = {
+	"mine_shed": "granary",
+	"fish_pond": "greenhouse",
+}
+
+
+func _migrate_building_id(building_id: String) -> String:
+	if LEGACY_BUILDING_IDS.has(building_id):
+		return str(LEGACY_BUILDING_IDS[building_id])
+	return building_id
+
+
+func get_building_level(building_id: String) -> int:
+	return int(building_levels.get(building_id, 0))
+
+
+func get_building_cost(building_id: String) -> Dictionary:
+	if not building_by_id.has(building_id):
+		return {}
+	var b: Dictionary = building_by_id[building_id] as Dictionary
+	var level := get_building_level(building_id)
+	var base: Dictionary = b["base_cost"] as Dictionary
+	var growth := float(b["cost_growth"])
+
+	var out: Dictionary = {}
+	for key: Variant in base.keys():
+		out[str(key)] = int(ceil(float(base[key]) * pow(growth, float(level))))
+	return out
+
+
+func can_upgrade(building_id: String) -> Dictionary:
+	if not building_by_id.has(building_id):
+		return {"ok": false, "reason": "未知建築"}
+	var b: Dictionary = building_by_id[building_id] as Dictionary
+	if get_level() < int(b["unlock_level"]):
+		return {"ok": false, "reason": "家園等級不足（需 %d）" % int(b["unlock_level"])}
+
+	var level := get_building_level(building_id)
+	if level >= int(b["max_level"]):
+		return {"ok": false, "reason": "已達最高等級"}
+
+	var cost := get_building_cost(building_id)
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_building(building_id: String) -> Dictionary:
+	var check := can_upgrade(building_id)
+	if not bool(check.get("ok", false)):
+		return check
+
+	var cost := get_building_cost(building_id)
+	if _gm != null:
+		for key: Variant in cost.keys():
+			if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+				return {"ok": false, "reason": "資源不足"}
+
+	var before_level := get_level()
+	building_levels[building_id] = get_building_level(building_id) + 1
+	_sync_plots()
+
+	building_upgraded.emit(building_id, get_building_level(building_id))
+	buildings_changed.emit()
+	homestead_changed.emit()
+
+	var after_level := get_level()
+	if after_level != before_level:
+		level_changed.emit(after_level)
+
+	return {"ok": true, "level": get_building_level(building_id)}
+
+
+## 目前每小時總產出（所有建築加總）。
+func get_hourly_output() -> Dictionary:
+	var out: Dictionary = {}
+	for b: Dictionary in buildings:
+		var id := str(b["id"])
+		var level := get_building_level(id)
+		if level <= 0:
+			continue
+		var per_hour: Dictionary = b["per_hour"] as Dictionary
+		for key: Variant in per_hour.keys():
+			out[str(key)] = int(out.get(str(key), 0)) + int(per_hour[key]) * level
+	return out
+
+
+## 市集帶來的賣價加成：所有 sell_bonus_per_level 建築的等級加成總和。
+## 市集本身不產資源——它的價值就是把礦石／魚／農作／肉賣成金幣時能多換一點。
+func get_sell_bonus() -> float:
+	var bonus := 0.0
+	for b: Dictionary in buildings:
+		var per_level := float(b.get("sell_bonus_per_level", 0.0))
+		if per_level <= 0.0:
+			continue
+		bonus += per_level * float(get_building_level(str(b["id"])))
+	return bonus
+
+
+## 目前累積可領取的量（受 cap_hours 限制）。
+func get_pending_output() -> Dictionary:
+	var hourly := get_hourly_output()
+	if hourly.is_empty():
+		return {}
+
+	var now := _now()
+	var seconds := maxf(0.0, now - last_collect_ts)
+	seconds = minf(seconds, collect_cap_hours * 3600.0)
+	var hours := seconds / 3600.0
+
+	var out: Dictionary = {}
+	for key: Variant in hourly.keys():
+		var amount := int(floor(float(hourly[key]) * hours))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func collect_passive() -> Dictionary:
+	var pending := get_pending_output()
+	if pending.is_empty():
+		return {"ok": false, "reason": "還沒有可收成的產出"}
+
+	if _gm != null:
+		for key: Variant in pending.keys():
+			_gm.call("add_resource_from", "homestead", str(key), int(pending[key]))
+
+	last_collect_ts = _now()
+	passive_collected.emit(pending)
+	homestead_changed.emit()
+	return {"ok": true, "gained": pending}
+
+
+## 統一離線介面：被動建築產出（受 collect_cap_hours 限制）。
+## 只回報產出，不寫入背包——入庫統一到離線彈窗按下「領取」時做。
+func process_offline_time(elapsed_seconds: float) -> Dictionary:
+	if elapsed_seconds <= 0.0:
+		return {}
+	var hourly := get_hourly_output()
+	var hours := minf(elapsed_seconds / 3600.0, collect_cap_hours)
+	var out: Dictionary = {}
+	for key: Variant in hourly.keys():
+		var amount := int(floor(float(hourly[key]) * hours))
+		if amount > 0:
+			out[str(key)] = amount
+
+	# 佃農自動耕作：額外作物（虛擬農地，不佔玩家手動農地）。
+	var auto_rate := get_auto_rate_per_hour()
+	var auto_hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
+	for key: Variant in auto_rate.keys():
+		var amount := int(floor(float(auto_rate[key]) * auto_hours))
+		if amount > 0:
+			out[str(key)] = int(out.get(str(key), 0)) + amount
+	return out
+
+
+# ============================================================================
+# 自動耕種（佃農）
+# ============================================================================
+
+func get_farmer_interval() -> float:
+	var interval := farmer_base_interval * pow(farmer_interval_decay, float(maxi(0, farmer_level - 1)))
+	return maxf(farmer_min_interval, interval)
+
+
+func get_farmer_upgrade_cost() -> Dictionary:
+	var cost: Dictionary = {}
+	var factor := pow(farmer_cost_growth, float(maxi(0, farmer_level - 1)))
+	for key: Variant in farmer_base_cost.keys():
+		cost[str(key)] = int(round(_num(farmer_base_cost, key, 0.0) * factor))
+	return cost
+
+
+func can_upgrade_farmer() -> Dictionary:
+	if farmer_level >= farmer_max_level:
+		return {"ok": false, "reason": "佃農已滿級"}
+	var cost := get_farmer_upgrade_cost()
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_farmer() -> Dictionary:
+	var check := can_upgrade_farmer()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost: Dictionary = check.get("cost", {})
+	for key: Variant in cost.keys():
+		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+			return {"ok": false, "reason": "資源不足"}
+	farmer_level += 1
+	_gm.call("mark_dirty")
+	farmer_changed.emit(farmer_level, get_farmer_interval())
+	return {"ok": true, "level": farmer_level}
+
+
+## 佃農會種「目前解鎖的最高階作物」。
+func get_auto_crop() -> Dictionary:
+	var level := get_level()
+	var best: Dictionary = {}
+	for crop: Dictionary in crops:
+		if int(crop["unlock_level"]) <= level:
+			best = crop
+	return best
+
+
+## 每小時自動耕作產出（虛擬農地 × 每塊地收成量 ÷ 成長時間）。
+func get_auto_rate_per_hour() -> Dictionary:
+	if not auto_enabled:
+		return {}
+	var crop := get_auto_crop()
+	if crop.is_empty():
+		return {}
+	var grow_seconds := maxf(60.0, float(crop["grow_minutes"]) * 60.0)
+	var cycles_per_hour := 3600.0 / grow_seconds
+	var out: Dictionary = {}
+	var yields: Dictionary = crop["yield"] as Dictionary
+	for key: Variant in yields.keys():
+		var amount := int(floor(float(int(yields[key])) * cycles_per_hour * float(farmer_virtual_plots)))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func get_auto_pending() -> Dictionary:
+	var rate := get_auto_rate_per_hour()
+	if rate.is_empty():
+		return {}
+	var seconds := maxf(0.0, _now() - auto_last_ts)
+	seconds = minf(seconds, auto_cap_hours * 3600.0)
+	var hours := seconds / 3600.0
+	var out: Dictionary = {}
+	for key: Variant in rate.keys():
+		var amount := int(floor(float(rate[key]) * hours))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func collect_auto() -> Dictionary:
+	var pending := get_auto_pending()
+	if pending.is_empty():
+		return {"ok": false, "reason": "佃農還沒有收成"}
+	if _gm != null:
+		for key: Variant in pending.keys():
+			_gm.call("add_resource_from", "homestead", str(key), int(pending[key]))
+	auto_last_ts = _now()
+	_gm.call("mark_dirty")
+	auto_progress_changed.emit({}, get_auto_rate_per_hour())
+	return {"ok": true, "gained": pending}
+
+
+# ============================================================================
+# 存檔
+# ============================================================================
+
+func _on_game_loaded() -> void:
+	_restore_from_save()
+
+
+func _on_game_saving() -> void:
+	_push_save_section()
+
+
+func _restore_from_save() -> void:
+	if _gm == null:
+		return
+	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
+
+	building_levels.clear()
+	var saved_levels: Variant = section.get("buildings", {})
+	if typeof(saved_levels) == TYPE_DICTIONARY:
+		for key: Variant in (saved_levels as Dictionary).keys():
+			var id := _migrate_building_id(str(key))
+			var level := maxi(0, int(_num(saved_levels, key, 0.0)))
+			# 舊建築改名後等級併到新 id（取較高者，不讓玩家白花錢）。
+			building_levels[id] = maxi(int(building_levels.get(id, 0)), level)
+
+	plots.clear()
+	var saved_plots: Variant = section.get("plots", [])
+	if typeof(saved_plots) == TYPE_ARRAY:
+		for item: Variant in (saved_plots as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				plots.append({"crop_id": "", "ready_at": 0.0})
+				continue
+			var p: Dictionary = item as Dictionary
+			var crop_id := str(p.get("crop_id", ""))
+			if not crop_id.is_empty() and not crop_by_id.has(crop_id):
+				crop_id = ""
+			plots.append({
+				"crop_id": crop_id,
+				"ready_at": _num(p, "ready_at", 0.0),
+				"notified": crop_id.is_empty() or _num(p, "ready_at", 0.0) <= _now(),
+			})
+
+	last_collect_ts = _num(section, "collect_ts", _now())
+
+	farmer_level = clampi(int(_num(section, "farmer_level", float(farmer_level))), 1, farmer_max_level)
+	auto_last_ts = _num(section, "auto_ts", _now())
+	if auto_last_ts <= 0.0:
+		auto_last_ts = _now()
+	farmer_changed.emit(farmer_level, get_farmer_interval())
+
+	_build_default_state()
+	_sync_plots()
+
+	homestead_changed.emit()
+	crops_changed.emit()
+	buildings_changed.emit()
+
+
+func _push_save_section() -> void:
+	if _gm == null:
+		return
+
+	var packed_plots: Array = []
+	for p: Dictionary in plots:
+		packed_plots.append({
+			"crop_id": str(p.get("crop_id", "")),
+			"ready_at": float(p.get("ready_at", 0.0)),
+		})
+
+	_gm.call("set_save_section", SAVE_SECTION_ID, {
+		"buildings": building_levels.duplicate(),
+		"plots": packed_plots,
+		"collect_ts": last_collect_ts,
+		"farmer_level": farmer_level,
+		"auto_ts": auto_last_ts,
+	})
+
+
+# ============================================================================
+# 小工具
+# ============================================================================
+
+func _now() -> float:
+	# 一律走 GameManager 的 now_unix()：開發時的時間加速才會全系統一致。
+	# GameManager 缺席（單獨測某系統）時退回系統時間。
+	if _gm != null and _gm.has_method("now_unix"):
+		return float(_gm.call("now_unix"))
+	return Time.get_unix_time_from_system()
+
+
+func _dict(source: Dictionary, key: String) -> Dictionary:
+	var value: Variant = source.get(key, {})
+	if typeof(value) != TYPE_DICTIONARY:
+		return {}
+	return value as Dictionary
+
+
+func _num(source: Dictionary, key: Variant, fallback: float) -> float:
+	var value: Variant = source.get(key, fallback)
+	match typeof(value):
+		TYPE_FLOAT, TYPE_INT:
+			return float(value)
+		TYPE_STRING:
+			return float(str(value))
+	return fallback

@@ -1,0 +1,202 @@
+{
+  "_comment": "領地爭奪（賽季制）。每季 5 天，玩家與 rivals 們在同一張地圖上互相搶格；季末依佔領數排名結算獎勵。產出只有『領地榮譽』，不產金幣礦石。",
+  "season": {
+    "_comment": "duration_hours 決定一季長度；epoch 是第 0 季的起算點（Unix 秒）。改 epoch 會讓目前賽季重算。",
+    "duration_hours": 120,
+    "epoch_unix": 1764547200,
+    "prepare_seconds": 0,
+    "_prepare_comment": "預留給『結算後到下一季開始』的緩衝，0 = 無縫接軌。",
+    "settle_grace_hours": 24,
+    "_settle_grace_comment": "季末結算後，玩家有這麼久可以看完排名再進下一季；超過就自動開新季。"
+  },
+  "map": {
+    "_comment": "13×13 地圖。正中央 3×3 是宮殿（全圖最高積分）。玩家從左上 2×2 起步，對手從四角各 1 格。",
+    "width": 13,
+    "height": 13,
+    "start_x": 1,
+    "start_y": 1,
+    "start_size": 2,
+    "rival_starts": [
+      [
+        0,
+        12
+      ],
+      [
+        12,
+        0
+      ],
+      [
+        12,
+        12
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "palace": {
+      "x": 5,
+      "y": 5,
+      "size": 3
+    }
+  },
+  "claim": {
+    "_comment": "佔領相鄰空格的成本：base * growth^已擁有格數，上限 max_cost。",
+    "base_cost_gold": 60,
+    "cost_growth": 1.06,
+    "max_cost": 4000
+  },
+  "contest": {
+    "_comment": "搶奪：目標格若屬對手，必須『進攻』。進攻消耗 stamina_cost，勝負看玩家戰力 vs 對手防禦。勝者取得該格，敗者失去該格並掉 honor。",
+    "stamina_cost": 0,
+    "honor_reward_win": 8,
+    "honor_loss_lose": 4,
+    "defense_bonus_core": 1.35,
+    "_defense_comment": "核心格防守更強（四鄰皆同陣營）。",
+    "power_variance": 0.15,
+    "_variance_comment": "戰力浮動 ±15%，避免結果完全可預測。",
+    "rival_honor_reward_win": 5,
+    "war_token_cost": 1,
+    "_war_token_comment": "進攻任何敵方地盤或基地都要消耗戰令；佔領空格仍用金幣。"
+  },
+  "rivals": {
+    "_comment": "AI 對手：每 season 依 seed 生成，會隨時間往外擴張。expansion_seconds 是每次擴張的間隔。",
+    "count": 4,
+    "expansion_seconds": 1800,
+    "max_cells": 16,
+    "defense_power_base": 28,
+    "defense_power_per_cell": 1.0,
+    "_power_comment": "對手防禦力 = base + per_cell × 它擁有的格數。刻意壓低：玩家戰力要能慢慢追上，否則進攻永遠是自殺。",
+    "names": [
+      "鐵角族",
+      "灰羽商會",
+      "泥沼幫",
+      "遠方旅團"
+    ],
+    "_max_cells_comment": "每個對手最多 16 格（4 個對手共 64 格），留 36 格給玩家，不會整張地圖被 AI 佔滿。"
+  },
+  "income": {
+    "_comment": "每小時積分改由每塊地盤的 honor_per_hour 決定（見 parcels）；核心加成保留給「四鄰皆我方」的地盤。",
+    "per_cell": {
+      "honor": 1
+    },
+    "core_multiplier": 2.0,
+    "cap_hours": 12
+  },
+  "season_rewards": {
+    "_comment": "季末依排名發放。數值以「5 天約可賺 3.6K~18K 榮譽」為基準，獎勵要有感但不該直接翻倍資產。",
+    "by_rank": [
+      {
+        "rank": 1,
+        "honor": 8000,
+        "heart_coins": 5,
+        "title": "霸主"
+      },
+      {
+        "rank": 2,
+        "honor": 5000,
+        "heart_coins": 3,
+        "title": "諸侯"
+      },
+      {
+        "rank": 3,
+        "honor": 3000,
+        "heart_coins": 2,
+        "title": "領主"
+      },
+      {
+        "rank": 4,
+        "honor": 1500,
+        "heart_coins": 1,
+        "title": "騎士"
+      }
+    ],
+    "participation_honor": 400,
+    "_participation_comment": "沒進前四但有佔到格子的參加獎。"
+  },
+  "backlash": {
+    "_comment": "對手反擊：每隔 interval_seconds 每個對手會嘗試搶一格「與它相鄰的玩家領地」。這是領地唯一的防守壓力——沒有它，佔完地就再也沒有張力。",
+    "enabled": true,
+    "interval_seconds": 10800,
+    "chance_per_attempt": 0.35,
+    "_chance_comment": "每次嘗試的成敗機率，不是必搶。太低玩家無感，太高會讓離線變成懲罰。",
+    "max_cells_per_settlement": 3,
+    "_cap_comment": "單次結算（含離線）最多被搶幾格。硬上限：離線一週回來也不會被清盤。",
+    "honor_loss": 6,
+    "notify_cooldown_seconds": 1800,
+    "_notify_comment": "同一段時間內只提示一次，避免連續被搶時彈幕洗版。"
+  },
+  "parcels": {
+    "_comment": "地盤以「塊」為單位佔領。稀有度決定野怪血量與每小時積分：1×1 常見、2×1 少見、2×2 稀有。宮殿固定 3×3。",
+    "sizes": [
+      {
+        "w": 1,
+        "h": 1,
+        "rarity": "common",
+        "weight": 56,
+        "wild_hp": 60,
+        "honor_per_hour": 1
+      },
+      {
+        "w": 2,
+        "h": 1,
+        "rarity": "uncommon",
+        "weight": 26,
+        "wild_hp": 180,
+        "honor_per_hour": 2
+      },
+      {
+        "w": 2,
+        "h": 2,
+        "rarity": "rare",
+        "weight": 18,
+        "wild_hp": 420,
+        "honor_per_hour": 4
+      }
+    ],
+    "palace_income": 18,
+    "_palace_comment": "宮殿 3×3 每小時 18 榮譽，是整張圖最值得搶的一塊；野怪血量也最高。"
+  },
+  "bases": {
+    "_comment": "每區一座不可佔領的基地，可無限挑戰刷榮譽。防刷設計：前段只漲『成本』（戰令），後段才砍『收益』——先讓刷的人自己覺得不划算，而不是一進場就沒得玩。",
+    "cells": [
+      [
+        6,
+        0
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        12,
+        6
+      ],
+      [
+        6,
+        12
+      ]
+    ],
+    "wild_hp": 900,
+    "base_yield": 100,
+    "_yield_comment": "第 1 次挑戰的基礎榮譽 = 100。實際值見 yields / 程式 get_base_yield()。",
+    "decay": 0.93,
+    "war_token_cost": 1,
+    "_cost_comment": "每次挑戰基地消耗 1 個戰令（戰鬥產出）。",
+    "_decay_comment": "舊的等比衰減，現在只當『收益段』的補充係數（Y 次之後才啟用）。",
+    "cost_curve": {
+      "_comment": "成本曲線：前 free_runs 次維持基礎價；之後每 escalate_every 次 +1 戰令，上限 max_cost。",
+      "free_runs": 3,
+      "escalate_every": 2,
+      "max_cost": 5
+    },
+    "yield_curve": {
+      "_comment": "收益曲線：前 soft_cap 次拿全額；soft_cap 之後乘 soft_factor；hard_cap 之後再乘 hard_factor。最低 1。",
+      "soft_cap": 6,
+      "soft_factor": 0.6,
+      "hard_cap": 12,
+      "hard_factor": 0.25,
+      "min_honor": 1
+    }
+  }
+}

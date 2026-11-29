@@ -1,0 +1,229 @@
+{
+  "_comment": "魚槍射魚。rarity 決定體型、深度帶、游速與分數。魚只掉魚獲；金幣只能在市集賣魚換取。",
+  "session": {
+    "_comment": "一局 45 秒，每局開始消耗 1 點體力。體力上限 12，每 30 分鐘回 1 點。",
+    "duration_seconds": 45,
+    "stamina_max": 12,
+    "stamina_refill_minutes": 30,
+    "aim_assist_radius": 34,
+    "_aim_comment": "魚槍命中判定半徑（像素）。數值越大越好打。"
+  },
+  "fish": [
+    {
+      "id": "sardine",
+      "name": "沙丁魚",
+      "rarity": "common",
+      "size": 22,
+      "depth_band": [
+        0.1,
+        0.55
+      ],
+      "speed": 42,
+      "score": 1,
+      "drop": {
+        "fish": 1
+      },
+      "weight": 34
+    },
+    {
+      "id": "mackerel",
+      "name": "鯖魚",
+      "rarity": "common",
+      "size": 26,
+      "depth_band": [
+        0.15,
+        0.6
+      ],
+      "speed": 48,
+      "score": 2,
+      "drop": {
+        "fish": 1
+      },
+      "weight": 26
+    },
+    {
+      "id": "snapper",
+      "name": "真鯛",
+      "rarity": "uncommon",
+      "size": 32,
+      "depth_band": [
+        0.25,
+        0.72
+      ],
+      "speed": 56,
+      "score": 4,
+      "drop": {
+        "fish": 2
+      },
+      "weight": 20
+    },
+    {
+      "id": "tuna",
+      "name": "鮪魚",
+      "rarity": "uncommon",
+      "size": 44,
+      "depth_band": [
+        0.35,
+        0.82
+      ],
+      "speed": 64,
+      "score": 7,
+      "drop": {
+        "fish": 3
+      },
+      "weight": 12
+    },
+    {
+      "id": "moonfish",
+      "name": "月光魚",
+      "rarity": "rare",
+      "size": 30,
+      "depth_band": [
+        0.45,
+        0.92
+      ],
+      "speed": 74,
+      "score": 12,
+      "drop": {
+        "fish": 4
+      },
+      "weight": 6,
+      "_comment": "原本的 stage_drops 改為額外魚獲：釣魚只產魚。"
+    },
+    {
+      "id": "golden_koi",
+      "name": "黃金錦鯉",
+      "rarity": "legendary",
+      "size": 38,
+      "depth_band": [
+        0.6,
+        0.97
+      ],
+      "speed": 88,
+      "score": 25,
+      "drop": {
+        "fish": 7
+      },
+      "weight": 2,
+      "_comment": "原本的 stage_drops 改為額外魚獲：釣魚只產魚。"
+    }
+  ],
+  "spawn": {
+    "_comment": "同時最多幾隻魚在游；每隔 spawn_interval 秒嘗試補一隻。",
+    "max_alive": 7,
+    "spawn_interval": 0.9
+  },
+  "rewards": {
+    "_comment": "結算時的分數加成：每 10 分額外給幾條魚（釣魚只產魚，不換礦石）。",
+    "bonus_fish_per_10_score": 1
+  },
+  "auto": {
+    "_comment": "魚網自動捕魚：離線與掛機都只結算這條（不消耗體力、不影響手動射魚的分數）。",
+    "enabled": true,
+    "base_fish_per_hour": 18,
+    "cap_hours": 8,
+    "net_level_bonus": {
+      "_comment": "魚網升級：每級 +15% 產量。",
+      "per_level": 0.15
+    },
+    "net": {
+      "base_level": 1,
+      "max_level": 15,
+      "base_interval_seconds": 200,
+      "interval_decay": 0.93,
+      "min_interval_seconds": 45,
+      "base_upgrade_cost": {
+        "gold": 260,
+        "fish": 15
+      },
+      "cost_growth": 1.55
+    },
+    "byproducts": {
+      "_comment": "自動捕魚的副產物。釣魚只產魚；金幣只能靠戰鬥或把魚賣給市集。",
+      "gold_per_hour": 0
+    }
+  },
+  "spear": {
+    "_comment": "魚槍：真的飛出去一根魚叉，飛行中不判定。魚會繼續游，所以要打提前量（有技術）。升級吃礦石，礦坑才有意義。",
+    "base_level": 1,
+    "max_level": 10,
+    "base_travel_speed": 560,
+    "speed_per_level": 70,
+    "base_hit_radius": 30,
+    "radius_per_level": 4,
+    "base_upgrade_cost": {
+      "ore": 40
+    },
+    "cost_growth": 1.6
+  },
+  "net_throw": {
+    "_comment": "主動撒網：點按鈕後再點水面，範圍內所有魚一次入袋。冷卻刻意長，避免資源爆量。升級吃魚獲。",
+    "base_level": 1,
+    "max_level": 8,
+    "base_cooldown_seconds": 120,
+    "cooldown_decay": 0.96,
+    "min_cooldown_seconds": 70,
+    "base_radius": 150,
+    "radius_per_level": 20,
+    "score_factor": 0.5,
+    "base_upgrade_cost": {
+      "fish": 60,
+      "gold": 400
+    },
+    "cost_growth": 1.55
+  },
+  "items": {
+    "_comment": "付費道具：用愛心幣買。永久持有、疊加計算，不佔資源列。買一次永久有效，不是消耗品 —— 消耗品會讓金幣產地又回到工具身上。",
+    "currency": "heart_coins",
+    "list": [
+      {
+        "id": "wide_hook",
+        "name": "寬鉤",
+        "desc": "魚槍命中範圍 +8 px",
+        "price": 25,
+        "max_stack": 5,
+        "effect": {
+          "kind": "spear_radius",
+          "value": 8
+        },
+        "color": "#ffd166"
+      },
+      {
+        "id": "heavy_tip",
+        "name": "重铅頭",
+        "desc": "魚槍飛行速度 +60 px/s（更好打提前量）",
+        "price": 30,
+        "max_stack": 3,
+        "effect": {
+          "kind": "spear_speed",
+          "value": 60
+        },
+        "color": "#9aa7b4"
+      },
+      {
+        "id": "wide_net",
+        "name": "廣口網",
+        "desc": "撒網範圍 +25 px",
+        "price": 40,
+        "max_stack": 4,
+        "effect": {
+          "kind": "net_radius",
+          "value": 25
+        },
+        "color": "#7ee0b0"
+      },
+      {
+        "id": "spare_hook",
+        "name": "備用魚鉤",
+        "desc": "每局體力上限 +1",
+        "price": 60,
+        "max_stack": 4,
+        "effect": {
+          "kind": "stamina_max",
+          "value": 1
+        },
+        "color": "#a99cff"
+      }
+    ]
+  }
+}

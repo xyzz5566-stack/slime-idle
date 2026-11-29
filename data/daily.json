@@ -1,0 +1,118 @@
+{
+  "_comment": "每日任務。每天 00:00（裝置本地時間）重置。event 對應系統訊號：dig=挖一格、fish=釣到一條、battle=打完一場、cook=收成一道料理。任務本身只給『分數』，分數達到里程碑才發獎勵，這樣玩家能自己決定要拿哪種材料。",
+  "_score_comment": "四項任務各 25 分，總分 100。里程碑 20/40/60 各給一個『自選材料寶箱』，100 分才給愛心幣。",
+  "quests": [
+    {
+      "id": "daily_dig",
+      "title": "挖 30 格礦",
+      "desc": "鎬子每天會回滿，挖就對了",
+      "event": "dig",
+      "target": 30,
+      "points": 25
+    },
+    {
+      "id": "daily_fish",
+      "title": "釣 20 條魚",
+      "desc": "手動射魚或魚網掛機都算",
+      "event": "fish",
+      "target": 20,
+      "points": 25
+    },
+    {
+      "id": "daily_battle",
+      "title": "出戰 3 場",
+      "desc": "順便把今天的掃蕩資格解鎖",
+      "event": "battle",
+      "target": 3,
+      "points": 25
+    },
+    {
+      "id": "daily_cook",
+      "title": "收成 2 道料理",
+      "desc": "料理可在市集換金幣，也會進美食圖鑑",
+      "event": "cook",
+      "target": 2,
+      "points": 25
+    }
+  ],
+  "material_boxes": {
+    "_comment": "寶箱內容：玩家在 UI 上挑一種材料，拿到 amount 個。只放『可量產的一般材料』，金幣與愛心幣不進寶箱。",
+    "amount_per_box": 12,
+    "choices": [
+      {
+        "id": "ore",
+        "name": "礦石"
+      },
+      {
+        "id": "fish",
+        "name": "魚獲"
+      },
+      {
+        "id": "crops",
+        "name": "農作物"
+      },
+      {
+        "id": "meat",
+        "name": "肉類"
+      },
+      {
+        "id": "leather",
+        "name": "皮革"
+      }
+    ]
+  },
+  "milestones": [
+    {
+      "id": "score_20",
+      "at": 20,
+      "kind": "material_box",
+      "title": "20 分　材料寶箱",
+      "desc": "選一種材料帶走"
+    },
+    {
+      "id": "score_40",
+      "at": 40,
+      "kind": "material_box",
+      "title": "40 分　材料寶箱",
+      "desc": "選一種材料帶走"
+    },
+    {
+      "id": "score_60",
+      "at": 60,
+      "kind": "material_box",
+      "title": "60 分　材料寶箱",
+      "desc": "選一種材料帶走"
+    },
+    {
+      "id": "score_100",
+      "at": 100,
+      "kind": "reward",
+      "title": "100 分　滿分獎勵",
+      "desc": "今天全部做完才拿得到",
+      "reward": {
+        "heart_coins": 5
+      }
+    }
+  ],
+  "_milestone_comment": "at 是分數門檻（含）。寶箱要玩家自選材料，所以不會自動發；滿分獎勵按一下就能領。",
+  "login": {
+    "_comment": "每日登入禮：每天第一次開啟遊戲自動發放，不需按領取。連續登入每天多 +1，最高 +7，斷登就回歸基礎值。連續滿 30 天另外給週期大獎，領完從第 1 天重算。",
+    "base": {
+      "heart_coins": 2
+    },
+    "streak_bonus_per_day": 1,
+    "streak_cap_days": 7,
+    "cycle_days": 30,
+    "cycle_bonus": {
+      "heart_coins": 15
+    },
+    "_cycle_comment": "連續登入第 30 天觸發的週期獎勵。給的是愛心幣，讓長期玩家能買道具或月卡。"
+  },
+  "monthly_card": {
+    "_comment": "月卡：用愛心幣買 30 天。期間內所有『每日愛心幣獎勵』（登入禮、滿分獎勵）乘以 multiplier，另外每天第一次登入再直接送 daily_heart_coins。不能疊加，重複購買只延長期限。",
+    "price": 250,
+    "duration_days": 30,
+    "multiplier": 2,
+    "daily_heart_coins": 2
+  }
+}

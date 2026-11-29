@@ -1,0 +1,16 @@
+; 階段二測試專案：複製到暫存目錄（連同 scripts/、data/、tests/）後執行
+; godot --headless --path <dir>
+config_version=5
+
+[application]
+config/name="SlimeTest2"
+run/main_scene="res://tests/MainStage2.tscn"
+config/features=PackedStringArray("4.5")
+
+[autoload]
+ResourceDB="*res://scripts/ResourceDB.gd"
+GameManager="*res://scripts/GameManager.gd"
+StageSystem="*res://scripts/StageSystem.gd"
+CookingSystem="*res://scripts/CookingSystem.gd"
+DailySystem="*res://scripts/DailySystem.gd"
+AudioSystem="*res://scripts/AudioSystem.gd"

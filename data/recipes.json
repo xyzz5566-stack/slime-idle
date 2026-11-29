@@ -1,0 +1,132 @@
+{
+  "_comment": "烹飪配方表。base_gain 為屬性成長，走後追計算；bonus_rewards 為料理產出（市集賣成金幣）與少量愛心幣。",
+  "slots": {
+    "base": 2,
+    "max": 4,
+    "unlock_per_stage": 5
+  },
+  "recipes": [
+    {
+      "id": "recipe_slime_jelly",
+      "name": "史萊姆果凍",
+      "icon": "res://assets/icons/jelly.png",
+      "unlock_stage": 0,
+      "duration_seconds": 60,
+      "cost": {
+        "crops": 5
+      },
+      "base_gain": {
+        "max_hp": 12,
+        "attack": 1
+      },
+      "bonus_rewards": {
+        "dish": 2
+      },
+      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+    },
+    {
+      "id": "recipe_berry_stew",
+      "name": "莓果燉湯",
+      "icon": "res://assets/icons/stew.png",
+      "unlock_stage": 3,
+      "duration_seconds": 300,
+      "cost": {
+        "crops": 20,
+        "fish": 5
+      },
+      "base_gain": {
+        "max_hp": 45,
+        "attack": 3
+      },
+      "bonus_rewards": {
+        "dish": 6
+      },
+      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+    },
+    {
+      "id": "recipe_iron_cookie",
+      "name": "鐵礦餅乾",
+      "icon": "res://assets/icons/cookie.png",
+      "unlock_stage": 5,
+      "duration_seconds": 900,
+      "cost": {
+        "ore": 15,
+        "crops": 10
+      },
+      "base_gain": {
+        "attack": 9,
+        "crit_rate": 0.005
+      },
+      "bonus_rewards": {
+        "dish": 14
+      },
+      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+    },
+    {
+      "id": "recipe_honey_toast",
+      "name": "蜂蜜吐司",
+      "icon": "res://assets/icons/toast.png",
+      "unlock_stage": 7,
+      "duration_seconds": 1800,
+      "cost": {
+        "crops": 40,
+        "meat": 5
+      },
+      "base_gain": {
+        "max_hp": 120,
+        "attack": 12,
+        "attack_speed": 0.05
+      },
+      "bonus_rewards": {
+        "dish": 30,
+        "heart_coins": 1
+      },
+      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+    },
+    {
+      "id": "recipe_deep_sea_soup",
+      "name": "深海濃湯",
+      "icon": "res://assets/icons/soup.png",
+      "unlock_stage": 9,
+      "duration_seconds": 3600,
+      "cost": {
+        "fish": 60,
+        "ore": 30
+      },
+      "base_gain": {
+        "max_hp": 200,
+        "attack": 30,
+        "crit_rate": 0.01
+      },
+      "bonus_rewards": {
+        "dish": 60,
+        "heart_coins": 2
+      },
+      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+    }
+  ],
+  "auto": {
+    "_comment": "自動烹飪：廚房等級決定自動開火的間隔，只煮已解鎖且材料足夠的配方。離線只結算自動烹飪產出的資源（不入屬性，屬性要靠玩家自己收成）。",
+    "enabled": true,
+    "cap_hours": 8,
+    "kitchen": {
+      "base_level": 1,
+      "max_level": 15,
+      "base_interval_seconds": 300,
+      "interval_decay": 0.92,
+      "min_interval_seconds": 60,
+      "base_upgrade_cost": {
+        "gold": 300,
+        "crops": 40
+      },
+      "cost_growth": 1.6
+    },
+    "preferred_order": [
+      "recipe_slime_jelly",
+      "recipe_berry_stew",
+      "recipe_iron_cookie",
+      "recipe_honey_toast",
+      "recipe_deep_sea_soup"
+    ]
+  }
+}

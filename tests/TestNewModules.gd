@@ -1,0 +1,643 @@
+extends Node
+
+## ============================================================================
+## TestNewModules.gd — 釣魚／家園／地盤 三系統的資料層測試
+##
+## 只驗規則與數值，不驗畫面。每項都驗具體數字。
+## ============================================================================
+
+var failures := 0
+var passes := 0
+
+var gm: Node
+var fish: Node
+var home: Node
+var terr: Node
+var daily: Node
+
+
+func check(label: String, cond: bool, extra: String = "") -> void:
+	if cond:
+		passes += 1
+		print("PASS  ", label, " ", extra)
+	else:
+		failures += 1
+		print("FAIL  ", label, " ", extra)
+
+
+func _ready() -> void:
+	gm = get_node_or_null("/root/GameManager")
+	fish = get_node_or_null("/root/FishingSystem")
+	home = get_node_or_null("/root/HomesteadSystem")
+	terr = get_node_or_null("/root/TerritorySystem")
+	daily = get_node_or_null("/root/DailySystem")
+
+	check("GameManager 存在", gm != null)
+	if gm == null:
+		_finish()
+		return
+
+	if fish != null:
+		_test_fishing()
+	else:
+		check("FishingSystem 存在", false)
+
+	if home != null:
+		_test_homestead()
+	else:
+		check("HomesteadSystem 存在", false)
+
+	if terr != null:
+		_test_territory()
+	else:
+		check("TerritorySystem 存在", false)
+
+	_test_territory_backlash()
+	_test_daily()
+	_test_login_and_card()
+	_test_codex_data()
+	_test_audio()
+	_test_offline_decay()
+	_test_offline_stage_yield()
+
+	_finish()
+
+
+## 對手反擊：玩家地盤貼到對手旁邊時，離線會被搶，且有硬上限。
+func _test_territory_backlash() -> void:
+	print("--- 領地反擊 ---")
+	if terr == null:
+		check("TerritorySystem 存在（反擊）", false)
+		return
+
+	check("反擊預設開啟", bool(terr.get("backlash_enabled")))
+	check("每格榮譽損失 > 0", int(terr.get("backlash_honor_loss")) > 0)
+
+	# 鋪一條貼著左上角對手 (0,0) 的玩家領地。
+	# 注意 (0,0) 本身要保持是對手的，否則就沒有「相鄰的敵人」可反擊。
+	var owners: Dictionary = terr.get("owners")
+	for y in range(1, 7):
+		owners["0,%d" % y] = "player"
+		owners["1,%d" % y] = "player"
+
+	var before := int(terr.call("get_owned_count"))
+	var stolen_total := 0
+	var honor_total := 0
+	for _i in range(30):
+		var rep: Dictionary = terr.call("_apply_backlash", 10800.0 * 3.0) as Dictionary
+		stolen_total += int(rep.get("count", 0))
+		honor_total += int(rep.get("honor_lost", 0))
+
+	check("連續結算會掉地", stolen_total > 0, "stolen=%d" % stolen_total)
+	check("單次不超過上限", stolen_total <= 30 * int(terr.get("backlash_max_cells")),
+		"stolen=%d cap=%d" % [stolen_total, int(terr.get("backlash_max_cells"))])
+	check("掉地伴隨榮譽損失", honor_total > 0, str(honor_total))
+	check("領地數確實減少", int(terr.call("get_owned_count")) < before,
+		"%d -> %d" % [before, int(terr.call("get_owned_count"))])
+
+	# 時間不到一個 interval 不該發生任何事。
+	var rep2: Dictionary = terr.call("_apply_backlash", 60.0) as Dictionary
+	check("時間不足不結算", rep2.is_empty(), str(rep2))
+
+
+## 每日任務：分數制（各 25 分、滿分 100）、里程碑 20/40/60 給自選材料寶箱、100 給愛心幣。
+func _test_daily() -> void:
+	print("--- DailySystem ---")
+	check("DailySystem 存在", daily != null)
+	if daily == null:
+		return
+
+	# 從乾淨的一天開始（模擬跨日）。
+	daily.set("today", "")
+	daily.set("progress", {})
+	daily.set("milestone_claimed", {})
+	daily.call("_ensure_today")
+
+	var states: Array = daily.call("get_all_states") as Array
+	check("任務清單非空", states.size() >= 3, str(states.size()))
+	check("滿分為 100", int(daily.call("get_max_score")) == 100, str(daily.call("get_max_score")))
+
+	var first: Dictionary = states[0]
+	check("初始進度 0", int(first.get("current", -1)) == 0, str(first.get("current")))
+	check("初始未完成", bool(first.get("done", true)) == false)
+	check("任務有分數欄位", int(first.get("points", 0)) > 0, str(first.get("points")))
+
+	# 分數未到時，里程碑不能領。
+	var ms_list: Array = daily.call("get_milestones") as Array
+	check("里程碑有 4 個", ms_list.size() == 4, str(ms_list.size()))
+	var early: Dictionary = daily.call("claim_milestone", "score_20") as Dictionary
+	check("0 分不能領 20 分寶箱", bool(early.get("ok", true)) == false, str(early.get("reason", "")))
+
+	# 只完成一項（25 分）→ 可領 20 分寶箱，但 40 分還不行。
+	daily.call("_add_progress", str(first.get("event", "")), int(first.get("target", 1)))
+	check("完成一項得 25 分", int(daily.call("get_score")) == 25, str(daily.call("get_score")))
+
+	var no_pick: Dictionary = daily.call("claim_milestone", "score_40") as Dictionary
+	check("25 分不能領 40 分寶箱", bool(no_pick.get("ok", true)) == false, str(no_pick.get("reason", "")))
+
+	# 寶箱：指定材料，拿到固定數量。
+	var ore_before := int(gm.inventory.get("ore", 0))
+	var box_amount := int(daily.call("get_box_amount"))
+	var got: Dictionary = daily.call("claim_milestone", "score_20", "ore") as Dictionary
+	check("20 分寶箱可領", bool(got.get("ok", false)), str(got.get("reason", "")))
+	check("寶箱拿到指定材料", int(gm.inventory.get("ore", 0)) - ore_before == box_amount,
+		"%d -> %d" % [ore_before, int(gm.inventory.get("ore", 0))])
+
+	var got2: Dictionary = daily.call("claim_milestone", "score_20", "ore") as Dictionary
+	check("寶箱不可重複領", bool(got2.get("ok", true)) == false, str(got2.get("reason", "")))
+
+	# 不指定材料時應該被擋（避免玩家白按）。
+	daily.set("milestone_claimed", {})
+	var no_mat: Dictionary = daily.call("claim_milestone", "score_20", "gold") as Dictionary
+	check("不能選金幣當寶箱", bool(no_mat.get("ok", true)) == false, str(no_mat.get("reason", "")))
+
+	# 全部做完 → 100 分，滿分獎勵給愛心幣。
+	for item: Variant in states:
+		var st: Dictionary = item as Dictionary
+		daily.call("_add_progress", str(st.get("event", "")), int(st.get("target", 1)) + 50)
+	check("全清後 100 分", int(daily.call("get_score")) == 100, str(daily.call("get_score")))
+	check("all_completed", bool(daily.call("all_completed")))
+
+	daily.set("milestone_claimed", {})
+	var heart_before := int(gm.inventory.get("heart_coins", 0))
+	var full: Dictionary = daily.call("claim_milestone", "score_100") as Dictionary
+	check("滿分獎勵可領", bool(full.get("ok", false)), str(full.get("reason", "")))
+	check("滿分給愛心幣", int(gm.inventory.get("heart_coins", 0)) > heart_before,
+		"%d -> %d" % [heart_before, int(gm.inventory.get("heart_coins", 0))])
+
+	# 跨日：分數與里程碑紀錄全部清空。
+	daily.set("today", "1970-01-01")
+	daily.call("_ensure_today")
+	check("跨日後分數歸零", int(daily.call("get_score")) == 0, str(daily.call("get_score")))
+	check("跨日後里程碑重新可領", bool(daily.call("get_milestones")[0].get("claimed", true)) == false)
+
+
+## 登入禮：連續天數累加、斷登歸零、30 天週期獎勵、月卡加倍。
+func _test_login_and_card() -> void:
+	print("--- 登入禮與月卡 ---")
+	check("DailySystem 存在", daily != null)
+	if daily == null:
+		return
+
+	daily.set("today", "")
+	daily.set("login_streak", 0)
+	daily.set("login_claimed_date", "")
+	daily.set("card_expires_ts", 0.0)
+	daily.call("_ensure_today")
+
+	var st: Dictionary = daily.call("get_login_state") as Dictionary
+	check("登入禮今天已發", bool(st.get("claimed_today", false)))
+	check("連續第 1 天", int(st.get("streak", 0)) == 1, str(st.get("streak")))
+
+	# 同一天不會再發。
+	var heart_mid := int(gm.inventory.get("heart_coins", 0))
+	daily.call("_maybe_grant_login", str(daily.get("today")))
+	check("同日不重複發登入禮", int(gm.inventory.get("heart_coins", 0)) == heart_mid)
+
+	# 連 5 天：第 5 天連續數 = 5。
+	var day := str(daily.get("today"))
+	for i in range(1, 5):
+		day = str(daily.call("_day_offset", day, 1))
+		daily.set("today", day)
+		daily.call("_maybe_grant_login", day)
+	check("連續 5 天", int(daily.get("login_streak")) == 5, str(daily.get("login_streak")))
+
+	var st5: Dictionary = daily.call("get_login_state") as Dictionary
+	var cap := int(st5.get("streak_cap", 7))
+	check("連續獎勵有上限", int(st5.get("streak", 0)) <= cap, str(st5.get("streak")))
+
+	# 斷登：跳過一天後，連續數回到 1。
+	day = str(daily.call("_day_offset", day, 2))
+	daily.set("today", day)
+	daily.call("_maybe_grant_login", day)
+	check("斷登後回第 1 天", int(daily.get("login_streak")) == 1, str(daily.get("login_streak")))
+
+	# 30 天週期：連續到 30 天會給大獎並重算。
+	daily.set("login_streak", 29)
+	daily.set("login_claimed_date", str(daily.call("_day_offset", str(daily.get("today")), -1)))
+	var heart_before := int(gm.inventory.get("heart_coins", 0))
+	daily.set("today", "")
+	daily.call("_ensure_today")
+	check("週期獎勵後連續重算", int(daily.get("login_streak")) == 1, str(daily.get("login_streak")))
+	check("週期獎勵有發愛心幣", int(gm.inventory.get("heart_coins", 0)) > heart_before)
+
+	# 月卡：買不起時要擋。
+	gm.inventory["heart_coins"] = 0
+	daily.call("mark_dirty")
+	var poor: Dictionary = daily.call("buy_card") as Dictionary
+	check("愛心幣不足不能買月卡", bool(poor.get("ok", true)) == false, str(poor.get("reason", "")))
+
+	# 有錢就能買，買完 active、天數正確。
+	var price := int(daily.get("card_price"))
+	gm.inventory["heart_coins"] = price + 10
+	var bought: Dictionary = daily.call("buy_card") as Dictionary
+	check("買月卡成功", bool(bought.get("ok", false)), str(bought.get("reason", "")))
+	check("月卡生效", bool(daily.call("is_card_active")))
+	var card: Dictionary = daily.call("get_card_state") as Dictionary
+	check("月卡剩 30 天", int(card.get("days_left", 0)) == 30, str(card.get("days_left")))
+	check("月卡扣了愛心幣", int(gm.inventory.get("heart_coins", 0)) == 10, str(gm.inventory.get("heart_coins", 0)))
+
+	# 月卡加倍：同樣的獎勵經過 _apply_card 會 ×multiplier。
+	var mult := int(daily.get("card_multiplier"))
+	var boosted: Dictionary = daily.call("_apply_card", {"heart_coins": 3}) as Dictionary
+	check("月卡讓愛心幣加倍", int(boosted.get("heart_coins", 0)) == 3 * mult, str(boosted.get("heart_coins", 0)))
+	check("月卡不影響其他資源", int((daily.call("_apply_card", {"ore": 5}) as Dictionary).get("ore", 0)) == 5)
+
+
+## 圖鑑資料：加成來源與收集清單必須對得上（UI 只負責顯示）。
+func _test_codex_data() -> void:
+	print("--- Codex data ---")
+	var score_before := 0.0
+	if gm.has_method("get_player_combat_stats"):
+		score_before = float((gm.call("get_player_combat_stats") as Dictionary).get("max_hp", 0.0))
+
+	# 首次製作 → 圖鑑登記 → 永久加成生效。
+	var recipe_id := ""
+	var cook := get_node_or_null("/root/CookingSystem")
+	if cook != null:
+		var order: Variant = cook.get("recipe_order")
+		if typeof(order) == TYPE_ARRAY and not (order as Array).is_empty():
+			recipe_id = str((order as Array)[0])
+
+	check("有料理可登記", not recipe_id.is_empty(), recipe_id)
+	if not recipe_id.is_empty():
+		check("登記前未收錄", bool(gm.call("has_cooking_discovery", recipe_id)) == false)
+		var registered: bool = bool(gm.call("register_cooking_discovery", recipe_id))
+		check("登記成功", registered)
+		check("登記後已收錄", bool(gm.call("has_cooking_discovery", recipe_id)))
+		var score_after := 0.0
+		if gm.has_method("get_player_combat_stats"):
+			score_after = float((gm.call("get_player_combat_stats") as Dictionary).get("max_hp", 0.0))
+		check("圖鑑加成進戰力", score_after > score_before, "%.1f -> %.1f" % [score_before, score_after])
+		check("重複登記無效", bool(gm.call("register_cooking_discovery", recipe_id)) == false)
+
+
+## 音效：全部由 data/audio.json 合成，不載入檔案。
+func _test_audio() -> void:
+	print("--- AudioSystem ---")
+	var audio := get_node_or_null("/root/AudioSystem")
+	check("AudioSystem 存在", audio != null)
+	if audio == null:
+		return
+
+	var ids: Array = audio.call("sfx_ids") as Array
+	check("音效已合成", ids.size() >= 6, str(ids))
+
+	# 每個音效都要有真正的取樣資料，長度也要跟 duration 對得上。
+	var streams: Dictionary = audio.get("_streams")
+	for id: Variant in ids:
+		var s: AudioStreamWAV = streams[str(id)]
+		var frames := s.data.size() / 2
+		check("音效 %s 有資料" % str(id), frames > 0, str(frames))
+		check("音效 %s 是 16-bit" % str(id), s.format == AudioStreamWAV.FORMAT_16_BITS)
+
+	# 取樣率與設定一致。
+	check("mix_rate 來自 JSON", int(audio.get("_mix_rate")) == 22050, str(audio.get("_mix_rate")))
+	# 播放器池大小受 max_concurrent 限制（避免同時爆音）。
+	check("播放器池大小", (audio.get("_players") as Array).size() == int(audio.get("_max_concurrent")),
+		str((audio.get("_players") as Array).size()))
+
+	# 開關：關閉時不播，開啟時可播。
+	audio.call("set_enabled", false)
+	check("關閉後 enabled=false", bool(audio.get("enabled")) == false)
+	audio.call("play", "tap")   # 不應丟錯
+	audio.call("set_enabled", true)
+	check("開啟後 enabled=true", bool(audio.get("enabled")) == true)
+	audio.call("play", "tap")
+	check("播放不丟錯", true)
+
+
+func _finish() -> void:
+	print("")
+	print("=== RESULT passes=%d failures=%d ===" % [passes, failures])
+	print("NEW MODULES ALL PASS" if failures == 0 else "NEW MODULES FAILURES")
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+# ===========================================================================
+# 釣魚
+# ===========================================================================
+
+func _test_fishing() -> void:
+	print("--- 釣魚 ---")
+	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
+		str((fish.get("fish_types") as Array).size()))
+	check("體力上限 12", int(fish.call("get_stamina_max")) == 12)
+	check("一局 45 秒", absf(float(fish.get("duration_seconds")) - 45.0) < 0.01)
+
+	var start_check: Dictionary = fish.call("can_start") as Dictionary
+	check("可以開始", bool(start_check.get("ok", false)), str(start_check.get("reason", "")))
+
+	var st_before := int(fish.call("get_stamina"))
+	var started: Dictionary = fish.call("start_session") as Dictionary
+	check("開始成功", bool(started.get("ok", false)))
+	check("體力扣 1", int(fish.call("get_stamina")) == st_before - 1)
+	check("狀態為進行中", int(fish.get("state")) == int(fish.get("STATE_ACTIVE")))
+
+	# 直接放一隻魚在已知位置，驗命中判定
+	fish.set("alive", [])
+	fish.set("field_size", Vector2(1000, 800))
+	fish.set("_next_id", 0)
+	fish.call("_spawn_one")
+	var alive: Array = fish.get("alive") as Array
+	check("生出一隻魚", alive.size() == 1, str(alive.size()))
+
+	if alive.size() == 1:
+		var target: Dictionary = alive[0] as Dictionary
+		var target_pos: Vector2 = fish.call("fish_position", target) as Vector2
+		var hit: Dictionary = fish.call("shoot_at", target_pos) as Dictionary
+		check("中央射擊命中", bool(hit.get("hit", false)))
+		check("命中後魚消失", (fish.get("alive") as Array).is_empty())
+
+	fish.call("_spawn_one")
+	var miss: Dictionary = fish.call("shoot_at", Vector2(5, 795)) as Dictionary
+	check("遠處射擊不中", not bool(miss.get("hit", false)))
+
+	var alive2: Array = fish.get("alive") as Array
+	if not alive2.is_empty():
+		var t2: Dictionary = alive2[0] as Dictionary
+		var p2: Vector2 = fish.call("fish_position", t2) as Vector2
+		var offset := Vector2(float(fish.get("aim_assist_radius")) * 0.6, 0)
+		var assisted: Dictionary = fish.call("shoot_at", p2 + offset) as Dictionary
+		check("瞄準輔助有效（偏移 60% 半徑仍中）", bool(assisted.get("hit", false)))
+
+	# --- 魚槍：真的飛，飛行中不判定，命中才結算 ---
+	fish.set("alive", [])
+	fish.set("spears", [])
+	fish.call("_spawn_one")
+	var swimmer: Dictionary = (fish.get("alive") as Array)[0] as Dictionary
+	var muzzle := Vector2(500, 780)
+	var aim_pos: Vector2 = fish.call("fish_position", swimmer) as Vector2
+	var fired: Dictionary = fish.call("fire_spear", muzzle, aim_pos) as Dictionary
+	check("魚槍射出成功", bool(fired.get("ok", false)))
+	check("魚槍飛行中（魚還在）", (fish.get("alive") as Array).size() == 1,
+		str((fish.get("alive") as Array).size()))
+	# 推進魚叉直到命中或飛滿距離
+	var travelled := 0
+	while not (fish.get("spears") as Array).is_empty() and travelled < 120:
+		fish.call("_move_spears", 0.02)
+		travelled += 1
+	check("魚槍命中後魚消失", (fish.get("alive") as Array).is_empty(),
+		"推進了 %d 幀" % travelled)
+
+	# 空射不該命中：往反方向打
+	fish.call("_spawn_one")
+	fish.set("spears", [])
+	fish.call("fire_spear", muzzle, Vector2(500, 0))
+	var frames := 0
+	while not (fish.get("spears") as Array).is_empty() and frames < 300:
+		fish.call("_move_spears", 0.02)
+		frames += 1
+	check("往空處射不會誤中", (fish.get("alive") as Array).size() == 1,
+		str((fish.get("alive") as Array).size()))
+
+	# --- 撒網：範圍內全抓、冷卻夠長 ---
+	fish.set("alive", [])
+	fish.call("_spawn_one")
+	fish.call("_spawn_one")
+	fish.call("_spawn_one")
+	var net_center: Vector2 = fish.call("fish_position", (fish.get("alive") as Array)[0]) as Vector2
+	var radius := float(fish.call("get_throw_net_radius"))
+	fish.set("throw_net_last_ts", 0.0)
+	var net_result: Dictionary = fish.call("throw_net", net_center) as Dictionary
+	check("撒網可用", bool(net_result.get("ok", false)))
+	check("撒網至少撈到一隻", int(net_result.get("caught", 0)) >= 1,
+		str(net_result.get("caught", 0)))
+	check("撒網冷卻 ≥ 100 秒", float(fish.call("get_throw_net_cooldown")) >= 100.0,
+		"%.0f" % float(fish.call("get_throw_net_cooldown")))
+	var again: Dictionary = fish.call("throw_net", net_center) as Dictionary
+	check("冷卻中不能再撒", not bool(again.get("ok", true)), str(again.get("reason", "")))
+	fish.set("throw_net_last_ts", 0.0)
+
+	var fish_holder: Array = []
+	fish.connect("session_ended", func(r: Dictionary) -> void: fish_holder.append(r), CONNECT_ONE_SHOT)
+	fish.call("end_session_now")
+	check("結束後回到待機", int(fish.get("state")) == int(fish.get("STATE_IDLE")))
+	check("結束回報有送出", fish_holder.size() == 1)
+
+
+# ===========================================================================
+# 家園
+# ===========================================================================
+
+func _test_homestead() -> void:
+	print("--- 家園 ---")
+	check("作物 4 種", (home.get("crops") as Array).size() == 4)
+	# 新增 training_ground（訓練場，提供 atk% 永久加成）→ 5 種。
+	check("建築 5 種", (home.get("buildings") as Array).size() == 5)
+	check("起始等級 1（水井）", int(home.call("get_level")) == 1,
+		str(int(home.call("get_level"))))
+	check("農地 3 格", int(home.call("get_plot_count")) == 3,
+		str(int(home.call("get_plot_count"))))
+
+	# 種小麥（30 分鐘）
+	gm.call("add_resource", "gold", 1000)
+	var planted: Dictionary = home.call("plant", 0, "wheat") as Dictionary
+	check("種小麥成功", bool(planted.get("ok", false)), str(planted.get("reason", "")))
+	check("該格變成生長中",
+		int(home.call("get_plot_state", 0)) == int(home.get("PLOT_GROWING")))
+
+	# 重複種同一格要失敗
+	var again: Dictionary = home.call("plant", 0, "wheat") as Dictionary
+	check("同一格重複種失敗", not bool(again.get("ok", false)))
+
+	# 成熟時間約 1800 秒
+	var secs := int(home.call("seconds_to_ready", 0))
+	check("30 分鐘成熟", secs > 1780 and secs <= 1800, str(secs))
+
+	# 強制成熟後收成
+	var plot: Dictionary = home.get("plots")[0] as Dictionary
+	plot["ready_at"] = 0.0
+	(home.get("plots") as Array)[0] = plot
+	var harvested: Dictionary = home.call("harvest", 0) as Dictionary
+	check("收成成功", bool(harvested.get("ok", false)), str(harvested.get("reason", "")))
+	var gained: Dictionary = harvested.get("gained", {}) as Dictionary
+	check("收到農作物 6", int(gained.get("crops", 0)) == 6, str(gained))
+	check("收成後變空地",
+		int(home.call("get_plot_state", 0)) == int(home.get("PLOT_EMPTY")))
+
+	# 建築升級
+	var well_cost: Dictionary = home.call("get_building_cost", "well") as Dictionary
+	check("水井成本含金幣", int(well_cost.get("gold", 0)) > 0, str(well_cost))
+
+	var lv_before := int(home.call("get_level"))
+	gm.call("add_resource", "gold", 5000)
+	gm.call("add_resource", "crops", 500)
+	var up: Dictionary = home.call("upgrade_building", "well") as Dictionary
+	check("水井升級成功", bool(up.get("ok", false)), str(up.get("reason", "")))
+	check("水井等級 +1", int(home.call("get_building_level", "well")) == 2)
+	check("家園等級提升", int(home.call("get_level")) == lv_before + 1)
+	check("升級後農地變 4 格", int(home.call("get_plot_count")) == 4,
+		str(int(home.call("get_plot_count"))))
+
+	# 被動產出
+	var hourly: Dictionary = home.call("get_hourly_output") as Dictionary
+	check("有每小時產出", not hourly.is_empty(), str(hourly))
+	check("水井產農作物", int(hourly.get("crops", 0)) == 16, str(hourly))  # 8 * lv2
+
+	# 累積 1 小時後可收成
+	home.set("last_collect_ts", float(home.call("_now")) - 3600.0)
+	var pending: Dictionary = home.call("get_pending_output") as Dictionary
+	check("累積 1 小時有產出", not pending.is_empty(), str(pending))
+	var collected: Dictionary = home.call("collect_passive") as Dictionary
+	check("收成被動產出成功", bool(collected.get("ok", false)))
+
+	# 成本隨等級遞增
+	var cost2: Dictionary = home.call("get_building_cost", "well") as Dictionary
+	check("升級後成本變高", int(cost2.get("gold", 0)) > int(well_cost.get("gold", 0)),
+		"%d -> %d" % [int(well_cost.get("gold", 0)), int(cost2.get("gold", 0))])
+
+
+# ===========================================================================
+# 地盤
+# ===========================================================================
+
+func _test_territory() -> void:
+	print("--- 地盤 ---")
+	check("地圖 13×13", int(terr.call("get_total_cells")) == 169,
+		str(int(terr.call("get_total_cells"))))
+	# 起始改為「一整塊地盤」，格數由地盤塊大小決定，不再固定 4 格。
+	check("起始擁有地盤", int(terr.call("get_owned_count")) > 0,
+		str(int(terr.call("get_owned_count"))))
+	check("起始有地盤塊", int(terr.call("get_owned_parcel_count")) >= 1,
+		str(int(terr.call("get_owned_parcel_count"))))
+
+	# 起始區已改成「一整塊地盤」，不再是固定 2×2；用實際狀態找一塊可佔領的。
+	check("起始有地盤塊", int(terr.call("get_owned_parcel_count")) >= 1,
+		str(int(terr.call("get_owned_parcel_count"))))
+
+	var claim_target := Vector2i(-1, -1)
+	for y in range(int(terr.get("height"))):
+		for x in range(int(terr.get("width"))):
+			if bool(terr.call("is_claimable", x, y)):
+				claim_target = Vector2i(x, y)
+				break
+		if claim_target.x >= 0:
+			break
+	check("找得到可佔領的地盤", claim_target.x >= 0, str(claim_target))
+	check("可佔領格屬於某塊地盤", claim_target.x < 0 or bool(terr.call("is_parcel_cell", claim_target.x, claim_target.y)))
+
+	var can: Dictionary = terr.call("can_claim", claim_target.x, claim_target.y) as Dictionary
+	check("佔領判斷成功", bool(can.get("ok", false)), str(can.get("reason", "")))
+
+	gm.call("add_resource", "gold", 100000)
+	var before_parcels := int(terr.call("get_owned_parcel_count"))
+	var claimed: Dictionary = terr.call("claim", claim_target.x, claim_target.y) as Dictionary
+	check("佔領成功", bool(claimed.get("ok", false)), str(claimed.get("reason", "")))
+	check("佔領多一塊", int(terr.call("get_owned_parcel_count")) == before_parcels + 1,
+		"%d -> %d" % [before_parcels, int(terr.call("get_owned_parcel_count"))])
+
+	# 已擁有的不能再佔
+	var dup: Dictionary = terr.call("claim", claim_target.x, claim_target.y) as Dictionary
+	check("重複佔領失敗", not bool(dup.get("ok", false)))
+
+	# 成本隨塊數上升
+	var cost_before := int(terr.call("get_claim_cost"))
+	var second := Vector2i(-1, -1)
+	for y in range(int(terr.get("height"))):
+		for x in range(int(terr.get("width"))):
+			if bool(terr.call("is_claimable", x, y)) and Vector2i(x, y) != claim_target:
+				second = Vector2i(x, y)
+				break
+		if second.x >= 0:
+			break
+	if second.x >= 0:
+		terr.call("claim", second.x, second.y)
+	var cost_after := int(terr.call("get_claim_cost"))
+	check("佔領越多成本越高", cost_after > cost_before, "%d -> %d" % [cost_before, cost_after])
+
+	# 產出：領地只產榮譽（金幣與礦石由各自區塊負責，見 data/resources.json）。
+	var hourly: Dictionary = terr.call("get_hourly_output") as Dictionary
+	check("有每小時產出", not hourly.is_empty(), str(hourly))
+	check("產出是榮譽而不是金幣", hourly.has("honor") and not hourly.has("gold"), str(hourly))
+
+	# 家園建築（含水井／穀倉／溫室）只產農作物；市集是加成型建築。
+	var home := get_node_or_null("/root/HomesteadSystem")
+	if home != null:
+		var home_hourly: Dictionary = home.call("get_hourly_output") as Dictionary
+		check("家園建築只產農作",
+			not home_hourly.has("gold") and not home_hourly.has("ore") and not home_hourly.has("fish"),
+			str(home_hourly.keys()))
+		check("市集不列入每小時產出", not home_hourly.has("gold"), str(home_hourly))
+	# 每小時積分改由地盤塊決定（1×1=1、2×1=2、2×2=4、宮殿=18）；不該等於格數。
+	var rows: Array = terr.call("get_income_breakdown") as Array
+	var expected_total := 0
+	for row: Variant in rows:
+		expected_total += int((row as Dictionary).get("honor", 0))
+	check("積分等於各地盤塊合計",
+		int(hourly.get("honor", 0)) == expected_total,
+		"%d vs %d" % [int(hourly.get("honor", 0)), expected_total])
+	check("積分明細涵蓋所有我方地盤",
+		rows.size() == int(terr.call("get_owned_parcel_count")),
+		"%d vs %d" % [rows.size(), int(terr.call("get_owned_parcel_count"))])
+
+	# 累積收成
+	terr.set("last_collect_ts", float(terr.call("_now")) - 3600.0)
+	var pending: Dictionary = terr.call("get_pending_output") as Dictionary
+	check("累積 1 小時可收成", not pending.is_empty(), str(pending))
+	var got: Dictionary = terr.call("collect_passive") as Dictionary
+	check("收成成功", bool(got.get("ok", false)))
+
+	# 存檔來回
+	terr.call("_push_save_section")
+	var section: Dictionary = gm.call("get_save_section", "territory") as Dictionary
+	check("存檔區塊存在", not section.is_empty())
+	var before_count := int(terr.call("get_owned_count"))
+	terr.set("owned", {})
+	terr.call("_restore_from_save")
+	check("存檔還原格數一致", int(terr.call("get_owned_count")) == before_count,
+		"%d vs %d" % [int(terr.call("get_owned_count")), before_count])
+
+
+## 離線收益衰減：8 小時內全額、8→12 小時遞減、12 小時後歸零。
+func _test_offline_decay() -> void:
+	var h := func(hours: float) -> float:
+		return float(gm.call("offline_effective_seconds", hours * 3600.0)) / 3600.0
+
+	check("離線 4 小時全額", absf(h.call(4.0) - 4.0) < 0.01, "%.2f" % h.call(4.0))
+	check("離線 8 小時全額", absf(h.call(8.0) - 8.0) < 0.01, "%.2f" % h.call(8.0))
+	# 8→12 是梯形：8 + 4*0.5 = 10
+	check("離線 12 小時等效 10 小時", absf(h.call(12.0) - 10.0) < 0.05, "%.2f" % h.call(12.0))
+	check("離線超過 12 小時不再增加", absf(h.call(24.0) - 10.0) < 0.05, "%.2f" % h.call(24.0))
+	check("離線 10 小時落在全額與上限之間", h.call(10.0) > 9.0 and h.call(10.0) < 10.0, "%.2f" % h.call(10.0))
+	check("單調不遞減", h.call(9.0) >= h.call(8.0) and h.call(11.0) >= h.call(10.0))
+	check("衰減倍率 <= 1", float(gm.call("offline_effective_seconds", 12.0 * 3600.0)) / (12.0 * 3600.0) <= 1.0)
+
+
+## 離線戰鬥產出：每個已解鎖關卡各自提供基礎產出，不再只挑一關掃蕩。
+func _test_offline_stage_yield() -> void:
+	var stage = get_node_or_null("/root/StageSystem")
+	if stage == null:
+		check("StageSystem 存在", false)
+		return
+
+	# 關卡資料必須有 offline_per_hour，且金幣要隨關卡遞增。
+	var ids: Array = stage.get("stage_order") as Array
+	check("關卡數量 >= 10", ids.size() >= 10, str(ids.size()))
+
+	var prev_gold := -1
+	var monotonic := true
+	for i in range(ids.size()):
+		var info: Dictionary = stage.call("get_stage_by_id", str(ids[i]))
+		var per_hour: Variant = info.get("offline_per_hour", null)
+		check("關卡有離線產出表 %s" % str(ids[i]), typeof(per_hour) == TYPE_DICTIONARY)
+		if typeof(per_hour) != TYPE_DICTIONARY:
+			continue
+		var gold := int((per_hour as Dictionary).get("gold", 0))
+		if gold < prev_gold:
+			monotonic = false
+		prev_gold = gold
+	check("離線金幣隨關卡遞增", monotonic, "最後一關 %d" % prev_gold)
+
+	# 只給已解鎖關卡的收益：第一關一定解鎖，第十關通常還沒。
+	var one_hour: Dictionary = gm.call("_offline_battle_yield", 3600.0) as Dictionary
+	check("離線產出有金幣", int(one_hour.get("gold", 0)) > 0, str(one_hour))
+	var first_gold := int(((stage.call("get_stage_by_id", str(ids[0])) as Dictionary)
+		.get("offline_per_hour", {}) as Dictionary).get("gold", 0))
+	check("只算已解鎖關卡", int(one_hour.get("gold", 0)) >= first_gold, str(one_hour))
+
+	# 兩小時的產出必須是兩倍（線性）。
+	var two_hours: Dictionary = gm.call("_offline_battle_yield", 7200.0) as Dictionary
+	check("離線產出隨時間線性",
+		int(two_hours.get("gold", 0)) >= int(one_hour.get("gold", 0)) * 2 - 1,
+		"%d vs %d" % [int(two_hours.get("gold", 0)), int(one_hour.get("gold", 0))])

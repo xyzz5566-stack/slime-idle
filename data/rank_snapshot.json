@@ -1,0 +1,17 @@
+{
+  "_comment": "排行榜快照，供烹飪後追計算。由伺服器或本地模擬產生，賽季更新時整份替換。",
+  "season": 1,
+  "updated_at": "2026-11-27T00:00:00Z",
+  "top10_avg_stats": {
+    "max_hp": 18500,
+    "attack": 2450,
+    "attack_speed": 2.9,
+    "crit_rate": 0.62
+  },
+  "rank50_stats": {
+    "max_hp": 9200,
+    "attack": 1180,
+    "attack_speed": 2.15,
+    "crit_rate": 0.44
+  }
+}

@@ -1,0 +1,514 @@
+{
+  "_comment": "關卡表。index 由陣列順序決定；unlock_stage 對應 StageSystem.get_progress_score()。",
+  "progress": {
+    "_comment": "進度分數 = start + 已通關關數*per_stage + Σ(per_repeat_clear/(1+n*repeat_decay))",
+    "start": 1,
+    "per_stage": 2,
+    "per_repeat_clear": 0.25,
+    "repeat_decay": 0.05
+  },
+  "stages": [
+    {
+      "id": "stage_01_meadow",
+      "name": "草原入口",
+      "background": "res://assets/bg/meadow.png",
+      "enemy_pool": [
+        "slime_green",
+        "slime_green",
+        "slime_leaf"
+      ],
+      "enemy_hp_scale": 1.0,
+      "enemy_atk_scale": 1.0,
+      "clear_seconds": 60,
+      "enter_cost": {},
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 20,
+          "max": 35,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 1,
+          "max": 2,
+          "chance": 0.7
+        },
+        {
+          "id": "leather",
+          "min": 0,
+          "max": 1,
+          "chance": 0.35
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 100
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 3,
+        "repeat": 1
+      },
+      "offline_per_hour": {
+        "gold": 15
+      }
+    },
+    {
+      "id": "stage_02_forest",
+      "name": "螢光森林",
+      "background": "res://assets/bg/forest.png",
+      "enemy_pool": [
+        "slime_leaf",
+        "slime_leaf",
+        "slime_mush"
+      ],
+      "enemy_hp_scale": 1.35,
+      "enemy_atk_scale": 1.2,
+      "clear_seconds": 70,
+      "enter_cost": {
+        "gold": 25
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 45,
+          "max": 70,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 2,
+          "max": 4,
+          "chance": 0.8
+        },
+        {
+          "id": "leather",
+          "min": 1,
+          "max": 2,
+          "chance": 0.5
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 250
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 4,
+        "repeat": 1
+      },
+      "offline_per_hour": {
+        "gold": 25
+      }
+    },
+    {
+      "id": "stage_03_cave",
+      "name": "礦石洞窟",
+      "background": "res://assets/bg/cave.png",
+      "enemy_pool": [
+        "slime_rock",
+        "slime_rock",
+        "slime_mush"
+      ],
+      "enemy_hp_scale": 1.8,
+      "enemy_atk_scale": 1.45,
+      "clear_seconds": 80,
+      "enter_cost": {
+        "gold": 65
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 90,
+          "max": 130,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 3,
+          "max": 6,
+          "chance": 0.85
+        },
+        {
+          "id": "leather",
+          "min": 2,
+          "max": 3,
+          "chance": 0.6
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 600
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 5,
+        "repeat": 2
+      },
+      "offline_per_hour": {
+        "gold": 35,
+        "meat": 1
+      }
+    },
+    {
+      "id": "stage_04_shore",
+      "name": "潮汐海岸",
+      "background": "res://assets/bg/shore.png",
+      "enemy_pool": [
+        "slime_water",
+        "slime_water",
+        "slime_leaf"
+      ],
+      "enemy_hp_scale": 2.3,
+      "enemy_atk_scale": 1.7,
+      "clear_seconds": 90,
+      "enter_cost": {
+        "gold": 135
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 150,
+          "max": 220,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 5,
+          "max": 9,
+          "chance": 0.9
+        },
+        {
+          "id": "leather",
+          "min": 3,
+          "max": 5,
+          "chance": 0.65
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 1200
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 6,
+        "repeat": 2
+      },
+      "offline_per_hour": {
+        "gold": 50,
+        "meat": 1,
+        "leather": 1
+      }
+    },
+    {
+      "id": "stage_05_ruins",
+      "name": "古代遺跡",
+      "background": "res://assets/bg/ruins.png",
+      "enemy_pool": [
+        "slime_ancient",
+        "slime_rock",
+        "slime_mush"
+      ],
+      "enemy_hp_scale": 3.0,
+      "enemy_atk_scale": 2.0,
+      "clear_seconds": 100,
+      "enter_cost": {
+        "gold": 245,
+        "ore": 20
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 260,
+          "max": 380,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 8,
+          "max": 14,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 5,
+          "max": 9,
+          "chance": 0.8
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 2400,
+        "heart_coins": 3
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 7,
+        "repeat": 3
+      },
+      "offline_per_hour": {
+        "gold": 65,
+        "meat": 1,
+        "leather": 1
+      }
+    },
+    {
+      "id": "stage_06_crystal",
+      "name": "水晶洞窟",
+      "background": "res://assets/bg/stage_06_crystal.png",
+      "enemy_pool": [
+        "slime_crystal",
+        "slime_rock",
+        "slime_mush"
+      ],
+      "enemy_hp_scale": 3.7,
+      "enemy_atk_scale": 2.4,
+      "clear_seconds": 110,
+      "enter_cost": {
+        "gold": 345,
+        "ore": 30
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 360,
+          "max": 520,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 10,
+          "max": 18,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 7,
+          "max": 12,
+          "chance": 0.85
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 3600,
+        "heart_coins": 3
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 8,
+        "repeat": 3
+      },
+      "offline_per_hour": {
+        "gold": 85,
+        "meat": 1,
+        "leather": 1
+      }
+    },
+    {
+      "id": "stage_07_frost",
+      "name": "霜寒冰原",
+      "background": "res://assets/bg/stage_07_frost.png",
+      "enemy_pool": [
+        "slime_frost",
+        "slime_crystal",
+        "slime_water"
+      ],
+      "enemy_hp_scale": 4.5,
+      "enemy_atk_scale": 2.8,
+      "clear_seconds": 120,
+      "enter_cost": {
+        "gold": 420,
+        "ore": 60
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 480,
+          "max": 700,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 12,
+          "max": 20,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 9,
+          "max": 15,
+          "chance": 0.9
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 5200,
+        "heart_coins": 4
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 9,
+        "repeat": 4
+      },
+      "offline_per_hour": {
+        "gold": 105,
+        "meat": 2,
+        "leather": 1
+      }
+    },
+    {
+      "id": "stage_08_volcano",
+      "name": "熔岩火山",
+      "background": "res://assets/bg/stage_08_volcano.png",
+      "enemy_pool": [
+        "slime_lava",
+        "slime_rock",
+        "slime_ancient"
+      ],
+      "enemy_hp_scale": 5.4,
+      "enemy_atk_scale": 3.2,
+      "clear_seconds": 130,
+      "enter_cost": {
+        "gold": 520,
+        "ore": 100
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 640,
+          "max": 920,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 14,
+          "max": 24,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 11,
+          "max": 18,
+          "chance": 0.9
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 7500,
+        "heart_coins": 5
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 10,
+        "repeat": 4
+      },
+      "offline_per_hour": {
+        "gold": 125,
+        "meat": 2,
+        "leather": 2
+      }
+    },
+    {
+      "id": "stage_09_shadow",
+      "name": "暗影神殿",
+      "background": "res://assets/bg/stage_09_shadow.png",
+      "enemy_pool": [
+        "slime_shadow",
+        "slime_frost",
+        "slime_lava"
+      ],
+      "enemy_hp_scale": 6.4,
+      "enemy_atk_scale": 3.7,
+      "clear_seconds": 140,
+      "enter_cost": {
+        "gold": 655,
+        "ore": 160
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 860,
+          "max": 1240,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 16,
+          "max": 28,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 13,
+          "max": 22,
+          "chance": 0.95
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 10500,
+        "heart_coins": 6
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "war_token": {
+        "clear": 11,
+        "repeat": 5
+      },
+      "offline_per_hour": {
+        "gold": 155,
+        "meat": 3,
+        "leather": 2
+      }
+    },
+    {
+      "id": "stage_10_throne",
+      "name": "史萊姆王座",
+      "background": "res://assets/bg/stage_10_throne.png",
+      "enemy_pool": [
+        "slime_king",
+        "slime_shadow",
+        "slime_ancient"
+      ],
+      "enemy_hp_scale": 7.5,
+      "enemy_atk_scale": 4.2,
+      "clear_seconds": 160,
+      "enter_cost": {
+        "gold": 870,
+        "ore": 250
+      },
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 1200,
+          "max": 1700,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 20,
+          "max": 34,
+          "chance": 1.0
+        },
+        {
+          "id": "leather",
+          "min": 16,
+          "max": 26,
+          "chance": 1.0
+        }
+      ],
+      "first_clear_rewards": {
+        "gold": 15000,
+        "heart_coins": 8
+      },
+      "_drop_comment": "戰鬥只掉金幣與狩獵素材（肉類／皮革）。礦石、魚、農作一律由各自區塊產出。",
+      "enemy_repeat": 2,
+      "war_token": {
+        "clear": 12,
+        "repeat": 5
+      },
+      "offline_per_hour": {
+        "gold": 185,
+        "meat": 3,
+        "leather": 2
+      }
+    }
+  ],
+  "_war_token_comment": "戰令：戰鬥唯一產出，攻擊領地要消耗。手動通關與離線掃蕩都給。",
+  "war_token": {
+    "per_clear": 3,
+    "per_stage_index_bonus": 1,
+    "_comment": "通關給 per_clear + 關卡序號×per_stage_index_bonus（越後面的關卡給越多）。"
+  }
+}

@@ -1,0 +1,121 @@
+class_name FishingPanel
+extends AutoPanel
+
+## ============================================================================
+## FishingPanel.gd — 釣魚掛機面板（純 GDScript，1080×1920）
+##
+## 版面：資源列 → 魚網自動捕魚卡 → 魚網升級卡 → 魚拓圖鑑進度 → 導覽列
+## 數值全來自 res://data/fishing.json 的 auto / fish 區塊。
+## 手動射魚仍走原本的 fish/page.gd；這張面板是「掛機」那條線。
+## ============================================================================
+
+var _fishing: Node = null
+
+var _auto_card: Dictionary = {}
+var _net_card: Dictionary = {}
+var _species_label: Label = null
+
+
+func _panel_title() -> String:
+	return "釣魚"
+
+
+func _systems() -> Array[String]:
+	return ["/root/FishingSystem"]
+
+
+func _panel_resource_keys() -> Array[String]:
+	return ["fish"]
+
+
+func _ready() -> void:
+	_fishing = get_node_or_null("/root/FishingSystem")
+	set_meta("current_page", "fish")
+	super._ready()
+
+
+func _build_cards(container: VBoxContainer) -> void:
+	_auto_card = build_auto_card("魚網自動捕魚", "")
+	container.add_child(_auto_card["card"])
+	(_auto_card["button"] as Button).pressed.connect(_on_collect_auto)
+
+	_net_card = build_upgrade_card("升級魚網", "升級", UIStyle.MINT)
+	container.add_child(_net_card["card"])
+	(_net_card["button"] as Button).pressed.connect(_on_upgrade_net)
+
+	var species_card := UIStyle.card_container(UIStyle.BG_PANEL, 22)
+	var species_box := VBoxContainer.new()
+	species_box.add_theme_constant_override("separation", 8)
+	species_card.add_child(species_box)
+	species_box.add_child(UIStyle.label("魚拓圖鑑", 32, UIStyle.TEXT_LIGHT))
+	_species_label = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
+	species_box.add_child(_species_label)
+	container.add_child(species_card)
+
+
+func _refresh_all() -> void:
+	if _fishing == null:
+		return
+	_refresh_auto()
+	_refresh_net()
+	_refresh_species()
+
+
+func _refresh_auto() -> void:
+	var rate: Dictionary = _fishing.call("get_auto_rate_per_hour") as Dictionary
+	var pending: Dictionary = _fishing.call("get_auto_pending") as Dictionary
+	var cap_hours := float(_fishing.get("auto_cap_hours"))
+	var level := int(_fishing.get("net_level"))
+	refresh_auto_card(
+		_auto_card, rate, pending, cap_hours,
+		"每小時約 %d 魚（魚網 Lv.%d）" % [int(rate.get("fish", 0)), level]
+	)
+	var note := _auto_card.get("note") as Label
+	if note != null:
+		note.text = "Lv.%d" % level
+
+
+func _refresh_net() -> void:
+	var level := int(_fishing.get("net_level"))
+	var max_level := int(_fishing.get("net_max_level"))
+	var interval := float(_fishing.call("get_net_interval"))
+	var bonus := float(_fishing.get("net_yield_bonus_per_level")) * float(maxi(0, level - 1))
+	var check: Dictionary = _fishing.call("can_upgrade_net") as Dictionary
+	refresh_upgrade_card(
+		_net_card, level, max_level,
+		[
+			"每 %.0f 秒補一網　·　產量 +%.0f%%" % [interval, bonus * 100.0],
+		],
+		check, "升級", UIStyle.MINT, "已達最高等級"
+	)
+
+
+func _refresh_species() -> void:
+	if _species_label == null:
+		return
+	var progress: Dictionary = _fishing.call("get_species_progress") as Dictionary
+	_species_label.text = "已收集 %d / %d 種（每種提供永久攻擊速度與移動速度）" % [
+		int(progress.get("discovered", 0)), int(progress.get("total", 0))
+	]
+
+
+func _on_collect_auto() -> void:
+	if _fishing == null:
+		return
+	var result: Dictionary = _fishing.call("collect_auto") as Dictionary
+	if bool(result.get("ok", false)):
+		UIBridge.toast(self, "領取 " + gains_text(result.get("gained", {})))
+	else:
+		UIBridge.toast(self, str(result.get("reason", "沒有可領取的收穫")))
+	refresh()
+
+
+func _on_upgrade_net() -> void:
+	if _fishing == null:
+		return
+	var result: Dictionary = _fishing.call("upgrade_net") as Dictionary
+	if bool(result.get("ok", false)):
+		UIBridge.toast(self, "魚網升級到 Lv.%d" % int(result.get("level", 0)))
+	else:
+		UIBridge.toast(self, str(result.get("reason", "無法升級")))
+	refresh()

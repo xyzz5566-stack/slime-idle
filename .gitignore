@@ -1,0 +1,17 @@
+# Godot 產物
+.godot/
+build/
+dist/
+*_export/
+
+# 已部署到 gh-pages 的輸出（repo 內不重複保存）
+deploy/
+
+# 金鑰與憑證：絕對不進版控
+*.keystore
+*.jks
+dist/keys/
+
+# 系統檔
+.DS_Store
+*.tmp

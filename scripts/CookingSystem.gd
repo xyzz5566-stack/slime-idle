@@ -1,0 +1,976 @@
+extends Node
+
+## ============================================================================
+## CookingSystem.gd — 烹飪系統（資料層）
+## 建議 Autoload 名稱：CookingSystem（必須排在 GameManager 之後）
+##
+## 職責：
+## 1. 由 res://data/recipes.json 讀取配方，不把任何數值寫死在程式裡。
+## 2. 管理烹飪欄位、計時、材料消耗、解鎖條件。
+## 3. 完成後結算時，呼叫 GameManager.calculate_cooking_gain() 取得「含後追加成」的
+##    最終屬性獲得量，再交由 GameManager 套用。
+##
+## 依賴：GameManager（必須存在）、可選 StageSystem（提供關卡進度以解鎖配方）。
+## 不含 UI；UI 只需接 signal 與查詢函式。
+## ============================================================================
+
+signal recipes_changed(recipe_ids: Array)
+signal slot_started(slot_index: int, recipe_id: String, finish_at: float)
+signal slot_ready(slot_index: int, recipe_id: String)
+signal slot_collected(slot_index: int, report: Dictionary)
+signal rank_updated(player_rank: int)
+signal kitchen_changed(level: int, interval_seconds: float)
+signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
+
+const RECIPES_PATH: String = "res://data/recipes.json"
+const RANK_SNAPSHOT_PATH: String = "res://data/rank_snapshot.json"
+const BALANCE_PATH: String = "res://data/balance_config.json"
+const SAVE_SECTION_ID: String = "cooking"
+
+## 未提供排名資料時，後追一律不啟用（視為排名在門檻內）。
+const DEFAULT_RANK_PLACEHOLDER: int = 1
+
+var recipes: Dictionary = {}          ## recipe_id -> recipe Dictionary
+var recipe_order: Array[String] = []  ## 保持 JSON 宣告順序，供 UI 列表使用
+
+var unlocked_recipes: Array[String] = []
+var slots: Array[Dictionary] = []      ## 每格：{recipe_id, finish_at, ready}
+
+var player_rank: int = DEFAULT_RANK_PLACEHOLDER
+
+## 排名是否由「戰力相對進度」自動推算（預設開）。
+## 剛開始 player_rank 永遠停在 1，後追條件 rank > 50 根本不可能成立，
+## 等於整套後追程式寫了但實戰不會跑。這裡改成依戰力估算名次，
+## 讓落後的玩家真的會被判定在 50 名外。
+## 關掉後排名完全由 update_rank_data() 指定（測試 / 接真排行榜時用）。
+var rank_auto: bool = true
+## 期望戰力對應的名次：戰力等於當前進度應有水準時，排名就落在這裡（< 50）。
+var rank_anchor: int = 40
+## 進度每 +1，期望戰力乘以 2^(rank_decay)；0.25 ≈ 每 4 點進度翻倍。
+var rank_decay: float = 0.25
+## 名次上限（超出視為吊車尾，避免無限大）。
+var max_rank: int = 200
+
+## 後追加成的「軟上限」：不是硬煞車，而是超過後開始指數遞減。
+## 目的：不煮東西、故意卡進度讓排名掉出去，然後靠後追補回——這條路原本是划算的。
+## 做法：加成分量 × exp(-本週已用 / 軟上限 × decay_rate)。
+## 所以永遠「還能吃」，但吃到後面每一口只剩殘渣；大課長硬要刷也擋不住，
+## 只是效率低到不划算，不必用硬上限弄出「這週不能再煮」的難堪體驗。
+## 軟上限 = rank50_stats[屬性] × _catchup_ratio × soft_cap_ratio，每周重置。
+var soft_cap_ratio: float = 0.25
+## 遞減速度：1.0 = 用滿軟上限時只剩 37%；2.0 = 只剩 13.5%。
+var catchup_decay_rate: float = 1.0
+## 當前週識別碼與本周已用掉的後追加成（屬性 -> 累計值）。
+var catchup_week_id: String = ""
+var catchup_used: Dictionary = {}
+
+var _catchup_ratio: float = 0.8
+
+var _rank_timer: float = 0.0
+var top10_avg_stats: Dictionary = {}
+var rank50_stats: Dictionary = {}
+var rank_snapshot_season: int = 0
+
+var base_slot_count: int = 2
+var max_slot_count: int = 4
+var unlock_slot_per_stage: int = 5
+
+var _gm: Node = null
+var _rng := RandomNumberGenerator.new()
+var _loaded: bool = false
+
+## --- 自動烹飪（廚房）------------------------------------------------------
+var auto_enabled: bool = true
+var auto_cap_hours: float = 8.0
+var kitchen_level: int = 1
+var kitchen_max_level: int = 15
+var kitchen_base_interval: float = 300.0
+var kitchen_interval_decay: float = 0.92
+var kitchen_min_interval: float = 60.0
+var kitchen_base_cost: Dictionary = {"gold": 300, "crops": 40}
+var kitchen_cost_growth: float = 1.6
+var auto_preferred_order: Array[String] = []
+var auto_last_ts: float = 0.0
+
+
+# ============================================================================
+# 生命週期
+# ============================================================================
+
+func _ready() -> void:
+	_gm = _resolve_game_manager()
+	if _gm == null:
+		push_error("CookingSystem: 找不到 GameManager，烹飪系統停用。")
+		set_process(false)
+		return
+
+	_rng.randomize()
+	_load_recipes()
+	_load_rank_snapshot()
+
+	# GameManager 載入存檔後會發出 game_loaded，屆時再還原狀態。
+	_gm.game_loaded.connect(_on_game_loaded)
+	_gm.game_saving.connect(_on_game_saving)
+
+	_loaded = true
+	if _gm.has_method("is_game_ready") and bool(_gm.call("is_game_ready")):
+		_restore_from_save()
+
+	# 關卡通關會推進進度，但配方解鎖原本只在載入存檔時補齊，
+	# 所以剛打贏一關、進度達標的配方要重開遊戲才會解鎖——實測時這就是
+	# 「明明寫進度 3 解鎖，都打到第 2 關了還是鎖著」的原因。
+	var stage_system := get_node_or_null("/root/StageSystem")
+	if stage_system != null and stage_system.has_signal("progress_changed"):
+		stage_system.connect("progress_changed", _on_stage_progress_changed)
+
+
+func _process(delta: float) -> void:
+	# 戰力或進度變動後，排名也會變。每秒檢查一次就夠，不必每幀算 pow()。
+	_rank_timer += delta
+	if _rank_timer >= 1.0:
+		_rank_timer = 0.0
+		refresh_rank()
+
+	# 烹飪以「絕對時間戳」計時，因此關閉 App 期間仍會持續，回來即可收成。
+	var now := _now()
+	for index in range(slots.size()):
+		var slot: Dictionary = slots[index]
+		if str(slot.get("recipe_id", "")).is_empty():
+			continue
+		if bool(slot.get("ready", false)):
+			continue
+		if now >= float(slot.get("finish_at", 0.0)):
+			slot["ready"] = true
+			_notify_slot_ready(index)
+
+
+## 欄位完成時只發通知，不自動收成：收成需由玩家或 collect_slot() 觸發。
+func _notify_slot_ready(index: int) -> void:
+	slot_ready.emit(index, str(slots[index].get("recipe_id", "")))
+
+
+## 通關後即時解鎖達標的配方（不用等下次載入存檔）。
+## 進度前進也代表「應有戰力」提高，落後的玩家排名會被往後推，順便重算。
+func _on_stage_progress_changed(_current: int, _highest: int) -> void:
+	sync_unlocks_from_progress(true)
+	refresh_rank()
+
+
+# ============================================================================
+# 初始化
+# ============================================================================
+
+func _resolve_game_manager() -> Node:
+	if Engine.has_singleton("GameManager"):
+		return Engine.get_singleton("GameManager")
+	return get_node_or_null("/root/GameManager")
+
+
+func _load_recipes() -> void:
+	recipes.clear()
+	recipe_order.clear()
+
+	var config: Dictionary = _gm.call("read_json_file", RECIPES_PATH) as Dictionary
+	if config.is_empty():
+		push_error("CookingSystem: 無法載入 %s" % RECIPES_PATH)
+		return
+
+	var slots_config: Variant = config.get("slots", {})
+	if typeof(slots_config) == TYPE_DICTIONARY:
+		var slots_dict: Dictionary = slots_config
+		base_slot_count = maxi(1, int(_number(slots_dict, "base", float(base_slot_count))))
+		max_slot_count = maxi(base_slot_count, int(_number(slots_dict, "max", float(max_slot_count))))
+		unlock_slot_per_stage = maxi(1, int(_number(slots_dict, "unlock_per_stage", float(unlock_slot_per_stage))))
+
+	var list: Variant = config.get("recipes", [])
+	if typeof(list) != TYPE_ARRAY:
+		push_error("CookingSystem: recipes 必須是陣列。")
+		return
+
+	for item: Variant in list:
+		if typeof(item) != TYPE_DICTIONARY:
+			push_warning("CookingSystem: 略過非物件的配方項目。")
+			continue
+
+		var recipe: Dictionary = item
+		var recipe_id := str(recipe.get("id", ""))
+		if recipe_id.is_empty():
+			push_warning("CookingSystem: 略過缺少 id 的配方。")
+			continue
+		if recipes.has(recipe_id):
+			push_warning("CookingSystem: 配方 id 重複，已略過：%s" % recipe_id)
+			continue
+
+		recipes[recipe_id] = recipe.duplicate(true)
+		recipe_order.append(recipe_id)
+
+	_load_auto_config(config)
+	_rebuild_slots()
+
+
+func _load_auto_config(config: Dictionary) -> void:
+	var a: Dictionary = _number_dict(config, "auto")
+	if a.is_empty():
+		return
+	auto_enabled = bool(a.get("enabled", auto_enabled))
+	auto_cap_hours = maxf(0.1, _number(a, "cap_hours", auto_cap_hours))
+
+	var kitchen: Dictionary = _number_dict(a, "kitchen")
+	if not kitchen.is_empty():
+		kitchen_max_level = maxi(1, int(_number(kitchen, "max_level", float(kitchen_max_level))))
+		kitchen_base_interval = maxf(10.0, _number(kitchen, "base_interval_seconds", kitchen_base_interval))
+		kitchen_interval_decay = clampf(_number(kitchen, "interval_decay", kitchen_interval_decay), 0.1, 1.0)
+		kitchen_min_interval = maxf(5.0, _number(kitchen, "min_interval_seconds", kitchen_min_interval))
+		kitchen_cost_growth = maxf(1.01, _number(kitchen, "cost_growth", kitchen_cost_growth))
+		var base_cost: Variant = kitchen.get("base_upgrade_cost", {})
+		if typeof(base_cost) == TYPE_DICTIONARY:
+			kitchen_base_cost = (base_cost as Dictionary).duplicate(true)
+
+	auto_preferred_order.clear()
+	var order: Variant = a.get("preferred_order", [])
+	if typeof(order) == TYPE_ARRAY:
+		for item: Variant in (order as Array):
+			auto_preferred_order.append(str(item))
+
+
+func _load_rank_snapshot() -> void:
+	# 後追參數先載入：即使沒有榜單快照，參數也有預設值可供公式使用。
+	_load_catchup_config()
+
+	var snapshot: Dictionary = _gm.call("read_json_file", RANK_SNAPSHOT_PATH) as Dictionary
+	if snapshot.is_empty():
+		push_warning("CookingSystem: 找不到排名快照，後追機制將不會觸發。")
+		top10_avg_stats = {}
+		rank50_stats = {}
+		return
+
+	rank_snapshot_season = int(_number(snapshot, "season", 0.0))
+	var top10: Variant = snapshot.get("top10_avg_stats", {})
+	var rank50: Variant = snapshot.get("rank50_stats", {})
+	top10_avg_stats = (top10 as Dictionary).duplicate(true) if typeof(top10) == TYPE_DICTIONARY else {}
+	rank50_stats = (rank50 as Dictionary).duplicate(true) if typeof(rank50) == TYPE_DICTIONARY else {}
+
+
+## 後追參數：門檻、上限係數、每週預算比例都讀 balance_config.json。
+func _load_catchup_config() -> void:
+	var balance: Dictionary = _gm.call("read_json_file", BALANCE_PATH) as Dictionary
+	var catchup: Variant = balance.get("catchup", {})
+	if typeof(catchup) != TYPE_DICTIONARY:
+		return
+
+	var catchup_dict: Dictionary = catchup
+	_catchup_ratio = clampf(_number(catchup_dict, "ratio", _catchup_ratio), 0.0, 1.0)
+	soft_cap_ratio = maxf(0.0, _number(catchup_dict, "soft_cap_ratio", soft_cap_ratio))
+	catchup_decay_rate = maxf(0.0, _number(catchup_dict, "decay_rate", catchup_decay_rate))
+
+
+# ============================================================================
+# 存檔整合
+# ============================================================================
+
+func _on_game_loaded() -> void:
+	_restore_from_save()
+
+
+func _on_game_saving() -> void:
+	_push_save_section()
+
+
+func _restore_from_save() -> void:
+	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
+
+	unlocked_recipes.clear()
+	if section.has("unlocked") and typeof(section["unlocked"]) == TYPE_ARRAY:
+		for item: Variant in (section["unlocked"] as Array):
+			var recipe_id := str(item)
+			if recipes.has(recipe_id) and not unlocked_recipes.has(recipe_id):
+				unlocked_recipes.append(recipe_id)
+
+	# 欄位數量依關卡進度重算（可能比存檔當時多）。
+	_rebuild_slots()
+
+	var saved_slots: Variant = section.get("slots", [])
+	if typeof(saved_slots) == TYPE_ARRAY:
+		var saved_list: Array = saved_slots
+		var now := _now()
+		for index in range(mini(saved_list.size(), slots.size())):
+			var entry: Variant = saved_list[index]
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+
+			var entry_dict: Dictionary = entry
+			var recipe_id := str(entry_dict.get("recipe_id", ""))
+			if recipe_id.is_empty() or not recipes.has(recipe_id):
+				continue
+
+			var finish_at := _number(entry_dict, "finish_at", 0.0)
+			slots[index] = {
+				"recipe_id": recipe_id,
+				"finish_at": finish_at,
+				"ready": finish_at > 0.0 and now >= finish_at,
+			}
+
+	player_rank = maxi(1, int(_number(section, "rank", float(player_rank))))
+
+	kitchen_level = clampi(int(_number(section, "kitchen_level", float(kitchen_level))), 1, kitchen_max_level)
+	auto_last_ts = _number(section, "auto_ts", _now())
+	if auto_last_ts <= 0.0:
+		auto_last_ts = _now()
+	kitchen_changed.emit(kitchen_level, get_kitchen_interval())
+
+	# rank_pinned 只有 update_rank_data()（接真排行榜）會設為 true。
+	# 舊存檔沒有這個欄位 → 一律視為自動估算：否則早期版本寫下的 rank_auto=false
+	# 會永久黏住，玩家名次永遠停在 1，後追等於不存在。
+	if section.has("rank_pinned"):
+		rank_auto = not bool(section.get("rank_pinned", false))
+	else:
+		rank_auto = true
+
+	# 戰力制的存檔才重新估算一次。
+	if rank_auto:
+		refresh_rank()
+
+	# 後追周預算：舊存檔沒這欄位 → 當作本周還沒用任何額度。
+	catchup_week_id = str(section.get("catchup_week_id", ""))
+	catchup_used = {}
+	var used_data: Variant = section.get("catchup_used", {})
+	if typeof(used_data) == TYPE_DICTIONARY:
+		for key: Variant in (used_data as Dictionary).keys():
+			var amount := _number(used_data, key, 0.0)
+			if amount > 0.0:
+				catchup_used[str(key)] = amount
+	_ensure_week()
+
+	# 首次啟動（存檔無解鎖清單）或關卡進度已推進時，補齊應解鎖的配方。
+	sync_unlocks_from_progress(false)
+
+	recipes_changed.emit(unlocked_recipes.duplicate())
+
+
+func _push_save_section() -> void:
+	var packed_slots: Array = []
+	for slot: Dictionary in slots:
+		packed_slots.append({
+			"recipe_id": str(slot.get("recipe_id", "")),
+			"finish_at": float(slot.get("finish_at", 0.0)),
+		})
+
+	_gm.call("set_save_section", SAVE_SECTION_ID, {
+		"unlocked": unlocked_recipes.duplicate(),
+		"slots": packed_slots,
+		"rank": player_rank,
+		"rank_pinned": not rank_auto,
+		"catchup_week_id": catchup_week_id,
+		"catchup_used": catchup_used.duplicate(true),
+		"kitchen_level": kitchen_level,
+		"auto_ts": auto_last_ts,
+	})
+
+
+# ============================================================================
+# 欄位
+# ============================================================================
+
+func _rebuild_slots() -> void:
+	var target := get_slot_count()
+	while slots.size() < target:
+		slots.append({"recipe_id": "", "finish_at": 0.0, "ready": false})
+	# 只增不減：縮減欄位會讓進行中的烹飪消失。
+	if slots.size() > target and _has_active_cooking(target):
+		target = slots.size()
+
+
+## 欄位數 = 基礎欄位 + 每 N 個關卡進度 +1，上限 max_slot_count。
+func get_slot_count() -> int:
+	var progress := _get_stage_progress()
+	var extra := int(floor(float(progress) / float(unlock_slot_per_stage)))
+	return clampi(base_slot_count + extra, base_slot_count, max_slot_count)
+
+
+func _has_active_cooking(from_index: int) -> bool:
+	for index in range(from_index, slots.size()):
+		if not str(slots[index].get("recipe_id", "")).is_empty():
+			return true
+	return false
+
+
+func get_stage_progress() -> int:
+	return _get_stage_progress()
+
+
+func _get_stage_progress() -> int:
+	var stage_system := get_node_or_null("/root/StageSystem")
+	if stage_system != null and stage_system.has_method("get_progress_score"):
+		return int(stage_system.call("get_progress_score"))
+	return 0
+
+
+# ============================================================================
+# 配方查詢 / 解鎖
+# ============================================================================
+
+func get_recipe(recipe_id: String) -> Dictionary:
+	var recipe: Variant = recipes.get(recipe_id, {})
+	if typeof(recipe) != TYPE_DICTIONARY:
+		return {}
+	return (recipe as Dictionary).duplicate(true)
+
+
+func is_unlocked(recipe_id: String) -> bool:
+	return unlocked_recipes.has(recipe_id)
+
+
+func unlock_recipe(recipe_id: String) -> bool:
+	if not recipes.has(recipe_id) or unlocked_recipes.has(recipe_id):
+		return false
+
+	unlocked_recipes.append(recipe_id)
+	_gm.call("mark_dirty")
+	recipes_changed.emit(unlocked_recipes.duplicate())
+	return true
+
+
+## 依關卡進度自動解鎖；announce=false 時不重複發訊號。
+func sync_unlocks_from_progress(announce: bool = true) -> void:
+	var progress := _get_stage_progress()
+	var changed := false
+
+	for recipe_id: String in recipe_order:
+		if unlocked_recipes.has(recipe_id):
+			continue
+		var recipe: Dictionary = recipes[recipe_id]
+		var required := int(_number(recipe, "unlock_stage", 0.0))
+		if progress >= required:
+			unlocked_recipes.append(recipe_id)
+			changed = true
+
+	if changed:
+		_gm.call("mark_dirty")
+		if announce:
+			recipes_changed.emit(unlocked_recipes.duplicate())
+
+
+func get_unlocked_recipe_ids() -> Array[String]:
+	return unlocked_recipes.duplicate()
+
+
+# ============================================================================
+# 排名估算（後追的前提）
+# ============================================================================
+
+## 戰力指數：與 BattleSystem 的 DPS 同源（但不依賴它，避免循環相依）。
+## power = 生命/10 + 每秒期望傷害；初始 = 100/10 + 10×1×(1+0.05) = 20.5。
+func get_power_score() -> float:
+	if _gm == null:
+		return 20.5
+
+	var stats: Dictionary = _gm.get("base_stats")
+	var max_hp := maxf(0.0, _number(stats, "max_hp", 0.0))
+	var attack := maxf(0.0, _number(stats, "attack", 0.0))
+	var speed := maxf(0.01, _number(stats, "attack_speed", 1.0))
+	var crit := clampf(_number(stats, "crit_rate", 0.0), 0.0, 1.0)
+
+	var crit_multiplier := 2.0
+	var battle := get_node_or_null("/root/BattleSystem")
+	if battle != null:
+		crit_multiplier = maxf(1.0, float(battle.get("crit_multiplier")))
+
+	var dps := attack * speed * (1.0 + crit * (crit_multiplier - 1.0))
+	return maxf(0.001, max_hp / 10.0 + dps)
+
+
+## 該進度「應該」有的戰力。低於這個值才代表玩家落後（不是看絕對強度）。
+## 不這樣做的話，用賽季榜尾的絕對值當標準，新手一進場就被算成第 200 名，
+## 直接領滿額後追加成，經濟會崩。
+func get_expected_power() -> float:
+	var progress := maxi(1, _get_stage_progress())
+	return 20.5 * pow(2.0, float(progress - 1) * rank_decay)
+
+
+## 依「實際戰力 / 應有戰力」換算名次。比例 1.0 → rank_anchor（預設 40，在門檻內）。
+func estimate_rank() -> int:
+	var expected := maxf(0.001, get_expected_power())
+	var ratio := clampf(get_power_score() / expected, 0.01, 100.0)
+	return clampi(int(round(float(rank_anchor) / ratio)), 1, max_rank)
+
+
+## 重新推算排名；有變動才發訊號。回傳排名是否改變。
+func refresh_rank() -> bool:
+	if not rank_auto:
+		return false
+
+	var estimated := estimate_rank()
+	if estimated == player_rank:
+		return false
+
+	player_rank = estimated
+	rank_updated.emit(player_rank)
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return true
+
+
+# ============================================================================
+# 後追週預算（防「故意不煮」刷加成）
+# ============================================================================
+
+## 當前週識別碼。用 ISO 週（年 + 週序），跨週自然重置，不需排程。
+func get_week_id() -> String:
+	var date := Time.get_datetime_dict_from_unix_time(int(_now()))
+	var year := int(date["year"])
+	var month := int(date["month"])
+	var day := int(date["day"])
+
+	# 以「當年 1 月 1 日為第 1 週」的簡單週序，避免引入 ISO 曆法的邊界麻煩。
+	# 目的只是分桶，不是給人看的日曆，差一週不影響經濟。
+	var day_of_year := 0
+	var month_days := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	if (year % 4 == 0 and year % 100 != 0) or year % 400 == 0:
+		month_days[1] = 29
+	for i in range(month - 1):
+		day_of_year += int(month_days[i])
+	day_of_year += day
+
+	var week := int((day_of_year - 1) / 7) + 1
+	return "%04d-W%02d" % [year, week]
+
+
+## 每個屬性本周的「軟上限」：超過後加成開始指數遞減，但不是硬停。
+func get_weekly_budget(stat_key: String) -> float:
+	var cap := _number(rank50_stats, stat_key, 0.0) * _catchup_ratio
+	return maxf(0.0, cap * soft_cap_ratio)
+
+
+## 本周該屬性目前的加成效率（1.0 = 全額，越接近 0 越剩殘渣）。
+## 這才是「還能吃但指數型遞減」的核心：不夾總量，只乘上一個衰減係數。
+func get_catchup_efficiency(stat_key: String) -> float:
+	var budget := get_weekly_budget(stat_key)
+	# 沒有 rank50 資料 → 沒有衰減概念，維持全額。
+	if budget <= 0.0:
+		return 1.0
+
+	var used := maxf(0.0, _number(catchup_used, stat_key, 0.0))
+	var ratio := used / budget
+	var efficiency := exp(-ratio * catchup_decay_rate)
+	if is_nan(efficiency) or is_inf(efficiency):
+		return 1.0
+	return clampf(efficiency, 0.0, 1.0)
+
+
+## 本周該屬性「再吃下去大概還值多少」：用於 UI 顯示，不是硬限制。
+## 回傳：以當前效率計算，想拿到 1 點加成需要消耗多少軟上限額度。
+func get_weekly_remaining(stat_key: String) -> float:
+	return maxf(0.0, get_weekly_budget(stat_key) - _number(catchup_used, stat_key, 0.0))
+
+
+## 跨週時清空已用額度。
+func _ensure_week() -> void:
+	var current := get_week_id()
+	if catchup_week_id == current:
+		return
+
+	catchup_week_id = current
+	catchup_used = {}
+	if _gm != null:
+		_gm.call("mark_dirty")
+
+
+## 把「後追加成部分」乘上指數遞減係數，並記账已用量。
+## 回傳調整後的 final_gain。base 部分永遠不受影響。
+## commit=false 時只試算、不扣額度（預覽用）——否則看一下就白白消耗本週額度。
+##
+## 關鍵：不是「額度用完就停」，而是「越吃越不甜」。
+## 每次加成先乘上當前效率，再把實際給予量記進已用額度。
+func _clamp_by_weekly_budget(
+	base_gain: Dictionary, final_gain: Dictionary, commit: bool = true
+) -> Dictionary:
+	_ensure_week()
+
+	var result: Dictionary = final_gain.duplicate(true)
+	for raw_key: Variant in final_gain.keys():
+		var stat_key := str(raw_key)
+		var before := _number(base_gain, raw_key, 0.0)
+		var after := _number(final_gain, raw_key, 0.0)
+		var bonus := after - before
+		if bonus <= 0.0:
+			continue
+
+		# 沒有 rank50 資料 → 沒有遞減概念，維持原樣（測試 / 無榜單環境）。
+		if get_weekly_budget(stat_key) <= 0.0:
+			continue
+
+		var efficiency := get_catchup_efficiency(stat_key)
+		var allowed := maxf(0.0, bonus * efficiency)
+		if commit:
+			var used := maxf(0.0, _number(catchup_used, stat_key, 0.0))
+			catchup_used[stat_key] = used + allowed
+		result[raw_key] = before + allowed
+
+	return result
+
+
+# ============================================================================
+# 開始烹飪
+# ============================================================================
+
+## 回傳 {ok: bool, reason: String}；reason 供 UI 直接顯示。
+func can_start(recipe_id: String, slot_index: int = -1) -> Dictionary:
+	if not recipes.has(recipe_id):
+		return {"ok": false, "reason": "配方不存在"}
+
+	if not unlocked_recipes.has(recipe_id):
+		return {"ok": false, "reason": "配方尚未解鎖"}
+
+	if slot_index >= 0:
+		if slot_index >= slots.size():
+			return {"ok": false, "reason": "欄位不存在"}
+		if not str(slots[slot_index].get("recipe_id", "")).is_empty():
+			return {"ok": false, "reason": "該欄位使用中"}
+	else:
+		if find_free_slot() < 0:
+			return {"ok": false, "reason": "沒有空閒的烹飪欄位"}
+
+	var recipe: Dictionary = recipes[recipe_id]
+	var costs := _dictionary(recipe, "cost")
+	if not bool(_gm.call("has_resources", costs)):
+		return {"ok": false, "reason": "材料不足", "costs": costs}
+
+	return {"ok": true, "reason": ""}
+
+
+func find_free_slot() -> int:
+	for index in range(slots.size()):
+		if str(slots[index].get("recipe_id", "")).is_empty():
+			return index
+	return -1
+
+
+func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
+	var check := can_start(recipe_id, slot_index)
+	if not bool(check.get("ok", false)):
+		return check
+
+	var target := slot_index if slot_index >= 0 else find_free_slot()
+	var recipe: Dictionary = recipes[recipe_id]
+	var costs := _dictionary(recipe, "cost")
+
+	# 扣材料：先全部驗證過，再逐項扣，避免扣一半失敗。
+	if not bool(_gm.call("has_resources", costs)):
+		return {"ok": false, "reason": "材料不足"}
+
+	for key: Variant in costs.keys():
+		var amount := int(_number(costs, key, 0.0))
+		if amount <= 0:
+			continue
+		if not bool(_gm.call("spend_resource", str(key), amount)):
+			# 理論上不會發生（前面已驗證），但仍保護。
+			push_error("CookingSystem: 扣材料失敗 %s x%d" % [key, amount])
+			return {"ok": false, "reason": "材料不足"}
+
+	var duration := maxf(1.0, _number(recipe, "duration_seconds", 60.0))
+	var finish_at := _now() + duration
+
+	slots[target] = {"recipe_id": recipe_id, "finish_at": finish_at, "ready": false}
+	_gm.call("mark_dirty")
+
+	slot_started.emit(target, recipe_id, finish_at)
+	return {"ok": true, "reason": "", "slot": target, "finish_at": finish_at}
+
+
+## 立即完成（加速道具／廣告獎勵）；不消耗材料，只縮短計時。
+func rush_slot(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+
+	var slot: Dictionary = slots[slot_index]
+	if str(slot.get("recipe_id", "")).is_empty():
+		return false
+
+	slot["finish_at"] = _now()
+	slot["ready"] = true
+	_gm.call("mark_dirty")
+	_notify_slot_ready(slot_index)
+	return true
+
+
+# ============================================================================
+# 收成 / 後追結算
+# ============================================================================
+
+func is_slot_ready(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	var slot: Dictionary = slots[slot_index]
+	if str(slot.get("recipe_id", "")).is_empty():
+		return false
+	return bool(slot.get("ready", false)) or _now() >= float(slot.get("finish_at", 0.0))
+
+
+func collect_slot(slot_index: int) -> Dictionary:
+	if not is_slot_ready(slot_index):
+		return {"ok": false, "reason": "尚未完成"}
+
+	var slot: Dictionary = slots[slot_index]
+	var recipe_id := str(slot.get("recipe_id", ""))
+	var recipe: Dictionary = get_recipe(recipe_id)
+	if recipe.is_empty():
+		# 配方被下架：清掉欄位，避免卡死。
+		slots[slot_index] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
+		return {"ok": false, "reason": "配方已不存在"}
+
+	var base_gain := _dictionary(recipe, "base_gain")
+
+	# --- 後追核心 -----------------------------------------------------------
+	# 由 GameManager 依「玩家排名 + top10 平均 + rank50 資料」計算實際獲得量。
+	# 排名 <= 50 時原樣回傳 base_gain；排名 > 50 且某屬性低於 rank50*0.8 時，
+	# 額外加上 top10_avg*0.005，且不得突破 rank50*0.8 的追趕上限。
+	var final_gain: Dictionary = _gm.call(
+		"calculate_cooking_gain", base_gain, player_rank, top10_avg_stats, rank50_stats
+	) as Dictionary
+
+	# 周預算：後追加成每周有上限，避免「故意不煮、卡進度」把後追當成長主路徑。
+	final_gain = _clamp_by_weekly_budget(base_gain, final_gain)
+
+	# 屬性類獲得量套用到 base_stats（GameManager 會再做型別上限夾制）。
+	_gm.call("apply_cooking_gain", final_gain)
+
+	# 非屬性獎勵（金幣、礦石…）直接進背包。
+	var bonus_rewards := _dictionary(recipe, "bonus_rewards")
+	for key: Variant in bonus_rewards.keys():
+		var amount := int(_number(bonus_rewards, key, 0.0))
+		if amount != 0:
+			_gm.call("add_resource_from", "cooking", str(key), amount)
+
+	var report := {
+		"ok": true,
+		"recipe_id": recipe_id,
+		"base_gain": base_gain.duplicate(true),
+		"final_gain": final_gain.duplicate(true),
+		"catchup_applied": _gain_differs(base_gain, final_gain),
+		"bonus_rewards": bonus_rewards.duplicate(true),
+		"player_rank": player_rank,
+		"collected_at": _now(),
+	}
+
+	# 美食圖鑑：首次做出這道料理 → 永久屬性加成（由 GameManager 匯總）。
+	if _gm.has_method("register_cooking_discovery"):
+		report["new_discovery"] = bool(_gm.call("register_cooking_discovery", recipe_id))
+
+	# 清空欄位。
+	slots[slot_index] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
+	_gm.call("mark_dirty")
+
+	slot_collected.emit(slot_index, report)
+	return report
+
+
+## 一次收成所有已完成欄位，回傳報告陣列。
+func collect_all_ready() -> Array:
+	var reports: Array = []
+	for index in range(slots.size()):
+		if is_slot_ready(index):
+			var report := collect_slot(index)
+			if bool(report.get("ok", false)):
+				reports.append(report)
+	return reports
+
+
+# ============================================================================
+# 排名 / 後追資料
+# ============================================================================
+
+## 由排行榜或其他系統推入最新排名與榜單資料。
+## 呼叫後會自動關閉戰力估算，以外部資料為準。
+func update_rank_data(new_rank: int, top10: Dictionary, rank50: Dictionary) -> void:
+	rank_auto = false
+	player_rank = maxi(1, new_rank)
+	if not top10.is_empty():
+		top10_avg_stats = top10.duplicate(true)
+	if not rank50.is_empty():
+		rank50_stats = rank50.duplicate(true)
+	rank_updated.emit(player_rank)
+	_gm.call("mark_dirty")
+
+
+## 供 UI 預覽「這次收成會拿到多少」，不實際扣除或套用。
+func preview_gain(recipe_id: String) -> Dictionary:
+	var recipe := get_recipe(recipe_id)
+	if recipe.is_empty():
+		return {}
+
+	var base_gain := _dictionary(recipe, "base_gain")
+	var final_gain: Dictionary = _gm.call(
+		"calculate_cooking_gain", base_gain, player_rank, top10_avg_stats, rank50_stats
+	) as Dictionary
+
+	# 預覽也要算周預算，否則玩家看到的數字和實際收成不一樣。
+	final_gain = _clamp_by_weekly_budget(base_gain, final_gain, false)
+
+	return {
+		"base_gain": base_gain,
+		"final_gain": final_gain,
+		"catchup_applied": _gain_differs(base_gain, final_gain),
+	}
+
+
+# ============================================================================
+# 內部工具
+# ============================================================================
+
+func _now() -> float:
+	# 一律走 GameManager 的 now_unix()：開發時的時間加速才會全系統一致。
+	# GameManager 缺席（單獨測某系統）時退回系統時間。
+	if _gm != null and _gm.has_method("now_unix"):
+		return float(_gm.call("now_unix"))
+	return Time.get_unix_time_from_system()
+
+
+# ============================================================================
+# 自動烹飪（廚房）
+# ============================================================================
+
+func get_kitchen_interval() -> float:
+	var interval := kitchen_base_interval * pow(kitchen_interval_decay, float(maxi(0, kitchen_level - 1)))
+	return maxf(kitchen_min_interval, interval)
+
+
+func get_kitchen_upgrade_cost() -> Dictionary:
+	var cost: Dictionary = {}
+	var factor := pow(kitchen_cost_growth, float(maxi(0, kitchen_level - 1)))
+	for key: Variant in kitchen_base_cost.keys():
+		cost[str(key)] = int(round(_number(kitchen_base_cost, key, 0.0) * factor))
+	return cost
+
+
+func can_upgrade_kitchen() -> Dictionary:
+	if kitchen_level >= kitchen_max_level:
+		return {"ok": false, "reason": "廚房已滿級"}
+	var cost := get_kitchen_upgrade_cost()
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_kitchen() -> Dictionary:
+	var check := can_upgrade_kitchen()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost: Dictionary = check.get("cost", {})
+	for key: Variant in cost.keys():
+		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+			return {"ok": false, "reason": "資源不足"}
+	kitchen_level += 1
+	_gm.call("mark_dirty")
+	kitchen_changed.emit(kitchen_level, get_kitchen_interval())
+	return {"ok": true, "level": kitchen_level}
+
+
+## 自動烹飪目前會煮哪一道：偏好順序中第一個「已解鎖」的配方。
+func get_auto_recipe() -> Dictionary:
+	for recipe_id: String in auto_preferred_order:
+		if unlocked_recipes.has(recipe_id) and recipes.has(recipe_id):
+			return get_recipe(recipe_id)
+	# 偏好清單失效時退回「最後解鎖」的一道。
+	if not unlocked_recipes.is_empty():
+		return get_recipe(unlocked_recipes[unlocked_recipes.size() - 1])
+	return {}
+
+
+## 每小時產出：以「自動煮幾輪」換算獎勵資源（只算 bonus_rewards，屬性要靠玩家手動收成）。
+func get_auto_rate_per_hour() -> Dictionary:
+	if not auto_enabled:
+		return {}
+	var recipe := get_auto_recipe()
+	if recipe.is_empty():
+		return {}
+	var interval := maxf(1.0, get_kitchen_interval())
+	var batches := 3600.0 / interval
+	var out: Dictionary = {}
+	var rewards: Dictionary = _dictionary(recipe, "bonus_rewards")
+	for key: Variant in rewards.keys():
+		var amount := int(floor(float(int(rewards[key])) * batches))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func get_auto_pending() -> Dictionary:
+	var rate := get_auto_rate_per_hour()
+	if rate.is_empty():
+		return {}
+	var seconds := maxf(0.0, _now() - auto_last_ts)
+	seconds = minf(seconds, auto_cap_hours * 3600.0)
+	var hours := seconds / 3600.0
+	var out: Dictionary = {}
+	for key: Variant in rate.keys():
+		var amount := int(floor(float(rate[key]) * hours))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func collect_auto() -> Dictionary:
+	var pending := get_auto_pending()
+	if pending.is_empty():
+		return {"ok": false, "reason": "廚房還沒有自動烹飪的成果"}
+	if _gm != null:
+		for key: Variant in pending.keys():
+			_gm.call("add_resource_from", "cooking", str(key), int(pending[key]))
+	auto_last_ts = _now()
+	_gm.call("mark_dirty")
+	auto_progress_changed.emit({}, get_auto_rate_per_hour())
+	return {"ok": true, "gained": pending}
+
+
+## 統一離線介面：廚房自動烹飪的資源獎勵（不含屬性成長）。
+func process_offline_time(elapsed_seconds: float) -> Dictionary:
+	if not auto_enabled or elapsed_seconds <= 0.0:
+		return {}
+	var rate := get_auto_rate_per_hour()
+	if rate.is_empty():
+		return {}
+	var hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
+	var out: Dictionary = {}
+	for key: Variant in rate.keys():
+		var amount := int(floor(float(rate[key]) * hours))
+		if amount > 0:
+			out[str(key)] = amount
+	return out
+
+
+func _number(source: Dictionary, key: Variant, fallback: float) -> float:
+	if not source.has(key):
+		return fallback
+	var value: Variant = source[key]
+	var type := typeof(value)
+	if type != TYPE_FLOAT and type != TYPE_INT:
+		return fallback
+	var number := float(value)
+	if is_nan(number) or is_inf(number):
+		return fallback
+	return number
+
+
+## Dictionary 的 == 在 Godot 中不可靠（逐值比較易誤判），改為逐屬性比對。
+func _gain_differs(base_gain: Dictionary, final_gain: Dictionary) -> bool:
+	for key: Variant in final_gain.keys():
+		var before := _number(base_gain, key, 0.0)
+		var after := _number(final_gain, key, 0.0)
+		if not is_equal_approx(before, after):
+			return true
+	return false
+
+
+func _dictionary(source: Dictionary, key: Variant) -> Dictionary:
+	var value: Variant = source.get(key, {})
+	if typeof(value) != TYPE_DICTIONARY:
+		return {}
+	return value as Dictionary
+
+
+## 與 _dictionary 相同但吃 String key（給自動烹飪設定用）。
+func _number_dict(source: Dictionary, key: String) -> Dictionary:
+	var value: Variant = source.get(key, {})
+	if typeof(value) != TYPE_DICTIONARY:
+		return {}
+	return value as Dictionary

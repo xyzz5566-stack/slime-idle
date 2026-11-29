@@ -1,0 +1,90 @@
+{
+  "_comment": "資源產地規則。腳本用這份決定『哪個系統可以產出哪些資源』。金幣只由戰鬥（battle）掉落；其他資源只能賣給市集換金幣。",
+  "producers": {
+    "_comment": "系統 id → 允許產出的資源 key。add_resource 前由 ResourceDB.can_produce() 檢查。",
+    "mining": [
+      "ore"
+    ],
+    "fishing": [
+      "fish"
+    ],
+    "homestead": [
+      "crops"
+    ],
+    "battle": [
+      "gold",
+      "meat",
+      "leather",
+      "war_token"
+    ],
+    "territory": [
+      "honor"
+    ],
+    "meta": [
+      "heart_coins"
+    ],
+    "cooking": [
+      "dish",
+      "heart_coins"
+    ],
+    "_cooking_comment": "烹飪產出料理（可賣）與少量愛心幣；不產金幣。"
+  },
+  "fallback": [
+    {
+      "id": "gold",
+      "name": "金幣",
+      "short": "金幣",
+      "domain": "common",
+      "show_in_bar": true
+    },
+    {
+      "id": "ore",
+      "name": "礦石",
+      "short": "礦石",
+      "domain": "mining",
+      "show_in_bar": true
+    },
+    {
+      "id": "fish",
+      "name": "魚獲",
+      "short": "魚",
+      "domain": "fishing",
+      "show_in_bar": true
+    },
+    {
+      "id": "crops",
+      "name": "農作物",
+      "short": "農作",
+      "domain": "homestead",
+      "show_in_bar": true
+    },
+    {
+      "id": "meat",
+      "name": "肉類",
+      "short": "肉",
+      "domain": "battle",
+      "show_in_bar": true
+    },
+    {
+      "id": "leather",
+      "name": "皮革",
+      "short": "皮革",
+      "domain": "battle",
+      "show_in_bar": true
+    },
+    {
+      "id": "honor",
+      "name": "領地榮譽",
+      "short": "榮譽",
+      "domain": "territory",
+      "show_in_bar": true
+    },
+    {
+      "id": "heart_coins",
+      "name": "愛心幣",
+      "short": "愛心",
+      "domain": "meta",
+      "show_in_bar": true
+    }
+  ]
+}

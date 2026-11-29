@@ -1,0 +1,13 @@
+; 獨立測試專案：將此檔複製到暫存目錄，連同 scripts/ 與 data/ 一起，
+; 執行：godot --headless --path <dir>
+; （或直接把 tests/ 掛進主專案，暫時指定 main scene 為 res://tests/Main.tscn）
+config_version=5
+
+[application]
+config/name="SlimeTest"
+run/main_scene="res://tests/Main.tscn"
+config/features=PackedStringArray("4.5")
+
+[autoload]
+ResourceDB="*res://scripts/ResourceDB.gd"
+GameManager="*res://scripts/GameManager.gd"

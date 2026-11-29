@@ -1,0 +1,16 @@
+{
+  "_comment": "頁面模組清單。Web／行動版匯出後 DirAccess 無法列舉 res:// 目錄，UIRoot 改用這份清單註冊頁面。新增頁面時：在 scripts/ui/modules/<id>/ 建 module.gd，並把路徑加進這裡。",
+  "modules": [
+    "res://scripts/ui/modules/home/module.gd",
+    "res://scripts/ui/modules/stage/module.gd",
+    "res://scripts/ui/modules/market/module.gd",
+    "res://scripts/ui/modules/cook/module.gd",
+    "res://scripts/ui/modules/mine/module.gd",
+    "res://scripts/ui/modules/cosmetic/module.gd",
+    "res://scripts/ui/modules/fish/module.gd",
+    "res://scripts/ui/modules/home_stead/module.gd",
+    "res://scripts/ui/modules/territory/module.gd",
+    "res://scripts/ui/modules/daily/module.gd",
+    "res://scripts/ui/modules/codex/module.gd"
+  ]
+}

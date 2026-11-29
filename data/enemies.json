@@ -1,0 +1,93 @@
+{
+  "_comment": "敵人基礎數值。實際數值 = base * 關卡 enemy_hp_scale / enemy_atk_scale。",
+  "enemies": [
+    {
+      "id": "slime_green",
+      "name": "綠史萊姆",
+      "base_hp": 60,
+      "base_attack": 4,
+      "attack_interval": 1.6,
+      "sprite": "res://assets/enemies/slime_green.png"
+    },
+    {
+      "id": "slime_leaf",
+      "name": "葉紋史萊姆",
+      "base_hp": 85,
+      "base_attack": 6,
+      "attack_interval": 1.5,
+      "sprite": "res://assets/enemies/slime_leaf.png"
+    },
+    {
+      "id": "slime_mush",
+      "name": "蕈菇史萊姆",
+      "base_hp": 130,
+      "base_attack": 7,
+      "attack_interval": 1.9,
+      "sprite": "res://assets/enemies/slime_mush.png"
+    },
+    {
+      "id": "slime_rock",
+      "name": "岩石史萊姆",
+      "base_hp": 240,
+      "base_attack": 11,
+      "attack_interval": 2.2,
+      "sprite": "res://assets/enemies/slime_rock.png"
+    },
+    {
+      "id": "slime_water",
+      "name": "潮水史萊姆",
+      "base_hp": 300,
+      "base_attack": 15,
+      "attack_interval": 1.7,
+      "sprite": "res://assets/enemies/slime_water.png"
+    },
+    {
+      "id": "slime_ancient",
+      "name": "古代史萊姆",
+      "base_hp": 480,
+      "base_attack": 22,
+      "attack_interval": 2.0,
+      "sprite": "res://assets/enemies/slime_ancient.png"
+    },
+    {
+      "id": "slime_crystal",
+      "name": "水晶史萊姆",
+      "base_hp": 760,
+      "base_attack": 30,
+      "attack_interval": 1.8,
+      "sprite": "res://assets/enemies/slime_crystal.png"
+    },
+    {
+      "id": "slime_frost",
+      "name": "冰霜史萊姆",
+      "base_hp": 1100,
+      "base_attack": 38,
+      "attack_interval": 2.1,
+      "sprite": "res://assets/enemies/slime_frost.png"
+    },
+    {
+      "id": "slime_lava",
+      "name": "熔岩史萊姆",
+      "base_hp": 1550,
+      "base_attack": 48,
+      "attack_interval": 1.9,
+      "sprite": "res://assets/enemies/slime_lava.png"
+    },
+    {
+      "id": "slime_shadow",
+      "name": "暗影史萊姆",
+      "base_hp": 2100,
+      "base_attack": 58,
+      "attack_interval": 1.6,
+      "sprite": "res://assets/enemies/slime_shadow.png"
+    },
+    {
+      "id": "slime_king",
+      "name": "史萊姆王",
+      "base_hp": 2800,
+      "base_attack": 70,
+      "attack_interval": 2.4,
+      "sprite": "res://assets/enemies/slime_king.png"
+    }
+  ]
+}

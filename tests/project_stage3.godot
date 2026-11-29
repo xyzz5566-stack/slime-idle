@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="SlimeTest3"
+run/main_scene="res://tests/MainStage3.tscn"
+config/features=PackedStringArray("4.5")
+
+[autoload]
+ResourceDB="*res://scripts/ResourceDB.gd"
+GameManager="*res://scripts/GameManager.gd"
+StageSystem="*res://scripts/StageSystem.gd"
+CookingSystem="*res://scripts/CookingSystem.gd"
+BattleSystem="*res://scripts/BattleSystem.gd"
+DailySystem="*res://scripts/DailySystem.gd"
+AudioSystem="*res://scripts/AudioSystem.gd"

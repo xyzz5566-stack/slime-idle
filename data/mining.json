@@ -1,0 +1,179 @@
+{
+  "_comment": "挖礦系統設定。所有數值都可由這裡調整，程式不寫死。",
+  "grid": {
+    "_comment": "7 格寬、深度視為無限（100000 只是上限保護）。挖到底列會自動下移一列，頂列移出視窗。",
+    "width": 7,
+    "depth": 100000,
+    "rubble_percent": 0.18,
+    "_rubble_comment": "整列碎岩（不產礦、不耗鎬子能量）的比例。用來加速向下，避免每列都得慢慢挖。",
+    "prune_rows_above_window": 8,
+    "_prune_comment": "視窗上移後，保留視窗上方幾列的已挖紀錄（維持可達性計算），更上面的 forget 掉讓存檔不會無限膨脹。"
+  },
+  "energy": {
+    "_comment": "鎬子＝挖掘能量條。max 點數，12 小時由 0 回滿；每挖一格扣 cost_per_dig。",
+    "max": 60,
+    "refill_hours": 12,
+    "cost_per_dig": 1
+  },
+  "tools": {
+    "_comment": "每天刷新 free 個；可花金幣加購，買越多次越貴（price = base * growth^今天已買次數，上限 max_price）。",
+    "bomb": {
+      "daily_free": 5,
+      "base_price": 80,
+      "price_growth": 1.45,
+      "max_price": 5000,
+      "cross_reach": 2,
+      "_comment": "cross_reach=2 → 中心十字延伸到 ±2 格，再聯集中心 3×3 九宮格。"
+    },
+    "drill": {
+      "daily_free": 5,
+      "base_price": 150,
+      "price_growth": 1.6,
+      "max_price": 9000,
+      "depth": 8,
+      "_comment": "drill 由目前視窗頂端往下貫穿 depth 格（同一欄）。"
+    }
+  },
+  "stage_drop": {
+    "_comment": "關打通關後有機率掉工具，每天有總量上限（炸彈與鑽頭共用上限）。",
+    "chance": 0.15,
+    "daily_cap": 10
+  },
+  "yield": {
+    "_comment": "每挖一格：礦石 = base_ore * 該深度礦脈倍率 + floor(y / ore_per_depth)，另有 byproduct_chance 機率給一項副產物。",
+    "base_ore": 1,
+    "ore_per_depth": 120,
+    "byproduct_chance": 0.18,
+    "byproducts": [
+      "ore"
+    ],
+    "_deep_bonus_comment": "深度超過 deep_threshold 後，每格額外 ore_deep_bonus 礦石。",
+    "deep_threshold": 500,
+    "ore_deep_bonus": 2,
+    "_byproduct_comment": "副產物只給礦石：礦坑只產礦，其他資源由各自區塊負責（見 data/resources.json）。"
+  },
+  "ore_tiers": {
+    "_comment": "10 階礦脈，依深度切換。min_depth 為該礦脈起始深度（0~999）。ore_mult 影響單格礦石量，bonus 為額外固定礦石，unlock_hint 給 UI 顯示。最後一階不設上限（min_depth 之後全算）。",
+    "tiers": [
+      {
+        "id": "copper",
+        "name": "銅礦脈",
+        "min_depth": 0,
+        "ore_mult": 1.0,
+        "bonus": 0,
+        "color": "#c98a5b"
+      },
+      {
+        "id": "iron",
+        "name": "鐵礦脈",
+        "min_depth": 100,
+        "ore_mult": 1.4,
+        "bonus": 1,
+        "color": "#9aa7b4"
+      },
+      {
+        "id": "silver",
+        "name": "銀礦脈",
+        "min_depth": 200,
+        "ore_mult": 1.9,
+        "bonus": 2,
+        "color": "#c9d6e2"
+      },
+      {
+        "id": "gold",
+        "name": "金礦脈",
+        "min_depth": 300,
+        "ore_mult": 2.5,
+        "bonus": 3,
+        "color": "#ffd166"
+      },
+      {
+        "id": "platinum",
+        "name": "鉑金礦脈",
+        "min_depth": 400,
+        "ore_mult": 3.3,
+        "bonus": 5,
+        "color": "#e6f0f7"
+      },
+      {
+        "id": "obsidian",
+        "name": "黑曜礦脈",
+        "min_depth": 500,
+        "ore_mult": 4.3,
+        "bonus": 8,
+        "color": "#5b5470"
+      },
+      {
+        "id": "crystal",
+        "name": "水晶礦脈",
+        "min_depth": 600,
+        "ore_mult": 5.6,
+        "bonus": 12,
+        "color": "#8fd8e8"
+      },
+      {
+        "id": "mithril",
+        "name": "秘銀礦脈",
+        "min_depth": 700,
+        "ore_mult": 7.2,
+        "bonus": 18,
+        "color": "#a8e6cf"
+      },
+      {
+        "id": "meteor",
+        "name": "隕星礦脈",
+        "min_depth": 800,
+        "ore_mult": 9.4,
+        "bonus": 26,
+        "color": "#ff8a7a"
+      },
+      {
+        "id": "void",
+        "name": "虛空礦脈",
+        "min_depth": 900,
+        "ore_mult": 12.0,
+        "bonus": 40,
+        "color": "#b892ff"
+      }
+    ]
+  },
+  "miner": {
+    "_comment": "礦工＝自動掛機產出。等級提升縮短自動採集間隔並提高單次產量；成本 base_cost * cost_growth^(level-1)。",
+    "base_level": 1,
+    "max_level": 20,
+    "base_interval_seconds": 30,
+    "interval_decay": 0.92,
+    "min_interval_seconds": 5,
+    "yield_bonus_per_level": 0.1,
+    "base_upgrade_cost": {
+      "gold": 200,
+      "ore": 20,
+      "crops": 15
+    },
+    "cost_growth": 1.6
+  },
+  "forge": {
+    "_comment": "鍛造＝消耗礦石、金幣與魚獲的永久戰力強化，直接進 get_player_combat_stats()。吃魚獲是刻意的跨區連動。",
+    "max_level": 30,
+    "base_cost": {
+      "gold": 150,
+      "ore": 25,
+      "fish": 12
+    },
+    "cost_growth": 1.5,
+    "atk_per_level": 3,
+    "crit_dmg_per_level": 0.02
+  },
+  "auto": {
+    "_comment": "自動挖礦掛機：離線也只結算這一條（不消耗鎬子能量、不消耗工具）。cap_hours 為累積上限，超過不再增加。",
+    "enabled": true,
+    "base_ore_per_hour": 40,
+    "cap_hours": 12
+  },
+  "tool_gain": {
+    "_comment": "挖礦自然掉工具：每挖 N 格 或 每下降 M 列，兩者先到就抽一次，炸彈/鑽頭共用同一個池。",
+    "every_digs": 25,
+    "every_rows": 12,
+    "bomb_weight": 0.6
+  }
+}

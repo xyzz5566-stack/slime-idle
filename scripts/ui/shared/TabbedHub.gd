@@ -1,0 +1,152 @@
+class_name TabbedHub
+extends UIPage
+
+## ============================================================================
+## TabbedHub.gd — 「一頁多分頁」外框
+##
+## 為什麼要這一層：史萊姆頁要同時放 主頁／能力值／外觀／圖鑑 四塊，
+## 但這四塊原本都是獨立的 UIPage，各自有自己的標題列與資源列。
+## 直接疊在一起會出現四份標題、四份資源列。
+##
+## 做法：
+##   - 外框只畫一次標題列 + 資源列，並在最上方加一排分頁按鈕
+##   - 每個分頁的頁面用 embedded=true 實例化（不再畫自己的標題／資源列）
+##   - 全部實例化一次，之後只切 visibility（切回去不會重置輸入狀態）
+##
+## 與 ModuleHub 的差別：ModuleHub 固定是「玩法／掛機」兩頁，
+## 這裡的分頁清單由子類別的 tabs() 決定，數量與順序都不寫死。
+## ============================================================================
+
+## 單一分頁的設定：{"key": "stats", "title": "能力值", "script": "res://..."}
+var _tabs: Array[Dictionary] = []
+var _pages: Dictionary = {}        ## key -> Control
+var _buttons: Dictionary = {}      ## key -> Button
+var _holders: Dictionary = {}      ## key -> Control（visibility 容器）
+var _current: String = ""
+var _tab_row: HBoxContainer = null
+var _show_resources: bool = true
+
+
+
+## 子類別覆寫：回傳分頁清單。
+func tabs() -> Array[Dictionary]:
+	return []
+
+
+## 子類別覆寫：預設顯示哪一個分頁（空字串 = 第一個）。
+func default_tab() -> String:
+	return ""
+
+
+## 子類別覆寫：要不要顯示資源列。
+func wants_resource_bar() -> bool:
+	return true
+
+
+func _build_body() -> void:
+	_tabs = tabs()
+
+	var header := build_header()
+
+	# 分頁按鈕直接放在標題列右側，跟 ModuleHub 的「玩法／掛機」同一個位置，
+	# 這樣視線高度一致，玩家不用重新學一次。
+	_tab_row = HBoxContainer.new()
+	_tab_row.add_theme_constant_override("separation", 8)
+	_tab_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	header.add_child(_tab_row)
+
+	if wants_resource_bar():
+		add_below_header(ResourceBar.new())
+
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content().add_child(stack)
+
+	for entry: Dictionary in _tabs:
+		var key := str(entry.get("key", ""))
+		if key.is_empty():
+			continue
+
+		var holder := Control.new()
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		holder.visible = false
+		stack.add_child(holder)
+		_holders[key] = holder
+
+		var path := str(entry.get("script", ""))
+		if path.is_empty():
+			continue
+		var script: Script = load(path)
+		if script == null:
+			push_warning("TabbedHub: 無法載入分頁 %s" % path)
+			continue
+
+		var page: Control = Control.new()
+		page.set_script(script)
+		# 外框已提供標題與資源列，內嵌頁不再重複畫。
+		page.set("embedded", true)
+		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if page.has_method("setup"):
+			page.call("setup", key, str(entry.get("title", key)))
+		holder.add_child(page)
+		_pages[key] = page
+
+		# 按鈕要在頁面建立後才加，確保點擊時 pages 已就緒。
+		var btn := UIStyle.button(str(entry.get("title", key)), UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+		btn.custom_minimum_size = Vector2(104, 0)
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		btn.pressed.connect(switch_to.bind(key))
+		_tab_row.add_child(btn)
+		_buttons[key] = btn
+
+	var start := default_tab()
+	if start.is_empty() and not _tabs.is_empty():
+		start = str((_tabs[0] as Dictionary).get("key", ""))
+	switch_to(start)
+
+
+func switch_to(key: String) -> void:
+	if key.is_empty() or not _holders.has(key):
+		return
+	_current = key
+
+	for k: String in _holders.keys():
+		(_holders[k] as Control).visible = (k == key)
+
+	for k: String in _buttons.keys():
+		var btn: Button = _buttons[k]
+		var active := k == key
+		UIStyle.apply_button_style(
+			btn,
+			UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
+			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
+			true
+		)
+
+	if _pages.has(key):
+		var page: Control = _pages[key]
+		if page.has_method("on_page_shown"):
+			page.call("on_page_shown")
+
+
+func current_tab() -> String:
+	return _current
+
+
+func tab_page(key: String) -> Control:
+	return _pages.get(key, null) as Control
+
+
+func tab_keys() -> Array:
+	return _pages.keys()
+
+
+func on_page_shown() -> void:
+	switch_to(_current)
+
+
+func on_page_hidden() -> void:
+	for page: Control in _pages.values():
+		if page.has_method("on_page_hidden"):
+			page.call("on_page_hidden")

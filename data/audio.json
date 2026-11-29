@@ -1,0 +1,80 @@
+{
+  "_comment": "音效定義。不載入任何音檔：AudioSystem 依這些參數即時合成 AudioStreamWAV（方波/三角波/雜訊）。改音色只改這裡，不用新增檔案。duration 單位秒；volume 0~1。",
+  "mix_rate": 22050,
+  "sfx": [
+    {
+      "id": "tap",
+      "wave": "square",
+      "freq_start": 620,
+      "freq_end": 520,
+      "duration": 0.055,
+      "volume": 0.16,
+      "decay": 2.2
+    },
+    {
+      "id": "dig",
+      "wave": "noise",
+      "freq_start": 900,
+      "freq_end": 260,
+      "duration": 0.085,
+      "volume": 0.14,
+      "decay": 3.0
+    },
+    {
+      "id": "catch",
+      "wave": "triangle",
+      "freq_start": 520,
+      "freq_end": 940,
+      "duration": 0.12,
+      "volume": 0.16,
+      "decay": 1.8
+    },
+    {
+      "id": "cook",
+      "wave": "triangle",
+      "freq_start": 400,
+      "freq_end": 700,
+      "duration": 0.16,
+      "volume": 0.14,
+      "decay": 1.5
+    },
+    {
+      "id": "coin",
+      "wave": "square",
+      "freq_start": 880,
+      "freq_end": 1320,
+      "duration": 0.11,
+      "volume": 0.15,
+      "decay": 1.6
+    },
+    {
+      "id": "win",
+      "wave": "square",
+      "freq_start": 520,
+      "freq_end": 1040,
+      "duration": 0.22,
+      "volume": 0.18,
+      "decay": 1.2
+    },
+    {
+      "id": "lose",
+      "wave": "square",
+      "freq_start": 420,
+      "freq_end": 150,
+      "duration": 0.26,
+      "volume": 0.16,
+      "decay": 1.4
+    },
+    {
+      "id": "claim",
+      "wave": "triangle",
+      "freq_start": 700,
+      "freq_end": 1000,
+      "duration": 0.14,
+      "volume": 0.16,
+      "decay": 1.5
+    }
+  ],
+  "max_concurrent": 6,
+  "_max_concurrent_comment": "同時最多幾個播放器。超過就丟棄新音效——掛機遊戲常常一瞬間爆出一堆產出，全部播會變噪音。"
+}
