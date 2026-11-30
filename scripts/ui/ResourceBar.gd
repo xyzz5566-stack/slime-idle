@@ -50,10 +50,24 @@ func _ready() -> void:
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 5)
 
-		var name_label := UIStyle.label(_short_name(key), 24, UIStyle.TEXT_MUTED)
-		chip.add_child(name_label)
+		# 顏色一律取自 data/resources.json 的 color 欄位，
+		# 這樣新增資源時只要改資料，不用再回來改這支畫面程式。
+		var accent := _color_of(key)
 
-		var value_label := UIStyle.label("0", 26, UIStyle.TEXT_LIGHT)
+		# 有圖檔就放圖，沒有就維持純文字（assets/ui/resources/<id>.png 由美術補）。
+		var thumb := UIIcon.resource_texture(key, 40)
+		if thumb != null:
+			var icon_rect := TextureRect.new()
+			icon_rect.texture = thumb
+			icon_rect.custom_minimum_size = Vector2(40, 40)
+			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			chip.add_child(icon_rect)
+		else:
+			var name_label := UIStyle.label(_short_name(key), 24, Color(accent, 0.85))
+			chip.add_child(name_label)
+
+		var value_label := UIStyle.label("0", 26, accent)
 		chip.add_child(value_label)
 
 		_labels[key] = value_label
@@ -74,6 +88,13 @@ func _visible_keys() -> Array[String]:
 		if domains.is_empty() or domains.has(str(_db.call("domain_of", id))):
 			all.append(id)
 	return all
+
+
+## 資源代表色（來自 resources.json，找不到時用中性灰）。
+func _color_of(key: String) -> Color:
+	if _db != null and _db.has_method("color_of"):
+		return Color(str(_db.call("color_of", key)))
+	return UIStyle.TEXT_LIGHT
 
 
 func _short_name(key: String) -> String:
@@ -101,9 +122,10 @@ func _refresh(inventory: Variant = null) -> void:
 		var amount := int(data.get(key, 0))
 		var label: Label = _labels[key]
 		label.text = UIStyle.fmt_num(amount)
-		# 沒有量的資源淡出，讓有量的留下視覺重量。
+		# 有量用資源代表色、沒量才淡出：一眼就能看出「哪一項是 0」。
+		var accent := _color_of(key)
 		label.add_theme_color_override("font_color",
-			UIStyle.TEXT_LIGHT if amount > 0 else UIStyle.TEXT_MUTED)
+			accent if amount > 0 else UIStyle.TEXT_MUTED)
 
 		var chip: Control = _chips[key]
 		chip.visible = show_zero or amount > 0

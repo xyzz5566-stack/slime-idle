@@ -152,7 +152,8 @@ func _rebuild_milestones() -> void:
 		info.add_child(UIStyle.label(str(ms.get("title", mid)), 24, UIStyle.TEXT_LIGHT))
 		var sub := str(ms.get("desc", ""))
 		if is_box:
-			sub += "　（%d 個）" % amount
+			var boxes := maxi(1, int(ms.get("boxes", 1)))
+			sub += "　（%d 個 × %d 箱 = %d）" % [amount, boxes, amount * boxes]
 		info.add_child(UIStyle.label(sub, 20, UIStyle.TEXT_MUTED))
 
 		var entry: Dictionary = {}
@@ -423,7 +424,7 @@ func _refresh() -> void:
 		if total > 0 and score >= max_score:
 			_hint_label.text = "今天滿分了，明天 00:00 重置。"
 		else:
-			_hint_label.text = "20 / 40 / 60 分各一個材料寶箱，滿分 %d 給愛心幣。目前 %d / %d 項。" % [
+			_hint_label.text = "20 / 40 / 60 分給 1 / 2 / 3 個材料寶箱，滿分 %d 給 8 心。目前 %d / %d 項。" % [
 				max_score, completed, total,
 			]
 

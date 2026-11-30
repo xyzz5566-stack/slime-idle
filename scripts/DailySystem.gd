@@ -153,6 +153,8 @@ func _load_config() -> void:
 				"title": str(ms.get("title", mid)),
 				"desc": str(ms.get("desc", "")),
 				"reward": reward,
+				# 20/40/60 分給 1/2/3 箱，所以每個里程碑要各自記箱數。
+				"boxes": maxi(1, int(ms.get("boxes", 1))),
 			})
 	milestones.sort_custom(func(a, b): return int(a["at"]) < int(b["at"]))
 
@@ -556,10 +558,12 @@ func claim_milestone(milestone_id: String, material_id: String = "") -> Dictiona
 			pick = str(box_choices[0]["id"])
 		if not _is_box_choice(pick):
 			return {"ok": false, "reason": "要選一種材料"}
-		_gm.call("add_resource_from", _domain_of(pick), pick, box_amount)
+		var boxes := maxi(1, int(ms.get("boxes", 1)))
+		var total := box_amount * boxes
+		_gm.call("add_resource_from", _domain_of(pick), pick, total)
 		milestone_claimed[milestone_id] = true
 		_gm.call("mark_dirty")
-		var granted := {pick: box_amount}
+		var granted := {pick: total}
 		quest_claimed.emit(milestone_id, granted)
 		daily_changed.emit()
 		return {"ok": true, "reward": granted}

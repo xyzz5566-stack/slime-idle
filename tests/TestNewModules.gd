@@ -225,13 +225,22 @@ func _test_daily() -> void:
 	var no_pick: Dictionary = daily.call("claim_milestone", "score_40") as Dictionary
 	check("25 分不能領 40 分寶箱", bool(no_pick.get("ok", true)) == false, str(no_pick.get("reason", "")))
 
-	# 寶箱：指定材料，拿到固定數量。
+	# 寶箱：指定材料，拿到「單箱數量 × 箱數」。
+	# 20/40/60 分分別是 1／2／3 箱。
 	var ore_before := int(gm.inventory.get("ore", 0))
 	var box_amount := int(daily.call("get_box_amount"))
 	var got: Dictionary = daily.call("claim_milestone", "score_20", "ore") as Dictionary
 	check("20 分寶箱可領", bool(got.get("ok", false)), str(got.get("reason", "")))
-	check("寶箱拿到指定材料", int(gm.inventory.get("ore", 0)) - ore_before == box_amount,
+	check("20 分只給 1 箱", int(gm.inventory.get("ore", 0)) - ore_before == box_amount,
 		"%d -> %d" % [ore_before, int(gm.inventory.get("ore", 0))])
+
+	# 40 分要給 2 箱、60 分給 3 箱 —— 箱數寫在 daily.json 的 milestones[].boxes。
+	var ore40 := int(gm.inventory.get("ore", 0))
+	daily.call("_add_progress", "fish", 999)
+	var got40: Dictionary = daily.call("claim_milestone", "score_40", "ore") as Dictionary
+	check("40 分寶箱可領", bool(got40.get("ok", false)), str(got40.get("reason", "")))
+	check("40 分給 2 箱", int(gm.inventory.get("ore", 0)) - ore40 == box_amount * 2,
+		"%d -> %d" % [ore40, int(gm.inventory.get("ore", 0))])
 
 	var got2: Dictionary = daily.call("claim_milestone", "score_20", "ore") as Dictionary
 	check("寶箱不可重複領", bool(got2.get("ok", true)) == false, str(got2.get("reason", "")))

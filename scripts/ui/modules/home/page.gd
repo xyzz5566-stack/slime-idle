@@ -15,6 +15,8 @@ var _rank_label: Label = null
 var _level_label: Label = null
 var _exp_bar: ProgressBar = null
 var _exp_label: Label = null
+var _carousel: Control = null
+var _offline_label: Label = null
 var _break_card: PanelContainer = null
 var _break_title: Label = null
 var _break_box: VBoxContainer = null
@@ -26,6 +28,8 @@ func _build_body() -> void:
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
 	column.add_child(_build_slime_area())
+	column.add_child(_build_carousel_card())
+	column.add_child(_build_offline_card())
 	column.add_child(_build_level_card())
 	_break_card = _build_breakthrough_card()
 	column.add_child(_break_card)
@@ -39,12 +43,12 @@ func _build_body() -> void:
 func _build_slime_area() -> Control:
 	var holder := Control.new()
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	holder.custom_minimum_size = Vector2(0, 620)
+	holder.custom_minimum_size = Vector2(0, 460)
 
 	_slime = SlimeView.new()
 	_slime.set_anchors_preset(Control.PRESET_CENTER)
-	_slime.custom_minimum_size = Vector2(560, 560)
-	_slime.position = Vector2(-280, -280)
+	_slime.custom_minimum_size = Vector2(420, 420)
+	_slime.position = Vector2(-210, -210)
 	holder.add_child(_slime)
 
 	# 點擊史萊姆 → 跳一下（回饋感）
@@ -68,6 +72,34 @@ func _build_slime_area() -> Control:
 	holder.add_child(_rank_label)
 
 	return holder
+
+
+## 打鬥輪播：史萊姆 vs 目前關卡的敵人（純視覺，不影響數值）。
+func _build_carousel_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+
+	_carousel = load("res://scripts/ui/modules/home/BattleCarousel.gd").new()
+	_carousel.custom_minimum_size = Vector2(0, 300)
+	_carousel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(_carousel)
+	return card
+
+
+## 離線說明：直接講清楚「離線時系統會做什麼、上限幾小時」。
+## 玩家最常問的就是這句，寫在首頁比藏在說明文件裡有用。
+func _build_offline_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
+	box.add_child(UIStyle.label("離線時", 26, UIStyle.TEXT_MUTED))
+	_offline_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
+	_offline_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_offline_label)
+	return card
 
 
 ## 等級卡：Lv.N + 經驗條。經驗只由戰鬥給，所以在這裡寫清楚「去打戰鬥」。
@@ -163,6 +195,62 @@ func _refresh() -> void:
 	_refresh_rank()
 	_refresh_level()
 	_refresh_breakthrough()
+	_refresh_carousel()
+	_refresh_offline_info()
+
+
+# ---------------------------------------------------------------------------
+# 打鬥輪播 / 離線說明
+# ---------------------------------------------------------------------------
+
+## 把目前關卡的敵人丟給輪播。只讀資料，不呼叫戰鬥。
+func _refresh_carousel() -> void:
+	if _carousel == null:
+		return
+	var stage := get_node_or_null("/root/StageSystem")
+	var battle := get_node_or_null("/root/BattleSystem")
+	if stage == null or battle == null:
+		return
+
+	var current: Dictionary = stage.call("get_current_stage") as Dictionary
+	if current.is_empty():
+		return
+
+	var pool: Array = current.get("enemy_pool", [])
+	var table: Dictionary = battle.get("enemies") as Dictionary
+	var list: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for raw: Variant in pool:
+		var id := str(raw)
+		if seen.has(id) or not table.has(id):
+			continue
+		seen[id] = true
+		var e: Dictionary = table[id] as Dictionary
+		list.append({
+			"name": str(e.get("name", id)),
+			"color": str(e.get("color", "#ff8a7a")),
+		})
+	if list.is_empty():
+		return
+	_carousel.call("set_opponents", list)
+
+
+func _refresh_offline_info() -> void:
+	if _offline_label == null or _gm == null:
+		return
+	var cap_seconds := 0.0
+	if _gm.has_method("get_offline_cap_seconds"):
+		cap_seconds = float(_gm.call("get_offline_cap_seconds"))
+	var cap_hours := cap_seconds / 3600.0
+
+	# 衰減規則也寫出來：玩家才不會以為「掛 12 小時就拿 12 小時」。
+	var decay_start := float(_gm.get("offline_decay_start_hours"))
+	var decay_end := float(_gm.get("offline_decay_end_hours"))
+
+	var text := "最多累積 %.0f 小時；戰鬥自動掃蕩、釣魚魚簍、農場與建築都會繼續運作。" % cap_hours
+	if decay_end > decay_start:
+		text += "　超過 %.0f 小時後收益遞減，%.0f 小時封頂。" % [decay_start, decay_end]
+	_offline_label.text = text
 
 
 # ---------------------------------------------------------------------------

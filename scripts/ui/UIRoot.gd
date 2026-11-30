@@ -41,9 +41,11 @@ var _nav_scroll: ScrollContainer = null
 var _nav_panel: PanelContainer = null
 ## 右上角的圓形快速鍵（主頁／每日／地盤）。做成陣列是為了方便未來
 ## 直接從 data 增減項目，而不是每次都要改版面程式。
+## 三顆就好：市集已經在底部六格裡，再放一顆角落鍵會變成同一個頁面兩個入口。
 var _corner_keys: Array[String] = ["home", "daily", "territory"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
+var _corner_holder: Control = null
 var _modal_layer: Control = null
 var _toast: Label = null
 var _toast_timer: float = 0.0
@@ -354,6 +356,7 @@ func _build_corner_buttons() -> void:
 	holder.offset_top = float(UIStyle.SAFE_TOP - 42)
 	holder.offset_bottom = holder.offset_top + float(total_h)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_corner_holder = holder
 	add_child(holder)
 
 	var column := VBoxContainer.new()
@@ -395,6 +398,23 @@ func _refresh_corner_buttons() -> void:
 		var wrapper: Variant = _corner_wrappers.get(key, null)
 		if wrapper is Control:
 			(wrapper as Control).visible = (not sub_page) or key == "home"
+	# 四顆比三顆高，留白要跟著加，不然最下面那顆會壓到資源列。
+	_refresh_corner_geometry()
+
+
+## 依當前顯示的圓形鍵重新計算高度（隱藏的不算）。
+func _refresh_corner_geometry() -> void:
+	var holder := _corner_holder
+	if holder == null:
+		return
+	var visible_count := 0
+	for key: String in _corner_wrappers.keys():
+		var w: Variant = _corner_wrappers[key]
+		if w is Control and (w as Control).visible:
+			visible_count += 1
+	var spacing := 10
+	var total_h := int(CORNER_SIZE.y) * visible_count + spacing * maxi(0, visible_count - 1)
+	holder.offset_bottom = holder.offset_top + float(total_h)
 
 
 func _build_pages() -> void:

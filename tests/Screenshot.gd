@@ -9,6 +9,7 @@ var target_page := "home"
 var target_tab := ""
 var _scroll_to := ""
 var _level := 0
+var _res_arg := ""
 var out_path := "/tmp/shot.png"
 var ui: Control = null
 
@@ -27,6 +28,8 @@ func _ready() -> void:
 			_apply_progress(int(arg.substr(11)))
 		elif arg.begins_with("--scroll="):
 			_scroll_to = arg.substr(9)
+		elif arg.begins_with("--res="):
+			_res_arg = arg.substr(6)
 		elif arg.begins_with("--level="):
 			_level = arg.substr(8).to_int()
 		elif arg.begins_with("--used="):
@@ -63,6 +66,19 @@ func _ready() -> void:
 
 	# 截圖工具不需要離線結算彈窗擋版面。
 	_clear_offline_popups(ui)
+
+	# --res=gold:100,ore:5：塞資源，驗證資源列有量時的顏色。
+	if not _res_arg.is_empty():
+		var gm_res := get_node_or_null("/root/GameManager")
+		if gm_res != null:
+			var inv: Dictionary = gm_res.get("inventory") as Dictionary
+			for pair in _res_arg.split(","):
+				var kv := pair.split(":")
+				if kv.size() == 2 and inv.has(kv[0]):
+					inv[kv[0]] = kv[1].to_int()
+			gm_res.emit_signal("inventory_changed", inv)
+			for _i3 in range(3):
+				await get_tree().process_frame
 
 	# --level=N：把史萊姆等級設成 N（驗證突破卡與經驗條）。
 	if _level > 0:

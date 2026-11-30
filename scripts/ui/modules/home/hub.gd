@@ -37,3 +37,9 @@ func tabs() -> Array[Dictionary]:
 
 func default_tab() -> String:
 	return "home"
+
+
+## 首頁不印左上大字「史萊姆」：右上角圓形主頁鍵已經表示身分，
+## 左上留給分頁鍵，視線才不會被一個 46px 標題切斷。
+func wants_page_title() -> bool:
+	return false

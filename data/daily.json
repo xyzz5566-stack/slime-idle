@@ -1,6 +1,6 @@
 {
   "_comment": "每日任務。每天 00:00（裝置本地時間）重置。event 對應系統訊號：dig=挖一格、fish=釣到一條、battle=打完一場、cook=收成一道料理。任務本身只給『分數』，分數達到里程碑才發獎勵，這樣玩家能自己決定要拿哪種材料。",
-  "_score_comment": "四項任務各 25 分，總分 100。里程碑 20/40/60 各給一個『自選材料寶箱』，100 分才給愛心幣。",
+  "_score_comment": "四項任務各 25 分，總分 100。里程碑 20/40/60 各給 1／2／3 個��自選材料寶箱』，100 分給 8 心。",
   "quests": [
     {
       "id": "daily_dig",
@@ -37,7 +37,7 @@
   ],
   "material_boxes": {
     "_comment": "寶箱內容：玩家在 UI 上挑一種材料，拿到 amount 個。只放『可量產的一般材料』，金幣與愛心幣不進寶箱。",
-    "amount_per_box": 12,
+    "amount_per_box": 10,
     "choices": [
       {
         "id": "ore",
@@ -66,31 +66,34 @@
       "id": "score_20",
       "at": 20,
       "kind": "material_box",
-      "title": "20 分　材料寶箱",
-      "desc": "選一種材料帶走"
+      "title": "20 分　材料寶箱 ×1",
+      "desc": "選一種材料帶走 1 箱",
+      "boxes": 1
     },
     {
       "id": "score_40",
       "at": 40,
       "kind": "material_box",
-      "title": "40 分　材料寶箱",
-      "desc": "選一種材料帶走"
+      "title": "40 分　材料寶箱 ×2",
+      "desc": "選一種材料帶走 2 箱",
+      "boxes": 2
     },
     {
       "id": "score_60",
       "at": 60,
       "kind": "material_box",
-      "title": "60 分　材料寶箱",
-      "desc": "選一種材料帶走"
+      "title": "60 分　材料寶箱 ×3",
+      "desc": "選一種材料帶走 3 箱",
+      "boxes": 3
     },
     {
       "id": "score_100",
       "at": 100,
       "kind": "reward",
-      "title": "100 分　滿分獎勵",
+      "title": "100 分　滿分 8 心",
       "desc": "今天全部做完才拿得到",
       "reward": {
-        "heart_coins": 5
+        "heart_coins": 8
       }
     }
   ],
@@ -98,13 +101,13 @@
   "login": {
     "_comment": "每日登入禮：每天第一次開啟遊戲自動發放，不需按領取。連續登入每天多 +1，最高 +7，斷登就回歸基礎值。連續滿 30 天另外給週期大獎，領完從第 1 天重算。",
     "base": {
-      "heart_coins": 2
+      "heart_coins": 3
     },
     "streak_bonus_per_day": 1,
     "streak_cap_days": 7,
     "cycle_days": 30,
     "cycle_bonus": {
-      "heart_coins": 15
+      "heart_coins": 30
     },
     "_cycle_comment": "連續登入第 30 天觸發的週期獎勵。給的是愛心幣，讓長期玩家能買道具或月卡。"
   },

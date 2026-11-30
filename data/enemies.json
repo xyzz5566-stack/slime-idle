@@ -1,5 +1,5 @@
 {
-  "_comment": "敵人基礎數值。實際數值 = base * 關卡 enemy_hp_scale / enemy_atk_scale。",
+  "_comment": "敵人基礎數值。實際數值 = base * 關卡 enemy_hp_scale / enemy_atk_scale。 color 供首頁打鬥輪播用（沒有圖檔時的替代色）。",
   "enemies": [
     {
       "id": "slime_green",
@@ -7,7 +7,8 @@
       "base_hp": 60,
       "base_attack": 4,
       "attack_interval": 1.6,
-      "sprite": "res://assets/enemies/slime_green.png"
+      "sprite": "res://assets/enemies/slime_green.png",
+      "color": "#7fd18d"
     },
     {
       "id": "slime_leaf",
@@ -15,7 +16,8 @@
       "base_hp": 85,
       "base_attack": 6,
       "attack_interval": 1.5,
-      "sprite": "res://assets/enemies/slime_leaf.png"
+      "sprite": "res://assets/enemies/slime_leaf.png",
+      "color": "#8fbf6a"
     },
     {
       "id": "slime_mush",
@@ -23,7 +25,8 @@
       "base_hp": 130,
       "base_attack": 7,
       "attack_interval": 1.9,
-      "sprite": "res://assets/enemies/slime_mush.png"
+      "sprite": "res://assets/enemies/slime_mush.png",
+      "color": "#c98ad0"
     },
     {
       "id": "slime_rock",
@@ -31,7 +34,8 @@
       "base_hp": 240,
       "base_attack": 11,
       "attack_interval": 2.2,
-      "sprite": "res://assets/enemies/slime_rock.png"
+      "sprite": "res://assets/enemies/slime_rock.png",
+      "color": "#9aa7b4"
     },
     {
       "id": "slime_water",
@@ -39,7 +43,8 @@
       "base_hp": 300,
       "base_attack": 15,
       "attack_interval": 1.7,
-      "sprite": "res://assets/enemies/slime_water.png"
+      "sprite": "res://assets/enemies/slime_water.png",
+      "color": "#8fd8e8"
     },
     {
       "id": "slime_ancient",
@@ -47,7 +52,8 @@
       "base_hp": 480,
       "base_attack": 22,
       "attack_interval": 2.0,
-      "sprite": "res://assets/enemies/slime_ancient.png"
+      "sprite": "res://assets/enemies/slime_ancient.png",
+      "color": "#a7d489"
     },
     {
       "id": "slime_crystal",
@@ -55,7 +61,8 @@
       "base_hp": 760,
       "base_attack": 30,
       "attack_interval": 1.8,
-      "sprite": "res://assets/enemies/slime_crystal.png"
+      "sprite": "res://assets/enemies/slime_crystal.png",
+      "color": "#b892ff"
     },
     {
       "id": "slime_frost",
@@ -63,7 +70,8 @@
       "base_hp": 1100,
       "base_attack": 38,
       "attack_interval": 2.1,
-      "sprite": "res://assets/enemies/slime_frost.png"
+      "sprite": "res://assets/enemies/slime_frost.png",
+      "color": "#cfe9f7"
     },
     {
       "id": "slime_lava",
@@ -71,7 +79,8 @@
       "base_hp": 1550,
       "base_attack": 48,
       "attack_interval": 1.9,
-      "sprite": "res://assets/enemies/slime_lava.png"
+      "sprite": "res://assets/enemies/slime_lava.png",
+      "color": "#ff9a5c"
     },
     {
       "id": "slime_shadow",
@@ -79,7 +88,8 @@
       "base_hp": 2100,
       "base_attack": 58,
       "attack_interval": 1.6,
-      "sprite": "res://assets/enemies/slime_shadow.png"
+      "sprite": "res://assets/enemies/slime_shadow.png",
+      "color": "#8d7fd1"
     },
     {
       "id": "slime_king",
@@ -87,7 +97,8 @@
       "base_hp": 2800,
       "base_attack": 70,
       "attack_interval": 2.4,
-      "sprite": "res://assets/enemies/slime_king.png"
+      "sprite": "res://assets/enemies/slime_king.png",
+      "color": "#ffd166"
     }
   ]
 }

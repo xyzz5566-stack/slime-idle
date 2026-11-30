@@ -95,6 +95,21 @@ static func texture_for(key: String) -> Texture2D:
 	return null
 
 
+## 資源圖示：走 assets/ui/resources/<id>.png，沒圖檔回 null。
+## 資源列用它顯示「金幣／礦石／魚」等小圖，缺圖時畫面自動退回文字。
+static func resource_texture(id: String, _size: int = 40) -> Texture2D:
+	var dir := icons_dir()
+	# icons_dir 是 .../assets/ui/icons，資源圖放在同層的 resources/。
+	var base := dir.get_base_dir() + "/resources"
+	for ext: String in ["png", "svg", "webp"]:
+		var path := "%s/%s.%s" % [base, id, ext]
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				return res as Texture2D
+	return null
+
+
 ## 建立一顆圓形圖示。text 為空時只畫圖形。
 static func make(key: String, diameter: float, text: String = "", font_size: int = 26) -> UIIcon:
 	var node := UIIcon.new()

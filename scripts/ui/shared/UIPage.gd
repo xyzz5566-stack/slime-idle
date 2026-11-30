@@ -78,6 +78,12 @@ func _build_shell() -> void:
 
 ## 標題列：左標題、右側可掛狀態（回傳整列讓子類別自己加右側元件）。
 ## 注意：_content 已在 _column 裡，標題必須插到 index 0，否則會跑到內容下方。
+## 子類別可覆寫成 false：某些頁面（例如首頁）靠右上圓形鍵表示身分，
+## 不需要在左上再印一次大字標題。
+func wants_page_title() -> bool:
+	return true
+
+
 func build_header() -> HBoxContainer:
 	# 右上角是 UIRoot 的圓形快捷鍵，會浮在內容上層；
 	# 所有頁面的標題列統一留出這塊右邊距，右側元件才不會被円形鍵蓋住。
@@ -91,7 +97,7 @@ func build_header() -> HBoxContainer:
 	wrap.add_child(header)
 
 	# 內嵌時外框已有標題，這裡不再重複印一次。
-	if not embedded:
+	if not embedded and wants_page_title():
 		var title := UIStyle.label(page_title, 46, UIStyle.TEXT_LIGHT)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		header.add_child(title)
