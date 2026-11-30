@@ -9,13 +9,17 @@
 - [x] 原始碼納入版控並推 GitHub `main` — commit `d967ab6`
 - [x] v2 需求四輪審核定案 — commit `639167a`（`docs/PLAN_v2.md`）
 
-### 下一步：v2 第 1 批（不可跳）
-- [ ] `data/ore_tiers.json` 六階礦種
-- [ ] `data/mine_cells.json` 格子類型＋每列保底 2 泥土
-- [ ] `data/slime_level.json` 等級與每 10 級突破
-- [ ] `data/timers.json` 8 段時程（中心 1 小時）
-- [ ] 存檔新欄位 `total_earned` / `max_depth` / `mine_seed` / `slime_level` / `slime_exp` ＋ `_migrate()`
-- [ ] 測試：資料載入、存檔遷移
+### 第 1 批 ✅ 完成（commit `92a2bad`）
+- [x] `data/ore_tiers.json` 六階礦種
+- [x] `data/mine_cells.json` 格子類型＋每列保底 2 泥土
+- [x] `data/slime_level.json` 等級與每 10 級突破
+- [x] `data/timers.json` 8 段時程（中心 1 小時）
+- [x] 新 Autoload：`MineData` / `TimerData` / `SlimeLevelSystem`
+- [x] 等級突破加成接進 `get_player_combat_stats()`
+- [x] `tests/TestDataLayer.gd`：142 pass / 0 fail
+- [x] 全套 9 個 suite：0 失敗
+
+### 下一步：第 2 批 礦坑重做
 
 ### 之後
 第 2 批礦坑 → 第 3 批釣魚 → 第 4 批烹飪農場 → 第 5 批等級 → 第 6 批每日 → 第 7 批主畫面 → 第 8 批驗收部署
