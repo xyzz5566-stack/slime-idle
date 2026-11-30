@@ -25,7 +25,7 @@ func _ready() -> void:
 	# 關卡數會隨內容增加，驗「至少 5 關」而不是寫死，避免每次加關卡就誤報。
 	check("stages loaded", stage.get_stage_count() >= 5, str(stage.get_stage_count()))
 	check("stage order", str(stage.get_stage_by_index(0).get("id", "")) == "stage_01_meadow")
-	check("recipes loaded", cooking.recipes.size() == 5, str(cooking.recipes.keys()))
+	check("recipes loaded", cooking.recipes.size() == 8, str(cooking.recipes.keys()))
 
 	# ---------- 未通關時的進度與解鎖 ----------
 	check("progress score fresh", stage.get_progress_score() == 1, str(stage.get_progress_score()))
@@ -36,12 +36,12 @@ func _ready() -> void:
 	# 只解鎖 unlock_stage == 0 的配方
 	var unlocked: Array = cooking.get_unlocked_recipe_ids()
 	check("only stage0 recipe unlocked", unlocked.size() == 1 and unlocked.has("recipe_slime_jelly"), str(unlocked))
-	check("slot count base", cooking.get_slot_count() == 2, str(cooking.get_slot_count()))
+	check("slot count base", cooking.get_slot_count() == 3, str(cooking.get_slot_count()))
 
 	# ---------- 進入關卡：材料不足 ----------
 	gm.inventory["gold"] = 0
 	var res: Dictionary = stage.can_challenge("stage_01_meadow")
-	check("stage1 no cost ok", bool(res.get("ok", false)) == true, str(res))
+	check("stage1 no cost ok", bool(res.get("ok", false)) , str(res))
 
 	# 通關第一關
 	var first: Dictionary = stage.complete_stage("stage_01_meadow")
@@ -82,8 +82,9 @@ func _ready() -> void:
 	cooking.player_rank = 1  # 門檻內，不吃後追
 
 	var start: Dictionary = cooking.start_cooking("recipe_slime_jelly")
-	check("cook started", bool(start.get("ok", false)) == true, str(start))
-	check("cost deducted", int(gm.inventory["crops"]) == 95, str(gm.inventory["crops"]))
+	check("cook started", bool(start.get("ok", false)) , str(start))
+	# 史萊姆果凍改吃 crops 4（5 分鐘段，最便宜的練功料理）。
+	check("cost deducted", int(gm.inventory["crops"]) == 96, str(gm.inventory["crops"]))
 	var slot_index := int(start.get("slot", -1))
 	check("slot occupied", not str(cooking.slots[slot_index].get("recipe_id", "")).is_empty())
 	check("slot not ready yet", cooking.is_slot_ready(slot_index) == false)
@@ -94,11 +95,11 @@ func _ready() -> void:
 	check("slot busy blocked", bool(dup.get("ok", true)) == false, str(dup.get("reason", "")))
 
 	# 加速並收成
-	check("rush ok", cooking.rush_slot(slot_index) == true)
+	check("rush ok", bool(cooking.rush_slot(slot_index, true).get("ok", false)))
 	check("slot ready after rush", cooking.is_slot_ready(slot_index) == true)
 
 	var report: Dictionary = cooking.collect_slot(slot_index)
-	check("collect ok", bool(report.get("ok", false)) == true, str(report.get("reason", "")))
+	check("collect ok", bool(report.get("ok", false)) , str(report.get("reason", "")))
 	check("hp applied", is_equal_approx(float(gm.base_stats["max_hp"]), 112.0), str(gm.base_stats["max_hp"]))
 	check("attack applied", is_equal_approx(float(gm.base_stats["attack"]), 11.0), str(gm.base_stats["attack"]))
 	# 烹飪不再產金幣（金幣唯一來源是戰鬥）：改成產出「料理」，可在市集賣掉。
@@ -122,25 +123,35 @@ func _ready() -> void:
 	# 收成驗證實際套用
 	gm.inventory["crops"] = 100
 	var s2: Dictionary = cooking.start_cooking("recipe_slime_jelly")
-	cooking.rush_slot(int(s2["slot"]))
+	cooking.rush_slot(int(s2["slot"]), true)
 	var r2: Dictionary = cooking.collect_slot(int(s2["slot"]))
 	check("catchup applied in collect", bool(r2.get("catchup_applied", false)) == true)
 	check("hp after catchup", is_equal_approx(float(gm.base_stats["max_hp"]), 1000.0 + 104.5), str(gm.base_stats["max_hp"]))
 	check("attack unchanged (maxed)", is_equal_approx(float(gm.base_stats["attack"]), 99999.0 + 1.0), str(gm.base_stats["attack"]))
 
-	# ---------- 欄位解鎖依進度 ----------
-	# 通關 5 關 → 分數 11 → 11/5 = 2 extra → 2+2 = 4 欄。
-	# 這裡只關心「進度夠不夠開滿欄位」，不寫死總關卡數。
-	stage.debug_set_progress(4)
-	check("progress high enough for 4 slots", stage.get_progress_score() >= 11,
-		str(stage.get_progress_score()))
+	# ---------- 欄位擴充改吃愛心幣（v2）----------
+	check("slot 3 免費", cooking.get_slot_count() == 3, str(cooking.get_slot_count()))
+	var slot_cost := int(cooking.get_slot_upgrade_cost())
+	check("擴第 4 格要 25 心", slot_cost == 25, str(slot_cost))
+	gm.inventory["heart_coins"] = 0
+	var poor_slot: Dictionary = cooking.buy_slot()
+	check("愛心幣不足不能擴格", not bool(poor_slot.get("ok", true)), str(poor_slot.get("reason", "")))
+	gm.inventory["heart_coins"] = 1000
+	var bought_slot: Dictionary = cooking.buy_slot()
+	check("擴格成功", bool(bought_slot.get("ok", false)), str(bought_slot.get("reason", "")))
 	check("slot count grows to 4", cooking.get_slot_count() == 4, str(cooking.get_slot_count()))
-	cooking._rebuild_slots()
 	check("slots rebuilt to 4", cooking.slots.size() == 4, str(cooking.slots.size()))
+	check("擴格扣 25 心", int(gm.inventory["heart_coins"]) == 975, str(gm.inventory["heart_coins"]))
 
-	# 欄位上限 4
+	# 一路擴到上限 9
+	for i in range(10):
+		cooking.buy_slot()
+	check("slot count capped at max", cooking.get_slot_count() == 9, str(cooking.get_slot_count()))
+	check("滿了不能再買", int(cooking.get_slot_upgrade_cost()) == -1)
+
+	# 進度推到最高（10 關全通 → 1 + 10*2 = 21），配方才會全開。
 	stage.debug_set_progress(99)
-	check("slot count capped at max", cooking.get_slot_count() == 4, str(cooking.get_slot_count()))
+	check("進度到頂", stage.get_progress_score() == 21, str(stage.get_progress_score()))
 
 	# ---------- 配方依進度自動解鎖 ----------
 	# 進度一變就該即時解鎖達標配方（不必等下次載入存檔），
@@ -191,7 +202,7 @@ func _ready() -> void:
 		sec.erase("rank_auto")
 	gm.call("set_save_section", cooking.SAVE_SECTION_ID, sec)
 	cooking.call("_restore_from_save")
-	check("legacy save migrates to auto rank", cooking.rank_auto == true, str(cooking.rank_auto))
+	check("legacy save migrates to auto rank", cooking.rank_auto , str(cooking.rank_auto))
 
 	# ---------- 排名更新 API ----------
 	cooking.rank_auto = true
@@ -216,7 +227,7 @@ func _ready() -> void:
 	var ready_count := 0
 	for i in range(cooking.slots.size()):
 		if not str(cooking.slots[i].get("recipe_id", "")).is_empty():
-			cooking.rush_slot(i)
+			cooking.rush_slot(i, true)
 			ready_count += 1
 
 	var reports: Array = cooking.collect_all_ready()
@@ -270,9 +281,9 @@ func _ready() -> void:
 	for i in range(cooking.slots.size()):
 		cooking.slots[i] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
 	var lag_start: Dictionary = cooking.start_cooking("recipe_slime_jelly")
-	cooking.rush_slot(int(lag_start["slot"]))
+	cooking.rush_slot(int(lag_start["slot"]), true)
 	var lag_report: Dictionary = cooking.collect_slot(int(lag_start["slot"]))
-	check("lagging collect applies catchup", bool(lag_report.get("catchup_applied", false)) == true, str(lag_report.get("final_gain", {})))
+	check("lagging collect applies catchup", bool(lag_report.get("catchup_applied", false)) , str(lag_report.get("final_gain", {})))
 	check("catchup gave more than base", float((lag_report.get("final_gain", {}) as Dictionary).get("max_hp", 0.0)) > 12.0, str((lag_report.get("final_gain", {}) as Dictionary).get("max_hp", 0.0)))
 
 	# 自動排名可以關掉，或由外部排行榜接管。
@@ -315,7 +326,7 @@ func _ready() -> void:
 	for i in range(cooking.slots.size()):
 		cooking.slots[i] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
 	var b1: Dictionary = cooking.start_cooking("recipe_slime_jelly")
-	cooking.rush_slot(int(b1["slot"]))
+	cooking.rush_slot(int(b1["slot"]), true)
 	var br1: Dictionary = cooking.collect_slot(int(b1["slot"]))
 	check("first collect gets full catchup", is_equal_approx(float((br1.get("final_gain", {}) as Dictionary).get("max_hp", 0.0)), 104.5), str((br1.get("final_gain", {}) as Dictionary).get("max_hp", 0.5)))
 	check("budget consumed by 92.5", is_equal_approx(float(cooking.call("get_weekly_remaining", "max_hp")), 1840.0 - 92.5), str(cooking.call("get_weekly_remaining", "max_hp")))
@@ -334,7 +345,7 @@ func _ready() -> void:
 		var s: Dictionary = cooking.start_cooking("recipe_slime_jelly")
 		if not bool(s.get("ok", false)):
 			continue
-		cooking.rush_slot(int(s["slot"]))
+		cooking.rush_slot(int(s["slot"]), true)
 		var rep: Dictionary = cooking.collect_slot(int(s["slot"]))
 		last_bonus = float((rep.get("final_gain", {}) as Dictionary).get("max_hp", 12.0)) - 12.0
 
@@ -356,7 +367,7 @@ func _ready() -> void:
 	var hp_before_budget: float = float(gm.base_stats["max_hp"])
 	var atk_before_budget: float = float(gm.base_stats["attack"])
 	var b2: Dictionary = cooking.start_cooking("recipe_slime_jelly")
-	cooking.rush_slot(int(b2["slot"]))
+	cooking.rush_slot(int(b2["slot"]), true)
 	var br2: Dictionary = cooking.collect_slot(int(b2["slot"]))
 	check("collect ok at near-zero efficiency", bool(br2.get("ok", false)) == true)
 	check("base hp untouched by decay", float(gm.base_stats["max_hp"]) - hp_before_budget >= 12.0, str(float(gm.base_stats["max_hp"]) - hp_before_budget))
@@ -374,7 +385,7 @@ func _ready() -> void:
 		if not bool(b3.get("ok", false)):
 			gm.inventory["crops"] = 500
 			continue
-		cooking.rush_slot(int(b3["slot"]))
+		cooking.rush_slot(int(b3["slot"]), true)
 		var r3: Dictionary = cooking.collect_slot(int(b3["slot"]))
 		total_bonus += float((r3.get("final_gain", {}) as Dictionary).get("max_hp", 12.0)) - 12.0
 		gm.inventory["crops"] = 500

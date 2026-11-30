@@ -13,6 +13,8 @@ var _slot_box: VBoxContainer = null
 var _recipe_box: VBoxContainer = null
 var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
+var _slot_info: Label = null
+var _expand_btn: Button = null
 
 
 func _build_body() -> void:
@@ -33,6 +35,20 @@ func _build_body() -> void:
 	_slot_box = VBoxContainer.new()
 	_slot_box.add_theme_constant_override("separation", 12)
 	slot_card.add_child(_slot_box)
+
+	# 烹飪台格數：3 格免費，愛心幣擴到 9 格。
+	var expand_row := HBoxContainer.new()
+	expand_row.add_theme_constant_override("separation", 12)
+	slot_card.add_child(expand_row)
+
+	_slot_info = UIStyle.label("", 24, UIStyle.TEXT_MUTED)
+	_slot_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	expand_row.add_child(_slot_info)
+
+	_expand_btn = UIStyle.button("擴充", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	_expand_btn.custom_minimum_size = Vector2(190, 76)
+	_expand_btn.pressed.connect(_on_expand_slots)
+	expand_row.add_child(_expand_btn)
 
 	content().add_child(UIStyle.label("配方", 32, UIStyle.TEXT_MUTED))
 
@@ -76,8 +92,46 @@ func _connect_signals() -> void:
 
 func _refresh() -> void:
 	_rebuild_slots()
+	_refresh_slot_expand()
 	_rebuild_recipes()
 	_refresh_rank()
+
+
+## 擴充列：顯示目前格數與下一格價格。
+func _refresh_slot_expand() -> void:
+	if _slot_info == null or _expand_btn == null or _cooking == null:
+		return
+	var cur := int(_cooking.call("get_slot_count"))
+	var max_slots := int(_cooking.get("max_slot_count"))
+	_slot_info.text = "烹飪台 %d / %d 格" % [cur, max_slots]
+
+	var cost := int(_cooking.call("get_slot_upgrade_cost"))
+	if cost < 0:
+		_expand_btn.text = "已滿"
+		_expand_btn.disabled = true
+		UIStyle.apply_button_style(_expand_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, false)
+		return
+
+	var affordable := _gm != null and bool(_gm.call("has_resources", {"heart_coins": cost}))
+	_expand_btn.text = "%d 心擴充" % cost
+	_expand_btn.disabled = not affordable
+	UIStyle.apply_button_style(
+		_expand_btn,
+		UIStyle.GOLD if affordable else UIStyle.LOCKED,
+		UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
+		false
+	)
+
+
+func _on_expand_slots() -> void:
+	if _cooking == null:
+		return
+	var result: Dictionary = _cooking.call("buy_slot") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法擴充")))
+		return
+	toast("烹飪台擴充到 %d 格" % int(result.get("slots", 0)))
+	_refresh()
 
 
 func _refresh_rank() -> void:
@@ -227,7 +281,8 @@ func _update_slot_timers() -> void:
 			var remaining := float(slot.get("finish_at", 0.0)) - now
 			time_label.text = "剩餘 " + UIStyle.fmt_clock(remaining)
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			btn.text = "加速"
+			var rush_cost := int(_cooking.call("get_rush_cost", index))
+			btn.text = ("加速 %d 心" % rush_cost) if rush_cost > 0 else "加速"
 			btn.disabled = false
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI.lightened(0.10), UIStyle.TEXT_LIGHT)
 
@@ -242,9 +297,13 @@ func _on_slot_action(slot_index: int) -> void:
 			toast(str(report.get("reason", "收取失敗")))
 		return
 
-	# 未完成 → 立即完成（未來接廣告或加速道具）
-	_cooking.call("rush_slot", slot_index)
-	toast("已加速完成")
+	# 未完成 → 花愛心幣加速完成
+	var rush: Dictionary = _cooking.call("rush_slot", slot_index) as Dictionary
+	if not bool(rush.get("ok", false)):
+		toast(str(rush.get("reason", "無法加速")))
+		return
+	var spent := int(rush.get("spent", 0))
+	toast("已加速完成（%d 心）" % spent if spent > 0 else "已加速完成")
 	_update_slot_timers()
 
 

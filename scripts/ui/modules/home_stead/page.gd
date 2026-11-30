@@ -1,9 +1,9 @@
 extends UIPage
 
 ## ============================================================================
-## home_stead/page.gd — 家園頁
+## home_stead/page.gd — 農場頁（原「家園」）
 ##
-## 兩區：建築（被動產出、升級）與農地（種植、收成）。
+## 兩區：建築（被動產出、升級）與農地（種植、收成、愛心幣擴地／加速）。
 ## 所有數值來自 HomesteadSystem，本頁不自己算成本或產出。
 ## ============================================================================
 
@@ -14,7 +14,9 @@ var _pending_label: Label = null
 var _collect_btn: Button = null
 
 var _building_box: VBoxContainer = null
-var _plot_box: HBoxContainer = null
+var _plot_grid: GridContainer = null
+var _plot_info: Label = null
+var _plot_expand_btn: Button = null
 var _plot_widgets: Array[Dictionary] = []   ## {root, title, sub, btn}
 
 var _selected_crop: String = ""
@@ -68,9 +70,25 @@ func _build_plots_card() -> void:
 
 	box.add_child(UIStyle.label("農地", 26, UIStyle.TEXT_MUTED))
 
-	_plot_box = HBoxContainer.new()
-	_plot_box.add_theme_constant_override("separation", 8)
-	box.add_child(_plot_box)
+	# 農地一多就放不下一排 → 改成自動換行的格狀排列。
+	_plot_grid = GridContainer.new()
+	_plot_grid.columns = 4
+	_plot_grid.add_theme_constant_override("h_separation", 8)
+	_plot_grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(_plot_grid)
+
+	var expand_row := HBoxContainer.new()
+	expand_row.add_theme_constant_override("separation", 12)
+	box.add_child(expand_row)
+
+	_plot_info = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	_plot_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	expand_row.add_child(_plot_info)
+
+	_plot_expand_btn = UIStyle.button("擴地", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	_plot_expand_btn.custom_minimum_size = Vector2(170, 72)
+	_plot_expand_btn.pressed.connect(_on_expand_plots)
+	expand_row.add_child(_plot_expand_btn)
 
 
 func _build_buildings_card() -> void:
@@ -138,7 +156,7 @@ func _refresh_status() -> void:
 		return
 	var lv := int(_homestead.call("get_level"))
 	var plots := int(_homestead.call("get_plot_count"))
-	_level_label.text = "家園 Lv.%d　·　農地 %d 格" % [lv, plots]
+	_level_label.text = "農場 Lv.%d　·　農地 %d 格" % [lv, plots]
 
 	var pending: Dictionary = _homestead.call("get_pending_output") as Dictionary
 	if pending.is_empty():
@@ -155,18 +173,57 @@ func _refresh_status() -> void:
 
 
 func _refresh_plots() -> void:
-	if _plot_box == null or _homestead == null:
+	if _plot_grid == null or _homestead == null:
 		return
 
-	for child in _plot_box.get_children():
+	for child in _plot_grid.get_children():
+		_plot_grid.remove_child(child)
 		child.queue_free()
 	_plot_widgets.clear()
 
 	var count := int(_homestead.call("get_plot_count"))
 	for i in range(count):
 		var cell := _build_plot_cell(i)
-		_plot_box.add_child(cell["root"])
+		_plot_grid.add_child(cell["root"])
 		_plot_widgets.append(cell)
+
+	_refresh_plot_expand()
+
+
+## 擴地列：顯示目前農地格數與下一塊價格。
+func _refresh_plot_expand() -> void:
+	if _plot_info == null or _plot_expand_btn == null or _homestead == null:
+		return
+	var cur := int(_homestead.call("get_plot_count"))
+	var max_plots := int(_homestead.get("plot_max"))
+	_plot_info.text = "農地 %d / %d 格" % [cur, max_plots]
+
+	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	if cost < 0:
+		_plot_expand_btn.text = "已滿"
+		_plot_expand_btn.disabled = true
+		UIStyle.apply_button_style(_plot_expand_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, false)
+		return
+	var affordable := _gm != null and bool(_gm.call("has_resources", {"heart_coins": cost}))
+	_plot_expand_btn.text = "%d 心擴地" % cost
+	_plot_expand_btn.disabled = not affordable
+	UIStyle.apply_button_style(
+		_plot_expand_btn,
+		UIStyle.GOLD if affordable else UIStyle.LOCKED,
+		UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
+		false
+	)
+
+
+func _on_expand_plots() -> void:
+	if _homestead == null:
+		return
+	var result: Dictionary = _homestead.call("buy_plot") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法擴地")))
+		return
+	toast("農地擴充到 %d 格" % int(result.get("plots", 0)))
+	_refresh()
 
 
 func _build_plot_cell(index: int) -> Dictionary:
@@ -205,9 +262,10 @@ func _build_plot_cell(index: int) -> Dictionary:
 		var crop: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
 		title.text = str(crop.get("name", crop_id))
 		sub.text = "生長中"
-		btn.text = "…"
-		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL, UIStyle.TEXT_MUTED, true)
-		btn.disabled = true
+		var rush_cost := int(_homestead.call("get_rush_cost", index))
+		btn.text = ("%d 心" % rush_cost) if rush_cost > 0 else "加速"
+		btn.disabled = false
+		UIStyle.apply_button_style(btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
 	else:
 		var crop2: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
 		title.text = str(crop2.get("name", crop_id))
@@ -346,6 +404,16 @@ func _on_plot_pressed(index: int) -> void:
 		for key: Variant in gained.keys():
 			parts.append("%s +%d" % [resource_name(str(key)), int(gained[key])])
 		toast("收成　" + "　".join(parts))
+		return
+
+	if state == int(_homestead.get("PLOT_GROWING")):
+		var rush: Dictionary = _homestead.call("rush_plot", index) as Dictionary
+		if not bool(rush.get("ok", false)):
+			toast(str(rush.get("reason", "無法加速")))
+			return
+		var spent := int(rush.get("spent", 0))
+		toast("已加速成熟（%d 心）" % spent if spent > 0 else "已加速成熟")
+		_refresh()
 		return
 
 	if state == int(_homestead.get("PLOT_EMPTY")):

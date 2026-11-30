@@ -1,15 +1,47 @@
 {
-  "_comment": "烹飪與農場共用的時程表。中心點是 1 小時＝效率 100%。越短效率越低（要一直回來收），越長效率也略低（佔著格子），但總產量更高。總量 = 基準產量 × (分鐘/60) × efficiency。8 段時程固定，作物／配方只需指定用哪一段。",
+  "_comment": "烹飪與農場共用��時程表。中心點 1 小時＝效率 100%。越短效率越低（要一直回來收），越長效率也略低（佔著格子），但總產量更高。8 段固定，作物／配方只指定 tier。",
   "_design_comment": "想肝的人用 5 分鐘連收，效率 72% 但回饋即時；想放的人用 12 小時，效率 81%、總量是 1 小時的 9.7 倍。",
   "tiers": [
-    { "id": "t5m",   "minutes": 5,    "efficiency": 0.72 },
-    { "id": "t15m",  "minutes": 15,   "efficiency": 0.85 },
-    { "id": "t30m",  "minutes": 30,   "efficiency": 0.94 },
-    { "id": "t1h",   "minutes": 60,   "efficiency": 1.00 },
-    { "id": "t2h",   "minutes": 120,  "efficiency": 0.98 },
-    { "id": "t4h",   "minutes": 240,  "efficiency": 0.93 },
-    { "id": "t8h",   "minutes": 480,  "efficiency": 0.87 },
-    { "id": "t12h",  "minutes": 720,  "efficiency": 0.81 }
+    {
+      "id": "t5m",
+      "minutes": 5,
+      "efficiency": 0.72
+    },
+    {
+      "id": "t15m",
+      "minutes": 15,
+      "efficiency": 0.85
+    },
+    {
+      "id": "t30m",
+      "minutes": 30,
+      "efficiency": 0.94
+    },
+    {
+      "id": "t1h",
+      "minutes": 60,
+      "efficiency": 1.0
+    },
+    {
+      "id": "t2h",
+      "minutes": 120,
+      "efficiency": 0.98
+    },
+    {
+      "id": "t4h",
+      "minutes": 240,
+      "efficiency": 0.93
+    },
+    {
+      "id": "t8h",
+      "minutes": 480,
+      "efficiency": 0.87
+    },
+    {
+      "id": "t12h",
+      "minutes": 720,
+      "efficiency": 0.81
+    }
   ],
   "accelerate": {
     "_comment": "加速費用：每 5 分鐘 1 愛心幣，無條件進位。12 小時作物全加速 = 720/5 = 144 心。",
@@ -17,10 +49,17 @@
     "min_cost": 1
   },
   "slots": {
-    "_comment": "烹飪台與農地共用。3 格免費，愛心幣可擴到 9 格；價格遞增，越後面越貴。",
+    "_comment": "烹飪台與農地共用同一組擴充價。3 格免費，愛心幣擴到 9 格。upgrade_costs[i] = 從 (3+i) 格擴到 (4+i) 格的價格，六次合計 600 心。",
     "free": 3,
     "max": 9,
-    "upgrade_costs": [25, 40, 65, 100, 150, 220],
+    "upgrade_costs": [
+      25,
+      40,
+      65,
+      100,
+      150,
+      220
+    ],
     "_upgrade_comment": "upgrade_costs[i] = 從 (3+i) 格擴到 (4+i) 格的價格。六次合計 600 心。"
   }
 }

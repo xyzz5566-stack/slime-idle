@@ -32,9 +32,11 @@ const PLOT_EMPTY: int = 0
 const PLOT_GROWING: int = 1
 const PLOT_READY: int = 2
 
+## 農地格數：3 格免費，愛心幣可擴到 9 格（價格與烹飪台共用 data/timers.json）。
 var plot_base_unlock: int = 3
-var plot_per_level: int = 1
 var plot_max: int = 9
+## 已購買的擴充格數（存檔）。
+var plot_bought: int = 0
 
 var crops: Array[Dictionary] = []           ## 依 JSON 順序
 var crop_by_id: Dictionary = {}             ## id -> Dictionary
@@ -97,7 +99,6 @@ func _load_config() -> void:
 
 	var p: Dictionary = _dict(cfg, "plots")
 	plot_base_unlock = maxi(1, int(_num(p, "base_unlock", 3)))
-	plot_per_level = maxi(0, int(_num(p, "per_level", 1)))
 	plot_max = maxi(plot_base_unlock, int(_num(p, "max", 9)))
 
 	crops.clear()
@@ -108,11 +109,21 @@ func _load_config() -> void:
 			if typeof(item) != TYPE_DICTIONARY:
 				continue
 			var c: Dictionary = item as Dictionary
+			# 時程：作物只寫 tier（例如 t1h），分鐘數與效率由 TimerData 決定。
+			var grow_minutes := _num(c, "grow_minutes", 0.0)
+			var tier_id := str(c.get("tier", ""))
+			if not tier_id.is_empty():
+				var timer_node := get_node_or_null("/root/TimerData")
+				if timer_node != null:
+					var tier: Dictionary = timer_node.call("tier_by_id", tier_id) as Dictionary
+					if not tier.is_empty():
+						grow_minutes = float(tier.get("minutes", grow_minutes))
 			var entry := {
 				"id": str(c.get("id", "")),
 				"name": str(c.get("name", "")),
 				"unlock_level": maxi(1, int(_num(c, "unlock_level", 1))),
-				"grow_minutes": maxf(0.1, _num(c, "grow_minutes", 30.0)),
+				"grow_minutes": maxf(0.1, grow_minutes if grow_minutes > 0.0 else 30.0),
+				"tier": tier_id,
 				"seed_cost": _dict(c, "seed_cost"),
 				"yield": _dict(c, "yield"),
 			}
@@ -196,9 +207,42 @@ func get_level() -> int:
 
 
 func get_plot_count() -> int:
-	var lv := get_level()
-	var count := plot_base_unlock + (lv - 1) * plot_per_level
-	return clampi(count, 1, plot_max)
+	return clampi(plot_base_unlock + plot_bought, plot_base_unlock, plot_max)
+
+
+## 下一塊農地價格（愛心幣）；已滿回 -1。
+func get_plot_upgrade_cost() -> int:
+	if get_plot_count() >= plot_max:
+		return -1
+	var td := get_node_or_null("/root/TimerData")
+	if td == null:
+		return -1
+	return int(td.call("next_slot_cost", get_plot_count()))
+
+
+func can_buy_plot() -> Dictionary:
+	var cost := get_plot_upgrade_cost()
+	if cost < 0:
+		return {"ok": false, "reason": "農地已滿（%d 格）" % plot_max}
+	if _gm != null and not bool(_gm.call("has_resources", {"heart_coins": cost})):
+		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+## 用愛心幣擴一塊農地。
+func buy_plot() -> Dictionary:
+	var check := can_buy_plot()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost := int(check.get("cost", 0))
+	if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+		return {"ok": false, "reason": "愛心幣不足"}
+	plot_bought += 1
+	_sync_plots()
+	_gm.call("mark_dirty")
+	homestead_changed.emit()
+	crops_changed.emit()
+	return {"ok": true, "plots": get_plot_count(), "spent": cost}
 
 
 func _sync_plots() -> void:
@@ -307,6 +351,48 @@ func _check_crops_ready() -> void:
 			p["notified"] = true
 			crop_ready.emit(i, crop_id)
 			crops_changed.emit()
+
+
+## 這塊地加速要幾顆愛心幣（ceil(剩餘分鐘/5)）。
+func get_rush_cost(index: int) -> int:
+	if index < 0 or index >= plots.size():
+		return 0
+	var p: Dictionary = plots[index]
+	if str(p.get("crop_id", "")).is_empty():
+		return 0
+	var remaining := float(p.get("ready_at", 0.0)) - _now()
+	if remaining <= 0.0:
+		return 0
+	var td := get_node_or_null("/root/TimerData")
+	if td == null:
+		return 0
+	return int(td.call("accelerate_cost", remaining))
+
+
+## 加速成熟：扣愛心幣，作物立刻可收。
+func rush_plot(index: int) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {"ok": false, "reason": "沒有這塊農地"}
+	var p: Dictionary = plots[index]
+	if str(p.get("crop_id", "")).is_empty():
+		return {"ok": false, "reason": "這塊地沒有作物"}
+	if get_plot_state(index) == PLOT_READY:
+		return {"ok": false, "reason": "已經成熟了"}
+
+	var cost := get_rush_cost(index)
+	if cost > 0:
+		if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": cost})):
+			return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost}
+		if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+			return {"ok": false, "reason": "愛心幣不足"}
+
+	p["ready_at"] = _now()
+	p["notified"] = false
+	plots[index] = p
+	_gm.call("mark_dirty")
+	_check_crops_ready()
+	crops_changed.emit()
+	return {"ok": true, "spent": cost}
 
 
 func seconds_to_ready(index: int) -> int:
@@ -621,6 +707,12 @@ func _restore_from_save() -> void:
 				"notified": crop_id.is_empty() or _num(p, "ready_at", 0.0) <= _now(),
 			})
 
+	# 舊存檔的農地是「建築等級解鎖」，換季後改成愛心幣擴充，已解鎖的直接換算。
+	plot_bought = clampi(int(_num(section, "plot_bought", 0.0)), 0, plot_max - plot_base_unlock)
+	if not section.has("plot_bought") and typeof(saved_plots) == TYPE_ARRAY:
+		plot_bought = clampi((saved_plots as Array).size() - plot_base_unlock,
+			0, plot_max - plot_base_unlock)
+
 	last_collect_ts = _num(section, "collect_ts", _now())
 
 	farmer_level = clampi(int(_num(section, "farmer_level", float(farmer_level))), 1, farmer_max_level)
@@ -654,6 +746,7 @@ func _push_save_section() -> void:
 		"collect_ts": last_collect_ts,
 		"farmer_level": farmer_level,
 		"auto_ts": auto_last_ts,
+		"plot_bought": plot_bought,
 	})
 
 

@@ -71,9 +71,11 @@ var top10_avg_stats: Dictionary = {}
 var rank50_stats: Dictionary = {}
 var rank_snapshot_season: int = 0
 
-var base_slot_count: int = 2
-var max_slot_count: int = 4
-var unlock_slot_per_stage: int = 5
+## 烹飪台格數：3 格免費，愛心幣擴到 9 格（價格表在 data/timers.json）。
+var base_slot_count: int = 3
+var max_slot_count: int = 9
+## 已購買的擴充格數（存檔）。實際格數 = base + 已擴充。
+var slot_bought: int = 0
 
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
@@ -175,12 +177,11 @@ func _load_recipes() -> void:
 		push_error("CookingSystem: 無法載入 %s" % RECIPES_PATH)
 		return
 
-	var slots_config: Variant = config.get("slots", {})
-	if typeof(slots_config) == TYPE_DICTIONARY:
-		var slots_dict: Dictionary = slots_config
-		base_slot_count = maxi(1, int(_number(slots_dict, "base", float(base_slot_count))))
-		max_slot_count = maxi(base_slot_count, int(_number(slots_dict, "max", float(max_slot_count))))
-		unlock_slot_per_stage = maxi(1, int(_number(slots_dict, "unlock_per_stage", float(unlock_slot_per_stage))))
+	# 格數與價格表統一由 TimerData（data/timers.json）提供，避免兩份設定打架。
+	var timer_data := get_node_or_null("/root/TimerData")
+	if timer_data != null:
+		base_slot_count = maxi(1, int(timer_data.get("slots_free")))
+		max_slot_count = maxi(base_slot_count, int(timer_data.get("slots_max")))
 
 	var list: Variant = config.get("recipes", [])
 	if typeof(list) != TYPE_ARRAY:
@@ -201,7 +202,22 @@ func _load_recipes() -> void:
 			push_warning("CookingSystem: 配方 id 重複，已略過：%s" % recipe_id)
 			continue
 
-		recipes[recipe_id] = recipe.duplicate(true)
+		# 時程：配方只寫 tier（例如 t1h），實際秒數與效率由 TimerData 決定。
+		var entry: Dictionary = recipe.duplicate(true)
+		var tier_id := str(entry.get("tier", ""))
+		if tier_id.is_empty():
+			# 舊格式相容：直接寫 duration_seconds 的配方照舊。
+			entry["duration_seconds"] = maxf(1.0, _number(entry, "duration_seconds", 60.0))
+		else:
+			var tier := {}
+			var timer_node := get_node_or_null("/root/TimerData")
+			if timer_node != null:
+				tier = timer_node.call("tier_by_id", tier_id) as Dictionary
+			var minutes := float(tier.get("minutes", 60.0))
+			entry["duration_seconds"] = maxf(1.0, minutes * 60.0)
+			entry["efficiency"] = float(tier.get("efficiency", 1.0))
+
+		recipes[recipe_id] = entry
 		recipe_order.append(recipe_id)
 
 	_load_auto_config(config)
@@ -310,6 +326,13 @@ func _restore_from_save() -> void:
 				"ready": finish_at > 0.0 and now >= finish_at,
 			}
 
+	# 舊存檔的額外格數是「關卡進度解鎖」的，換季後改成愛心幣擴充，
+	# 舊玩家已解鎖的格數直接換算成已購買，不收回。
+	slot_bought = clampi(int(_number(section, "slot_bought", 0.0)), 0, max_slot_count - base_slot_count)
+	if not section.has("slot_bought") and section.has("slots") and typeof(section["slots"]) == TYPE_ARRAY:
+		var saved_len := (section["slots"] as Array).size()
+		slot_bought = clampi(saved_len, 0, max_slot_count - base_slot_count)
+
 	player_rank = maxi(1, int(_number(section, "rank", float(player_rank))))
 
 	kitchen_level = clampi(int(_number(section, "kitchen_level", float(kitchen_level))), 1, kitchen_max_level)
@@ -364,6 +387,7 @@ func _push_save_section() -> void:
 		"catchup_used": catchup_used.duplicate(true),
 		"kitchen_level": kitchen_level,
 		"auto_ts": auto_last_ts,
+		"slot_bought": slot_bought,
 	})
 
 
@@ -380,11 +404,43 @@ func _rebuild_slots() -> void:
 		target = slots.size()
 
 
-## 欄位數 = 基礎欄位 + 每 N 個關卡進度 +1，上限 max_slot_count。
+## 欄位數 = 3 格基礎 + 已購買的擴充（上限 9）。
 func get_slot_count() -> int:
-	var progress := _get_stage_progress()
-	var extra := int(floor(float(progress) / float(unlock_slot_per_stage)))
-	return clampi(base_slot_count + extra, base_slot_count, max_slot_count)
+	return clampi(base_slot_count + slot_bought, base_slot_count, max_slot_count)
+
+
+## 下一格擴充價格（愛心幣）；已滿回 -1。
+func get_slot_upgrade_cost() -> int:
+	if get_slot_count() >= max_slot_count:
+		return -1
+	var td := get_node_or_null("/root/TimerData")
+	if td == null:
+		return -1
+	return int(td.call("next_slot_cost", get_slot_count()))
+
+
+func can_buy_slot() -> Dictionary:
+	var cost := get_slot_upgrade_cost()
+	if cost < 0:
+		return {"ok": false, "reason": "烹飪台已滿（%d 格）" % max_slot_count}
+	if _gm != null and not bool(_gm.call("has_resources", {"heart_coins": cost})):
+		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+## 用愛心幣擴一格烹飪台。
+func buy_slot() -> Dictionary:
+	var check := can_buy_slot()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost := int(check.get("cost", 0))
+	if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+		return {"ok": false, "reason": "愛心幣不足"}
+	slot_bought += 1
+	_rebuild_slots()
+	_gm.call("mark_dirty")
+	kitchen_changed.emit(kitchen_level, get_kitchen_interval())
+	return {"ok": true, "slots": get_slot_count(), "spent": cost}
 
 
 func _has_active_cooking(from_index: int) -> bool:
@@ -677,20 +733,47 @@ func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
 	return {"ok": true, "reason": "", "slot": target, "finish_at": finish_at}
 
 
-## 立即完成（加速道具／廣告獎勵）；不消耗材料，只縮短計時。
-func rush_slot(slot_index: int) -> bool:
+## 這格加速要幾顆愛心幣（依剩餘時間，ceil(分鐘/5)）。
+func get_rush_cost(slot_index: int) -> int:
 	if slot_index < 0 or slot_index >= slots.size():
-		return false
-
+		return 0
 	var slot: Dictionary = slots[slot_index]
 	if str(slot.get("recipe_id", "")).is_empty():
-		return false
+		return 0
+	var remaining := float(slot.get("finish_at", 0.0)) - _now()
+	if remaining <= 0.0:
+		return 0
+	var td := get_node_or_null("/root/TimerData")
+	if td == null:
+		return 0
+	return int(td.call("accelerate_cost", remaining))
+
+
+## 加速：扣愛心幣換立即完成。材料在開始時就付過了，這裡不再扣。
+## free=true 只給測試／除錯用（不扣幣），正式流程一律走免費以外。
+func rush_slot(slot_index: int, free: bool = false) -> Dictionary:
+	if slot_index < 0 or slot_index >= slots.size():
+		return {"ok": false, "reason": "欄位不存在"}
+	var slot: Dictionary = slots[slot_index]
+	if str(slot.get("recipe_id", "")).is_empty():
+		return {"ok": false, "reason": "這一格沒有在煮東西"}
+	if is_slot_ready(slot_index):
+		return {"ok": false, "reason": "已經完成了"}
+
+	var cost := get_rush_cost(slot_index)
+	if cost > 0 and not free:
+		if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": cost})):
+			return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost}
+		if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+			return {"ok": false, "reason": "愛心幣不足"}
+	elif free:
+		cost = 0
 
 	slot["finish_at"] = _now()
 	slot["ready"] = true
 	_gm.call("mark_dirty")
 	_notify_slot_ready(slot_index)
-	return true
+	return {"ok": true, "spent": cost}
 
 
 # ============================================================================

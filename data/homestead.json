@@ -1,9 +1,8 @@
 {
-  "_comment": "家園：建築被動產出（只產農作物）+ 農地種植 + 市集（把區塊產物賣成金幣，每級賣價 +5%）。",
+  "_comment": "農場（原家園）：8 段時程作物（中心 1 小時效率最高）、農地 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。建築只產農作。",
   "plots": {
-    "_comment": "農地格數隨家園等級增加。",
+    "_comment": "農地格數不再跟著建築等級跑：3 格免費，愛心幣可擴到 9 格（價格與烹飪台共用 data/timers.json）。",
     "base_unlock": 3,
-    "per_level": 1,
     "max": 9
   },
   "crops": [
@@ -11,51 +10,100 @@
       "id": "wheat",
       "name": "小麥",
       "unlock_level": 1,
-      "grow_minutes": 30,
+      "tier": "t5m",
       "seed_cost": {
-        "gold": 20
+        "gold": 18
       },
       "yield": {
-        "crops": 6
-      }
+        "crops": 5
+      },
+      "_comment": "5 分鐘段的練功作物：金幣換農作，效率最低但不用等。"
     },
     {
       "id": "carrot",
       "name": "胡蘿蔔",
       "unlock_level": 1,
-      "grow_minutes": 60,
+      "tier": "t15m",
       "seed_cost": {
-        "gold": 35
+        "gold": 40
       },
       "yield": {
-        "crops": 14
+        "crops": 16
       }
     },
     {
       "id": "berry",
       "name": "莓果",
       "unlock_level": 2,
-      "grow_minutes": 120,
+      "tier": "t30m",
       "seed_cost": {
-        "gold": 60
+        "gold": 70
       },
       "yield": {
-        "crops": 30
+        "crops": 40
+      }
+    },
+    {
+      "id": "pumpkin",
+      "name": "南瓜",
+      "unlock_level": 3,
+      "tier": "t1h",
+      "seed_cost": {
+        "gold": 130
       },
-      "_comment": "移除原本的 fish 副產物：農地只產農作物。"
+      "yield": {
+        "crops": 100
+      },
+      "_comment": "1 小時＝效率 100%，是整條曲線的中心；想穩穩賺就種這個。"
     },
     {
       "id": "golden_melon",
       "name": "黃金瓜",
-      "unlock_level": 3,
-      "grow_minutes": 240,
+      "unlock_level": 5,
+      "tier": "t2h",
       "seed_cost": {
-        "gold": 120
+        "gold": 240
       },
       "yield": {
-        "crops": 120
+        "crops": 250
+      }
+    },
+    {
+      "id": "starfruit",
+      "name": "星星果",
+      "unlock_level": 7,
+      "tier": "t4h",
+      "seed_cost": {
+        "gold": 420
       },
-      "_comment": "黃金瓜只是高價農作；金幣要靠市集賣掉才有。"
+      "yield": {
+        "crops": 560
+      }
+    },
+    {
+      "id": "moonflower",
+      "name": "月光花",
+      "unlock_level": 9,
+      "tier": "t8h",
+      "seed_cost": {
+        "gold": 700
+      },
+      "yield": {
+        "crops": 1200
+      }
+    },
+    {
+      "id": "world_tree_fruit",
+      "name": "世界樹之果",
+      "unlock_level": 11,
+      "tier": "t12h",
+      "seed_cost": {
+        "gold": 1100
+      },
+      "yield": {
+        "crops": 2400
+      },
+      "_comment": "最高階：12 小時，效率 81% 但總量接近 1 小時的 9.7 倍。"
     }
   ],
   "buildings": [

@@ -10,10 +10,10 @@ config/features=PackedStringArray("4.5")
 [autoload]
 ResourceDB="*res://scripts/ResourceDB.gd"
 GameManager="*res://scripts/GameManager.gd"
+MineData="*res://scripts/MineData.gd"
+TimerData="*res://scripts/TimerData.gd"
+SlimeLevelSystem="*res://scripts/SlimeLevelSystem.gd"
 StageSystem="*res://scripts/StageSystem.gd"
 CookingSystem="*res://scripts/CookingSystem.gd"
 DailySystem="*res://scripts/DailySystem.gd"
 AudioSystem="*res://scripts/AudioSystem.gd"
-MineData="*res://scripts/MineData.gd"
-TimerData="*res://scripts/TimerData.gd"
-SlimeLevelSystem="*res://scripts/SlimeLevelSystem.gd"

@@ -1,19 +1,14 @@
 {
-  "_comment": "烹飪配方表。base_gain 為屬性成長，走後追計算；bonus_rewards 為料理產出（市集賣成金幣）與少量愛心幣。",
-  "slots": {
-    "base": 2,
-    "max": 4,
-    "unlock_per_stage": 5
-  },
+  "_comment": "烹飪 v2：8 段時程（中心 1 小時效率最高）、烹飪台 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。時程與效率由 data/timers.json 決定，配方只指定 tier。",
   "recipes": [
     {
       "id": "recipe_slime_jelly",
       "name": "史萊姆果凍",
       "icon": "res://assets/icons/jelly.png",
       "unlock_stage": 0,
-      "duration_seconds": 60,
+      "tier": "t5m",
       "cost": {
-        "crops": 5
+        "crops": 4
       },
       "base_gain": {
         "max_hp": 12,
@@ -22,17 +17,17 @@
       "bonus_rewards": {
         "dish": 2
       },
-      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+      "_comment": "最便宜的練功料理：5 分鐘、只吃農作。"
     },
     {
       "id": "recipe_berry_stew",
       "name": "莓果燉湯",
       "icon": "res://assets/icons/stew.png",
       "unlock_stage": 3,
-      "duration_seconds": 300,
+      "tier": "t15m",
       "cost": {
-        "crops": 20,
-        "fish": 5
+        "crops": 14,
+        "fish": 4
       },
       "base_gain": {
         "max_hp": 45,
@@ -40,18 +35,17 @@
       },
       "bonus_rewards": {
         "dish": 6
-      },
-      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+      }
     },
     {
       "id": "recipe_iron_cookie",
       "name": "鐵礦餅乾",
       "icon": "res://assets/icons/cookie.png",
       "unlock_stage": 5,
-      "duration_seconds": 900,
+      "tier": "t30m",
       "cost": {
-        "ore": 15,
-        "crops": 10
+        "ore": 12,
+        "crops": 30
       },
       "base_gain": {
         "attack": 9,
@@ -60,16 +54,16 @@
       "bonus_rewards": {
         "dish": 14
       },
-      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+      "_comment": "第一個吃礦石的配方，讓挖礦有出口。"
     },
     {
       "id": "recipe_honey_toast",
       "name": "蜂蜜吐司",
       "icon": "res://assets/icons/toast.png",
       "unlock_stage": 7,
-      "duration_seconds": 1800,
+      "tier": "t1h",
       "cost": {
-        "crops": 40,
+        "crops": 64,
         "meat": 5
       },
       "base_gain": {
@@ -80,29 +74,94 @@
       "bonus_rewards": {
         "dish": 30,
         "heart_coins": 1
+      }
+    },
+    {
+      "id": "recipe_pumpkin_pie",
+      "name": "南瓜派",
+      "icon": "res://assets/icons/pie.png",
+      "unlock_stage": 9,
+      "tier": "t2h",
+      "cost": {
+        "crops": 126,
+        "fish": 30
       },
-      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+      "base_gain": {
+        "max_hp": 260,
+        "attack": 26,
+        "crit_rate": 0.008
+      },
+      "bonus_rewards": {
+        "dish": 70,
+        "heart_coins": 2
+      }
     },
     {
       "id": "recipe_deep_sea_soup",
       "name": "深海濃湯",
       "icon": "res://assets/icons/soup.png",
-      "unlock_stage": 9,
-      "duration_seconds": 3600,
+      "unlock_stage": 11,
+      "tier": "t4h",
       "cost": {
-        "fish": 60,
-        "ore": 30
+        "fish": 180,
+        "ore": 90
       },
       "base_gain": {
-        "max_hp": 200,
-        "attack": 30,
-        "crit_rate": 0.01
+        "max_hp": 520,
+        "attack": 52,
+        "crit_rate": 0.015
       },
       "bonus_rewards": {
-        "dish": 60,
-        "heart_coins": 2
+        "dish": 150,
+        "heart_coins": 3
       },
-      "_comment": "屬性成長走 base_gain；bonus_rewards 產出料理（市集可賣）與高階料理的愛心幣。"
+      "_comment": "純魚礦料理：不吃農作，讓三個產區都有用途。"
+    },
+    {
+      "id": "recipe_royal_feast",
+      "name": "王國盛宴",
+      "icon": "res://assets/icons/feast.png",
+      "unlock_stage": 13,
+      "tier": "t8h",
+      "cost": {
+        "crops": 420,
+        "meat": 90,
+        "leather": 30
+      },
+      "base_gain": {
+        "max_hp": 1100,
+        "attack": 110,
+        "crit_rate": 0.02,
+        "attack_speed": 0.08
+      },
+      "bonus_rewards": {
+        "dish": 340,
+        "heart_coins": 5
+      }
+    },
+    {
+      "id": "recipe_star_dish",
+      "name": "星辰料理",
+      "icon": "res://assets/icons/star_dish.png",
+      "unlock_stage": 15,
+      "tier": "t12h",
+      "cost": {
+        "crops": 600,
+        "fish": 300,
+        "ore": 200,
+        "meat": 120
+      },
+      "base_gain": {
+        "max_hp": 2400,
+        "attack": 240,
+        "crit_rate": 0.03,
+        "attack_speed": 0.12
+      },
+      "bonus_rewards": {
+        "dish": 720,
+        "heart_coins": 9
+      },
+      "_comment": "最高階：四種產區都要，對應 12 小時的放置取向。"
     }
   ],
   "auto": {
@@ -126,7 +185,10 @@
       "recipe_berry_stew",
       "recipe_iron_cookie",
       "recipe_honey_toast",
-      "recipe_deep_sea_soup"
+      "recipe_pumpkin_pie",
+      "recipe_deep_sea_soup",
+      "recipe_royal_feast",
+      "recipe_star_dish"
     ]
   }
 }

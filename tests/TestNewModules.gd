@@ -13,6 +13,7 @@ var gm: Node
 var fish: Node
 var home: Node
 var terr: Node
+var cook: Node
 var daily: Node
 
 
@@ -31,6 +32,7 @@ func _ready() -> void:
 	home = get_node_or_null("/root/HomesteadSystem")
 	terr = get_node_or_null("/root/TerritorySystem")
 	daily = get_node_or_null("/root/DailySystem")
+	cook = get_node_or_null("/root/CookingSystem")
 
 	check("GameManager 存在", gm != null)
 	if gm == null:
@@ -55,6 +57,7 @@ func _ready() -> void:
 	_test_territory_backlash()
 	_test_daily()
 	_test_login_and_card()
+	_test_cooking_v2()
 	_test_codex_data()
 	_test_audio()
 	_test_offline_decay()
@@ -242,6 +245,101 @@ func _test_login_and_card() -> void:
 	var boosted: Dictionary = daily.call("_apply_card", {"heart_coins": 3}) as Dictionary
 	check("月卡讓愛心幣加倍", int(boosted.get("heart_coins", 0)) == 3 * mult, str(boosted.get("heart_coins", 0)))
 	check("月卡不影響其他資源", int((daily.call("_apply_card", {"ore": 5}) as Dictionary).get("ore", 0)) == 5)
+
+
+## 烹飪 / 農場 v2：8 段時程、愛心幣擴充、加速計價。
+func _test_cooking_v2() -> void:
+	print("--- 烹飪 v2 ---")
+	if cook == null:
+		check("CookingSystem 存在", false)
+		return
+	var td := get_node_or_null("/root/TimerData")
+	check("TimerData 存在", td != null)
+	if td == null:
+		return
+
+	# 8 段時程，中心 1 小時效率 100%
+	check("時程 8 段", (td.get("tiers") as Array).size() == 8,
+		str((td.get("tiers") as Array).size()))
+	check("中心 1 小時效率 100%",
+		is_equal_approx(float((td.call("tier_for_minutes", 60.0) as Dictionary).get("efficiency", 0.0)), 1.0))
+	check("越短效率越低（5 分 72%）",
+		absf(float((td.call("tier_by_id", "t5m") as Dictionary).get("efficiency", 0.0)) - 0.72) < 0.001)
+	check("越長效率也略低（12 時 81%）",
+		absf(float((td.call("tier_by_id", "t12h") as Dictionary).get("efficiency", 0.0)) - 0.81) < 0.001)
+
+	# 配方 8 個，時長對應 8 段
+	check("配方 8 個", (cook.get("recipes") as Dictionary).size() == 8,
+		str((cook.get("recipes") as Dictionary).size()))
+	var durations: Array[float] = []
+	for rid: String in (cook.get("recipe_order") as Array):
+		var r: Dictionary = cook.call("get_recipe", rid) as Dictionary
+		durations.append(float(r.get("duration_seconds", 0.0)))
+	check("配方時長遞增", durations.size() == 8 and durations[0] < durations[7],
+		"%s" % [str(durations)])
+	check("最長配方 12 小時", is_equal_approx(durations[7], 720.0 * 60.0), str(durations[7]))
+
+	# 烹飪台 3→9 用愛心幣
+	cook.set("slot_bought", 0)
+	cook.call("_rebuild_slots")
+	check("烹飪台基礎 3 格", int(cook.call("get_slot_count")) == 3,
+		str(int(cook.call("get_slot_count"))))
+	check("擴格價格 25", int(cook.call("get_slot_upgrade_cost")) == 25,
+		str(int(cook.call("get_slot_upgrade_cost"))))
+	gm.set("inventory", {"gold": 0, "ore": 0, "fish": 0, "crops": 0, "meat": 0,
+		"leather": 0, "heart_coins": 1000})
+	var total_slots_spent := 0
+	for i in range(6):
+		var r: Dictionary = cook.call("buy_slot") as Dictionary
+		if bool(r.get("ok", false)):
+			total_slots_spent += int(r.get("spent", 0))
+	check("一路擴到 9 格", int(cook.call("get_slot_count")) == 9,
+		str(int(cook.call("get_slot_count"))))
+	check("六次擴充合計 600 心", total_slots_spent == 600, str(total_slots_spent))
+	check("滿格後不能再買", int(cook.call("get_slot_upgrade_cost")) == -1)
+
+	# 加速計價：ceil(剩餘分鐘 / 5)
+	check("剩 5 分 1 秒 → 2 心", int(td.call("accelerate_cost", 301.0)) == 2)
+	check("剩 12 小時 → 144 心", int(td.call("accelerate_cost", 720.0 * 60.0)) == 144)
+
+	# 加速真的扣愛心幣
+	gm.inventory["heart_coins"] = 1000
+	gm.inventory["crops"] = 2000
+	gm.inventory["fish"] = 1000
+	gm.inventory["ore"] = 1000
+	gm.inventory["meat"] = 500
+	cook.call("sync_unlocks_from_progress", false)
+	cook.set("unlocked_recipes", cook.get("recipe_order").duplicate())
+	var started: Dictionary = cook.call("start_cooking", "recipe_star_dish", -1) as Dictionary
+	check("星辰料理可以開煮", bool(started.get("ok", false)), str(started.get("reason", "")))
+	if bool(started.get("ok", false)):
+		var idx := int(started.get("slot", -1))
+		var cost := int(cook.call("get_rush_cost", idx))
+		check("星辰料理加速價 > 100 心", cost > 100, str(cost))
+		var before := int(gm.inventory["heart_coins"])
+		var rushed: Dictionary = cook.call("rush_slot", idx) as Dictionary
+		check("加速成功", bool(rushed.get("ok", false)), str(rushed.get("reason", "")))
+		check("加速扣了對應愛心幣",
+			before - int(gm.inventory["heart_coins"]) == int(rushed.get("spent", -1)),
+			"%d -> %d" % [before, int(gm.inventory["heart_coins"])])
+		# 錢不夠不能加速
+		var started2: Dictionary = cook.call("start_cooking", "recipe_star_dish", -1) as Dictionary
+		if bool(started2.get("ok", false)):
+			gm.inventory["heart_coins"] = 0
+			var poor_rush: Dictionary = cook.call("rush_slot", int(started2.get("slot", -1))) as Dictionary
+			check("愛心幣不足不能加速", not bool(poor_rush.get("ok", true)),
+				str(poor_rush.get("reason", "")))
+
+	# 農場：8 種作物對應 8 段時程
+	var home2 := get_node_or_null("/root/HomesteadSystem")
+	if home2 != null:
+		check("作物 8 種", (home2.get("crops") as Array).size() == 8,
+			str((home2.get("crops") as Array).size()))
+		var minutes: Array[float] = []
+		for c: Dictionary in (home2.get("crops") as Array):
+			minutes.append(float(c.get("grow_minutes", 0.0)))
+		check("作物時長 5→720 分", minutes.size() == 8 and is_equal_approx(minutes[0], 5.0)
+			and is_equal_approx(minutes[7], 720.0), "%s" % [str(minutes)])
 
 
 ## 圖鑑資料：加成來源與收集清單必須對得上（UI 只負責顯示）。
@@ -535,7 +633,8 @@ func _test_fishing() -> void:
 
 func _test_homestead() -> void:
 	print("--- 家園 ---")
-	check("作物 4 種", (home.get("crops") as Array).size() == 4)
+	check("作物 8 種（對應 8 段時程）", (home.get("crops") as Array).size() == 8,
+		str((home.get("crops") as Array).size()))
 	# 新增 training_ground（訓練場，提供 atk% 永久加成）→ 5 種。
 	check("建築 5 種", (home.get("buildings") as Array).size() == 5)
 	check("起始等級 1（水井）", int(home.call("get_level")) == 1,
@@ -543,7 +642,20 @@ func _test_homestead() -> void:
 	check("農地 3 格", int(home.call("get_plot_count")) == 3,
 		str(int(home.call("get_plot_count"))))
 
-	# 種小麥（30 分鐘）
+	# 農地擴充改吃愛心幣（v2）：25 心開第 4 格。
+	var plot_cost := int(home.call("get_plot_upgrade_cost"))
+	check("擴第 4 塊地要 25 心", plot_cost == 25, str(plot_cost))
+	gm.inventory["heart_coins"] = 0
+	check("愛心幣不足不能擴地", not bool(home.call("buy_plot").get("ok", true)))
+	gm.inventory["heart_coins"] = 200
+	var bought_plot: Dictionary = home.call("buy_plot") as Dictionary
+	check("擴地成功", bool(bought_plot.get("ok", false)), str(bought_plot.get("reason", "")))
+	check("農地變 4 格", int(home.call("get_plot_count")) == 4,
+		str(int(home.call("get_plot_count"))))
+	check("擴地扣 25 心", int(gm.inventory["heart_coins"]) == 175,
+		str(gm.inventory["heart_coins"]))
+
+	# 種小麥（v2 改成 5 分鐘段：金幣換農作，效率最低但不用等）
 	gm.call("add_resource", "gold", 1000)
 	var planted: Dictionary = home.call("plant", 0, "wheat") as Dictionary
 	check("種小麥成功", bool(planted.get("ok", false)), str(planted.get("reason", "")))
@@ -554,9 +666,9 @@ func _test_homestead() -> void:
 	var again: Dictionary = home.call("plant", 0, "wheat") as Dictionary
 	check("同一格重複種失敗", not bool(again.get("ok", false)))
 
-	# 成熟時間約 1800 秒
+	# 成熟時間約 300 秒
 	var secs := int(home.call("seconds_to_ready", 0))
-	check("30 分鐘成熟", secs > 1780 and secs <= 1800, str(secs))
+	check("小麥 5 分鐘成熟", secs > 280 and secs <= 300, str(secs))
 
 	# 強制成熟後收成
 	var plot: Dictionary = home.get("plots")[0] as Dictionary
@@ -565,7 +677,7 @@ func _test_homestead() -> void:
 	var harvested: Dictionary = home.call("harvest", 0) as Dictionary
 	check("收成成功", bool(harvested.get("ok", false)), str(harvested.get("reason", "")))
 	var gained: Dictionary = harvested.get("gained", {}) as Dictionary
-	check("收到農作物 6", int(gained.get("crops", 0)) == 6, str(gained))
+	check("收到農作物 5", int(gained.get("crops", 0)) == 5, str(gained))
 	check("收成後變空地",
 		int(home.call("get_plot_state", 0)) == int(home.get("PLOT_EMPTY")))
 
@@ -580,8 +692,8 @@ func _test_homestead() -> void:
 	check("水井升級成功", bool(up.get("ok", false)), str(up.get("reason", "")))
 	check("水井等級 +1", int(home.call("get_building_level", "well")) == 2)
 	check("家園等級提升", int(home.call("get_level")) == lv_before + 1)
-	check("升級後農地變 4 格", int(home.call("get_plot_count")) == 4,
-		str(int(home.call("get_plot_count"))))
+	check("建築升級不再影響農地格數（改由愛心幣擴充）",
+		int(home.call("get_plot_count")) == 4, str(int(home.call("get_plot_count"))))
 
 	# 被動產出
 	var hourly: Dictionary = home.call("get_hourly_output") as Dictionary

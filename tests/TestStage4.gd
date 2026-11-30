@@ -301,7 +301,7 @@ func _ready() -> void:
 
 	# 加速 → 應變成可收取
 	var slot_idx := int(started.get("slot", -1))
-	cooking.call("rush_slot", slot_idx)
+	cooking.call("rush_slot", slot_idx, true)
 	cook_page.call("_update_slot_timers")
 	labels.clear()
 	collect_labels(cook_page, labels)

@@ -109,7 +109,7 @@ func _ready() -> void:
 	# 3a. 壓倒性戰力 → 必勝，且時間很短
 	set_stats(99999.0, 5000.0, 5.0, 0.0)
 	var win: Dictionary = battle.resolve_battle("stage_01_meadow", {"seed": 12345})
-	check("strong player wins", bool(win.get("victory", false)) == true, str(win.get("reason", "")))
+	check("strong player wins", bool(win.get("victory", false)) , str(win.get("reason", "")))
 	check("all enemies killed", int(win.get("enemies_killed", 0)) == 3, str(win.get("enemies_killed")))
 	check("win is fast", float(win.get("duration", 999.0)) < 1.0, str(win.get("duration")))
 	check("no damage taken", is_equal_approx(float(win.get("damage_taken", -1.0)), 0.0), str(win.get("damage_taken")))
@@ -210,7 +210,7 @@ func _ready() -> void:
 	var gold_before := int(gm.inventory["gold"])
 	var fight: Dictionary = battle.fight_stage("stage_02_forest", {"seed": 100})
 	# stage_02 需要 gold 50 入場費
-	check("fight ok", bool(fight.get("ok", false)) == true, str(fight.get("reason", "")))
+	check("fight ok", bool(fight.get("ok", false)) , str(fight.get("reason", "")))
 	check("fight cleared", bool(fight.get("cleared", false)) == true)
 	check("drops given", not (fight.get("drops", {}) as Dictionary).is_empty(), str(fight.get("drops", {})))
 	check("entry cost charged", int(gm.inventory["gold"]) != gold_before, "before=%d after=%d" % [gold_before, int(gm.inventory["gold"])])
@@ -229,7 +229,7 @@ func _ready() -> void:
 	set_stats(1.0, 0.1, 0.1, 0.0)
 	gm.inventory["gold"] = 10000
 	var lose: Dictionary = battle.fight_stage("stage_01_meadow", {"seed": 5})
-	check("lose fight returns ok", bool(lose.get("ok", false)) == true, str(lose.get("reason", "")))
+	check("lose fight returns ok", bool(lose.get("ok", false)) , str(lose.get("reason", "")))
 	check("lose not cleared", bool(lose.get("cleared", true)) == false)
 	check("lose gives no drops", (lose.get("drops", {}) as Dictionary).is_empty(), str(lose.get("drops", {})))
 
@@ -259,7 +259,7 @@ func _ready() -> void:
 
 	gm.inventory["gold"] = 10000
 	var manual: Dictionary = battle.fight_stage("stage_01_meadow", {"seed": 7})
-	check("manual fight ok", bool(manual.get("ok", false)) == true, str(manual.get("reason", "")))
+	check("manual fight ok", bool(manual.get("ok", false)) , str(manual.get("reason", "")))
 	check("manual fight marks today", stage.has_fought_today() == true, stage.last_manual_fight_date)
 	check("grind unlocked after daily fight", bool((stage.can_grind() as Dictionary).get("ok", false)) == true)
 
@@ -298,7 +298,7 @@ func _ready() -> void:
 	# 0 攻速不應除以零
 	set_stats(100.0, 100.0, 0.0, 0.0)
 	var zero_spd: Dictionary = battle.resolve_battle("stage_01_meadow", {"seed": 3, "max_seconds": 3.0})
-	check("zero attack speed no crash", bool(zero_spd.get("ok", false)) == true, str(zero_spd.get("reason", "")))
+	check("zero attack speed no crash", bool(zero_spd.get("ok", false)) , str(zero_spd.get("reason", "")))
 
 	# 0 攻擊力仍能靠最低傷害慢慢打
 	set_stats(99999.0, 0.0, 10.0, 0.0)
