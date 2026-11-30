@@ -23,17 +23,12 @@ func _build_body() -> void:
 	build_header()
 	add_below_header(ResourceBar.new())
 
-	# 上：關卡清單（可捲動）
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 520)
-	content().add_child(scroll)
-
+	# 上：關卡清單。不要再用固定 520px 的內層捲動框：
+	# 外層整頁捲動才能同時看到清單與下方詳情卡（先前詳情卡被推到導覽列下）。
 	_list_box = VBoxContainer.new()
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_box.add_theme_constant_override("separation", 14)
-	scroll.add_child(_list_box)
+	content().add_child(_list_box)
 
 	# 下：詳情 + 出戰
 	var detail_card := UIStyle.card_container(UIStyle.CARD, 28)
@@ -42,6 +37,8 @@ func _build_body() -> void:
 	_detail_box = VBoxContainer.new()
 	_detail_box.add_theme_constant_override("separation", 12)
 	detail_card.add_child(_detail_box)
+
+	enable_scroll()
 
 
 func on_page_shown() -> void:

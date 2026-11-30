@@ -23,6 +23,9 @@ var page_title: String = ""
 ## 右邊留白才不會把分頁鍵／狀態文字壓在圓形底下。
 const CORNER_RESERVE_W: int = 176
 
+## 捲動頁面底部統一留白（px）：最後一張卡片不貼死在導覽列邊緣。
+const SCROLL_BOTTOM_PAD: int = 36
+
 ## embedded=true 時表示這一頁被別的外框（ModuleHub）包著顯示：
 ## 外框已經畫了標題與資源列，內層就不該再畫一份。
 var embedded: bool = false
@@ -30,6 +33,8 @@ var embedded: bool = false
 var _gm: Node = null
 var _column: VBoxContainer = null
 var _content: VBoxContainer = null
+## 捲動頁的底部留白（見 enable_scroll）。
+var _bottom_pad: Control = null
 
 
 func setup(id: String, title: String) -> void:
@@ -39,6 +44,7 @@ func setup(id: String, title: String) -> void:
 
 func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
+	_bottom_pad = UIStyle.spacer(SCROLL_BOTTOM_PAD)
 	_build_shell()
 	_build_body()
 	_refresh()
@@ -113,10 +119,15 @@ func enable_scroll() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# 內距由各卡片自己負責，这里不再加，避免雙重縮排。
 	scroll.follow_focus = true
+	# 底部留白統一在這裡加：捲到底時最後一張卡片若緊貼導覽列，
+	# 看起來就像被切掉一半（而且按不到最下面那顆按鈕）。
+	if _content.get_child_count() == 0 or _content.get_child(_content.get_child_count() - 1) != _bottom_pad:
+		_content.add_child(_bottom_pad)
 	_column.remove_child(_content)
 	_column.add_child(scroll)
 	scroll.add_child(_content)
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
 
 
 ## 在標題列與內容之間插入（例如資源列）。

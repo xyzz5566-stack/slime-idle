@@ -28,16 +28,14 @@ func _build_body() -> void:
 
 	_build_top_card()
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content().add_child(scroll)
-
+	# 整頁捲動：市集 6 種資源 × 2 顆按鈕在 1080×1920 一定超長，
+	# 只捲清單會讓「加成卡」跟著被推走，改成一整頁捲最直覺。
 	var list := VBoxContainer.new()
 	list.name = "MarketList"
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 12)
-	scroll.add_child(list)
+	content().add_child(list)
+	enable_scroll()
 
 	if _db == null:
 		list.add_child(UIStyle.label("資源表未就緒", 30, UIStyle.CORAL))

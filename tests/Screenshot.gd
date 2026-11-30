@@ -7,6 +7,7 @@ extends Node
 
 var target_page := "home"
 var target_tab := ""
+var _scroll_to := ""
 var out_path := "/tmp/shot.png"
 var ui: Control = null
 
@@ -23,6 +24,8 @@ func _ready() -> void:
 			_apply_stats(arg.substr(8))
 		elif arg.begins_with("--progress="):
 			_apply_progress(int(arg.substr(11)))
+		elif arg.begins_with("--scroll="):
+			_scroll_to = arg.substr(9)
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
 
@@ -58,6 +61,21 @@ func _ready() -> void:
 	# 截圖工具不需要離線結算彈窗擋版面。
 	_clear_offline_popups(ui)
 
+	# --scroll=bottom：把頁面捲到最底，驗證最後一張卡片能不能看到。
+	if not _scroll_to.is_empty():
+		# 只捲目標頁面本身；UIRoot 的導覽列也是 ScrollContainer，
+		# 從 root 遞迴會捲錯那一個（實際踩過）。
+		var pages_now: Dictionary = ui.get("pages")
+		var target: Node = pages_now.get(target_page, null) as Node
+		var scroll_node: Node = target if target != null else ui
+		# 內容高度要等版面算完才知道，所以捲兩次：先觸發排版，再真的捲到底。
+		_scroll_page(scroll_node, _scroll_to)
+		for _i in range(4):
+			await get_tree().process_frame
+		_scroll_page(scroll_node, _scroll_to)
+		for _i in range(4):
+			await get_tree().process_frame
+
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 
@@ -65,6 +83,19 @@ func _ready() -> void:
 	var err := img.save_png(out_path)
 	print("SHOT ", out_path, " -> ", error_string(err), " size=", img.get_size())
 	get_tree().quit(0 if err == OK else 1)
+
+
+func _scroll_page(node: Node, mode: String) -> bool:
+	for child in node.get_children():
+		if child is ScrollContainer:
+			var sc := child as ScrollContainer
+			var vbar := sc.get_v_scroll_bar()
+			if vbar != null:
+				sc.scroll_vertical = int(vbar.max_value) if mode == "bottom" else mode.to_int()
+			return true
+		if _scroll_page(child, mode):
+			return true
+	return false
 
 
 func _clear_offline_popups(node: Node) -> void:

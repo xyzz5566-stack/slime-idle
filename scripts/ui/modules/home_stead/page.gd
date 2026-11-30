@@ -31,6 +31,9 @@ func _build_body() -> void:
 	_build_status_card()
 	_build_plots_card()
 	_build_buildings_card()
+	# 建築清單（5 棟）在 1080×1920 會超出可視高度，
+	# 沒有捲動就永遠看不到最後一棟，也按不到它的建造鈕。
+	enable_scroll()
 
 
 func _build_status_card() -> void:
@@ -101,16 +104,12 @@ func _build_buildings_card() -> void:
 
 	box.add_child(UIStyle.label("建築（每小時產出）", 26, UIStyle.TEXT_MUTED))
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 480)
-	box.add_child(scroll)
-
+	# 不要在這裡再塞一層固定高度的 ScrollContainer：外層已經整頁捲動，
+	# 內層固定 480px 只會把第 4、5 棟建築關在自己的小框裡看不到。
 	_building_box = VBoxContainer.new()
 	_building_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_building_box.add_theme_constant_override("separation", 10)
-	scroll.add_child(_building_box)
+	box.add_child(_building_box)
 
 
 # ---------------------------------------------------------------------------
