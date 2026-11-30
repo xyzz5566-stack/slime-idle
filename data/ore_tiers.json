@@ -1,0 +1,67 @@
+{
+  "_comment": "礦坑掉落表。核心概念：『礦石』(ore) 是唯一的最終產物；這裡的 rarity 只是倍率標籤，挖到哪一階就換算成對應數量的礦石。出現率隨深度上升，但有硬上限（不會無限變好），所以無限深也不會無限收益。",
+  "_depth_comment": "weight 在深度 depth 時 = cap * (1 - exp(-max(0, depth - start) / scale))。未達 start 深度時為 0。",
+  "tiers": [
+    {
+      "id": "coal",
+      "rarity": "N",
+      "name": "煤炭",
+      "color": "#6b7280",
+      "ore": 1,
+      "cap": 0.22,
+      "start": 0,
+      "scale": 240
+    },
+    {
+      "id": "iron",
+      "rarity": "R",
+      "name": "鐵礦",
+      "color": "#9aa7b4",
+      "ore": 5,
+      "cap": 0.14,
+      "start": 50,
+      "scale": 260
+    },
+    {
+      "id": "gold_ore",
+      "rarity": "SR",
+      "name": "金礦",
+      "color": "#ffd166",
+      "ore": 8,
+      "cap": 0.08,
+      "start": 150,
+      "scale": 320
+    },
+    {
+      "id": "diamond",
+      "rarity": "SSR",
+      "name": "鑽石",
+      "color": "#b892ff",
+      "ore": 10,
+      "cap": 0.03,
+      "start": 300,
+      "scale": 400
+    },
+    {
+      "id": "mithril",
+      "rarity": "UR",
+      "name": "秘銀",
+      "color": "#ff8a7a",
+      "ore": 18,
+      "cap": 0.01,
+      "start": 500,
+      "scale": 500
+    },
+    {
+      "id": "stardust",
+      "rarity": "LR",
+      "name": "星塵",
+      "color": "#f0f6ff",
+      "ore": 30,
+      "cap": 0.005,
+      "start": 800,
+      "scale": 600
+    }
+  ],
+  "_comment_fallback": "所有 tier 都未達 start 或權重加總為 0 時，退回第一個 tier（煤炭）。"
+}

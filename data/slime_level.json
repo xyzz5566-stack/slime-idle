@@ -1,0 +1,94 @@
+{
+  "_comment": "史萊姆全域等級。經驗只由戰鬥勝利提供，烹飪／挖礦／釣魚都不給經驗 —— 戰鬥是唯一推進軸。每 10 級一次『突破』，要吃戰鬥素材（肉／皮革）＋一道指定料理，把六個系統串起來。",
+  "exp": {
+    "_comment": "升到 level N 需要 curve_base * N^curve_pow 經驗。",
+    "curve_base": 12,
+    "curve_pow": 1.35,
+    "per_battle_win": 16,
+    "per_battle_sweep": 4
+  },
+  "max_level": 60,
+  "preview_from_level": 8,
+  "_preview_comment": "從這個等級開始就顯示下一道突破的預告清單（材料＋目前持有量），避免 Lv.10 突然卡關。",
+  "breakthroughs": [
+    {
+      "level": 10,
+      "require": {
+        "meat": 40,
+        "leather": 15
+      },
+      "dish": {
+        "id": "recipe_slime_jelly",
+        "count": 3
+      },
+      "reward": {
+        "max_hp": 40,
+        "attack": 4
+      }
+    },
+    {
+      "level": 20,
+      "require": {
+        "meat": 120,
+        "leather": 50
+      },
+      "dish": {
+        "id": "recipe_berry_stew",
+        "count": 3
+      },
+      "reward": {
+        "max_hp": 90,
+        "attack": 9
+      }
+    },
+    {
+      "level": 30,
+      "require": {
+        "meat": 300,
+        "leather": 120
+      },
+      "dish": {
+        "id": "recipe_iron_cookie",
+        "count": 3
+      },
+      "reward": {
+        "max_hp": 180,
+        "attack": 18,
+        "crit_rate": 0.01
+      }
+    },
+    {
+      "level": 40,
+      "require": {
+        "meat": 700,
+        "leather": 280
+      },
+      "dish": {
+        "id": "recipe_honey_toast",
+        "count": 3
+      },
+      "reward": {
+        "max_hp": 320,
+        "attack": 32,
+        "crit_rate": 0.01
+      }
+    },
+    {
+      "level": 50,
+      "require": {
+        "meat": 1500,
+        "leather": 600
+      },
+      "dish": {
+        "id": "recipe_deep_sea_soup",
+        "count": 3
+      },
+      "reward": {
+        "max_hp": 520,
+        "attack": 52,
+        "crit_rate": 0.02
+      }
+    }
+  ],
+  "_breakthrough_comment": "reward 是永久屬性加成，套用後寫進 GameManager 的突破加成總表，跟圖鑑／鍛造一起進戰鬥屬性。"
+}

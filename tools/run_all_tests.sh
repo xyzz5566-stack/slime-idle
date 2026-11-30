@@ -73,5 +73,8 @@ run_scene "t7 TestDevClock" /tmp/t7
 prepare /tmp/t8 project_economy.godot
 run_s "t8 TestEconomy" /tmp/t8 "res://tests/TestEconomyRunner.gd"
 
+prepare /tmp/t9 project_datalayer.godot
+run_s "t9 TestDataLayer" /tmp/t9 "res://tests/TestDataLayerRunner.gd"
+
 printf '\n=== SWEEP RESULT: %d failing suite(s) ===\n' "$FAILED"
 exit $((FAILED > 0))

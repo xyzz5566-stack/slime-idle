@@ -903,6 +903,19 @@ func get_player_combat_stats() -> Dictionary:
 		if cores > 0 and per_core > 0.0:
 			max_hp *= (1.0 + per_core * float(cores))
 
+	# --- 史萊姆等級突破（固定 atk / max_hp / crit_rate）----------------------
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("get_breakthrough_bonus"):
+		var tb: Dictionary = slime.call("get_breakthrough_bonus") as Dictionary
+		if not tb.is_empty():
+			max_hp += _read_number(tb, "max_hp", 0.0)
+			atk += _read_number(tb, "attack", 0.0)
+			crit_rate += _read_number(tb, "crit_rate", 0.0)
+			atk_speed += _read_number(tb, "attack_speed", 0.0)
+			move_speed += _read_number(tb, "move_speed", 0.0)
+			crit_dmg += _read_number(tb, "crit_dmg", 0.0)
+			hp_regen += _read_number(tb, "hp_regen", 0.0)
+
 	# --- 上限夾制 -----------------------------------------------------------
 	crit_rate = clampf(crit_rate, 0.0, _read_number(caps, "crit_rate", 1.0))
 	crit_dmg = clampf(crit_dmg, 1.0, _read_number(caps, "crit_dmg", 10.0))

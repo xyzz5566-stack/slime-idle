@@ -1,0 +1,52 @@
+{
+  "_comment": "礦坑格子類型與每列結構。7 欄；每列『先』固定配 guaranteed_dirt 格泥土（無產出），剩下的格子才擲 cell 類型。黑曜石鎬子挖不動，炸彈／鑽頭可直接炸掉；因為每列有保底泥土＋可左右移動，黑曜石只是繞路，不會卡死。",
+  "row": {
+    "width": 7,
+    "guaranteed_dirt": 2,
+    "_guaranteed_comment": "每列至少這麼多格是泥土（無資源）。其餘格子才參與 cell 擲骰。"
+  },
+  "cells": [
+    {
+      "id": "dirt",
+      "name": "泥土",
+      "color": "#4b5563",
+      "chance": 0.0,
+      "dig_cost": 1,
+      "yield": false,
+      "_comment": "chance 為 0：泥土只由 guaranteed_dirt 產生，不參與擲骰。"
+    },
+    {
+      "id": "vein",
+      "name": "礦脈",
+      "color": "#8fd8e8",
+      "chance": 0.62,
+      "dig_cost": 1,
+      "yield": true
+    },
+    {
+      "id": "hard_rock",
+      "name": "硬岩石",
+      "color": "#a1a1aa",
+      "chance": 0.23,
+      "dig_cost": 3,
+      "yield": false
+    },
+    {
+      "id": "obsidian",
+      "name": "黑曜石",
+      "color": "#1f2937",
+      "chance": 0.15,
+      "dig_cost": -1,
+      "yield": false,
+      "_dig_comment": "dig_cost = -1 代表鎬子挖不動，只能用炸彈／鑽頭炸掉。"
+    }
+  ],
+  "energy": {
+    "_comment": "鎬子＝挖掘能量。滿池 150，8 小時由 0 回滿（≈19 格/小時）。",
+    "max": 150,
+    "refill_hours": 8,
+    "cost_per_dig": 1
+  },
+  "keep_rows": 120,
+  "_keep_comment": "存檔只保留目前位置往下 keep_rows 列的已挖紀錄；更上面已無法回去，不保存以免存檔膨脹。"
+}
