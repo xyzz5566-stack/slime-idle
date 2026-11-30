@@ -252,8 +252,14 @@ func _test_slime_level_runtime() -> void:
 	var fail2: Dictionary = sl.do_breakthrough()
 	_ok(not bool(fail2.get("ok", true)), "材料不足不能突破")
 
-	# 給足材料後可突破
-	gm.set("inventory", {"meat": 100, "leather": 50, "dish": 10, "recipe_slime_jelly": 5})
+	# 給足材料後可突破。
+	# 料理不是背包資源：同一道菜做幾份記在 CookingSystem.cooked_counts，
+	# 所以這裡要直接補計數器，不能塞進 inventory。
+	var cook_sys := get_node_or_null("/root/CookingSystem")
+	if cook_sys != null:
+		var counts: Dictionary = cook_sys.get("cooked_counts") as Dictionary
+		counts["recipe_slime_jelly"] = 3
+	gm.set("inventory", {"meat": 100, "leather": 50, "dish": 10})
 	var ok3: Dictionary = sl.do_breakthrough()
 	_ok(bool(ok3.get("ok", false)), "材料足夠可突破（原因：%s）" % str(ok3.get("reason", "")))
 	_ok(sl.claimed.has(10), "Lv.10 突破已記錄")

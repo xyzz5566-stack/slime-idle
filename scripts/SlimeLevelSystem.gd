@@ -228,7 +228,7 @@ func get_preview() -> Dictionary:
 	if not dish.is_empty() and int(dish.get("count", 0)) > 0:
 		var dish_id := str(dish.get("id", ""))
 		var need := int(dish.get("count", 0))
-		var have := _count_resource(dish_id)
+		var have := _cooked_count(dish_id)
 		if have < need:
 			ready = false
 		items.append({
@@ -264,19 +264,26 @@ func do_breakthrough() -> Dictionary:
 	var costs: Dictionary = {}
 	for key: Variant in req.keys():
 		costs[str(key)] = int(req[key])
+	# 料理不算背包資源（同一道菜做幾份記在 CookingSystem），
+	# 所以材料和料理要分開檢查、分開扣。
 	var dish: Dictionary = b.get("dish", {})
-	if not dish.is_empty() and int(dish.get("count", 0)) > 0:
-		var dish_id := str(dish.get("id", ""))
-		costs[dish_id] = int(costs.get(dish_id, 0)) + int(dish.get("count", 0))
+	var dish_id := str(dish.get("id", ""))
+	var dish_count := int(dish.get("count", 0)) if not dish.is_empty() else 0
 
 	if _gm == null:
 		return {"ok": false, "reason": "GameManager 未就緒"}
 	if not bool(_gm.call("has_resources", costs)):
 		return {"ok": false, "reason": "材料不足"}
+	if dish_count > 0 and _cooked_count(dish_id) < dish_count:
+		return {"ok": false, "reason": "料理不足（%s 需要 %d 份）" % [_resource_name(dish_id), dish_count]}
 
 	for key: Variant in costs.keys():
 		if not bool(_gm.call("spend_resource", str(key), int(costs[key]))):
 			return {"ok": false, "reason": "扣除 %s 失敗" % str(key)}
+	if dish_count > 0:
+		var cook := get_node_or_null("/root/CookingSystem")
+		if cook == null or not bool(cook.call("spend_cooked", dish_id, dish_count)):
+			return {"ok": false, "reason": "扣除料理失敗"}
 
 	claimed[need_level] = true
 	var reward: Dictionary = b.get("reward", {})
@@ -321,7 +328,24 @@ func _count_resource(id: String) -> int:
 	return maxi(0, int(inv.get(id, 0)))
 
 
+## 已做出幾份某道料理（記在 CookingSystem，不是背包）。
+func _cooked_count(recipe_id: String) -> int:
+	var cook := get_node_or_null("/root/CookingSystem")
+	if cook == null or not cook.has_method("get_cooked_count"):
+		return 0
+	return int(cook.call("get_cooked_count", recipe_id))
+
+
 func _resource_name(id: String) -> String:
+	# 料理不在 resources.json（它是「做過幾份」而不是背包資源），
+	# 名字要向 CookingSystem 的配方表拿，否則會直接顯示 recipe_slime_jelly 這種 id。
+	var cook := get_node_or_null("/root/CookingSystem")
+	if cook != null and cook.has_method("get_recipe"):
+		var recipe: Dictionary = cook.call("get_recipe", id) as Dictionary
+		var rname := str(recipe.get("name", ""))
+		if not rname.is_empty():
+			return rname
+
 	var db := get_node_or_null("/root/ResourceDB")
 	if db != null and db.has_method("name_of"):
 		var n := str(db.call("name_of", id))

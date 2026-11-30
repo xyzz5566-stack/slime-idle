@@ -107,7 +107,9 @@ func _refresh_slot_expand() -> void:
 		return
 	var cur := int(_cooking.call("get_slot_count"))
 	var max_slots := int(_cooking.get("max_slot_count"))
-	_slot_info.text = "烹飪台 %d / %d 格" % [cur, max_slots]
+	_slot_info.text = "烹飪台 %d / %d 格　·　累計 %d 份" % [
+		cur, max_slots, int(_cooking.call("get_cooked_lifetime"))
+	]
 
 	var cost := int(_cooking.call("get_slot_upgrade_cost"))
 	if cost < 0:
@@ -379,6 +381,9 @@ func _build_recipe_card(
 		UIStyle.fmt_clock(duration),
 		("　".join(cost_parts) if not cost_parts.is_empty() else "無需材料"),
 	]
+	var made := int(_cooking.call("get_cooked_count", recipe_id)) if _cooking.has_method("get_cooked_count") else 0
+	if made > 0:
+		detail_text += "　·　已做 %d 份" % made
 	info.add_child(UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED))
 
 	# 獲得預覽（含追趕加成）

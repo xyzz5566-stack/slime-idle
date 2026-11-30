@@ -155,7 +155,9 @@ func _refresh_status() -> void:
 		return
 	var lv := int(_homestead.call("get_level"))
 	var plots := int(_homestead.call("get_plot_count"))
-	_level_label.text = "農場 Lv.%d　·　農地 %d 格" % [lv, plots]
+	_level_label.text = "農場 Lv.%d　·　農地 %d 格　·　累計收成 %d 次" % [
+		lv, plots, int(_homestead.get("harvest_total"))
+	]
 
 	var pending: Dictionary = _homestead.call("get_pending_output") as Dictionary
 	if pending.is_empty():

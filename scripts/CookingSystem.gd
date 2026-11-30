@@ -76,6 +76,11 @@ var base_slot_count: int = 3
 var max_slot_count: int = 9
 ## 已購買的擴充格數（存檔）。實際格數 = base + 已擴充。
 var slot_bought: int = 0
+## 每道料理累計做過幾份。突破要吃指定料理（slime_level.json 的 dish.count），
+## 所以不能只記「有沒有做過」，必須逐道計數。
+var cooked_counts: Dictionary = {}
+## 歷史累計做過幾份料理（不因突破吃掉而減少，純成就數字）。
+var cooked_total: int = 0
 
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
@@ -333,6 +338,15 @@ func _restore_from_save() -> void:
 		var saved_len := (section["slots"] as Array).size()
 		slot_bought = clampi(saved_len, 0, max_slot_count - base_slot_count)
 
+	cooked_total = maxi(0, int(_number(section, "cooked_total", 0.0)))
+	cooked_counts.clear()
+	var raw_counts: Variant = section.get("cooked_counts", {})
+	if typeof(raw_counts) == TYPE_DICTIONARY:
+		for key: Variant in (raw_counts as Dictionary).keys():
+			var n := int(_number(raw_counts, key, 0.0))
+			if n > 0 and recipes.has(str(key)):
+				cooked_counts[str(key)] = n
+
 	player_rank = maxi(1, int(_number(section, "rank", float(player_rank))))
 
 	kitchen_level = clampi(int(_number(section, "kitchen_level", float(kitchen_level))), 1, kitchen_max_level)
@@ -388,6 +402,8 @@ func _push_save_section() -> void:
 		"kitchen_level": kitchen_level,
 		"auto_ts": auto_last_ts,
 		"slot_bought": slot_bought,
+		"cooked_counts": cooked_counts.duplicate(true),
+		"cooked_total": cooked_total,
 	})
 
 
@@ -448,6 +464,31 @@ func _has_active_cooking(from_index: int) -> bool:
 		if not str(slots[index].get("recipe_id", "")).is_empty():
 			return true
 	return false
+
+
+## 歷史累計做過幾份料理（成就數字，突破吃掉也不減）。
+func get_cooked_lifetime() -> int:
+	return cooked_total
+
+
+## 某道料理目前累計幾份（突破條件用）。
+func get_cooked_count(recipe_id: String) -> int:
+	return maxi(0, int(cooked_counts.get(recipe_id, 0)))
+
+
+## 扣除指定數量的料理（突破消耗）。數量不足回 false 且不扣。
+func spend_cooked(recipe_id: String, amount: int) -> bool:
+	if amount <= 0:
+		return true
+	var have := get_cooked_count(recipe_id)
+	if have < amount:
+		return false
+	cooked_counts[recipe_id] = have - amount
+	if int(cooked_counts[recipe_id]) <= 0:
+		cooked_counts.erase(recipe_id)
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return true
 
 
 func get_stage_progress() -> int:
@@ -834,6 +875,11 @@ func collect_slot(slot_index: int) -> Dictionary:
 		"player_rank": player_rank,
 		"collected_at": _now(),
 	}
+
+	cooked_counts[recipe_id] = int(cooked_counts.get(recipe_id, 0)) + 1
+	cooked_total += 1
+	report["cooked_total"] = int(cooked_counts[recipe_id])
+	report["cooked_lifetime"] = cooked_total
 
 	# 美食圖鑑：首次做出這道料理 → 永久屬性加成（由 GameManager 匯總）。
 	if _gm.has_method("register_cooking_discovery"):

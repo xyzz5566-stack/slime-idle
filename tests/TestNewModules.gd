@@ -62,8 +62,95 @@ func _ready() -> void:
 	_test_audio()
 	_test_offline_decay()
 	_test_offline_stage_yield()
+	_test_slime_level()
 
 	_finish()
+
+
+## 全域等級：經驗只由戰鬥給、突破吃素材、預告從 Lv.8 開始、滿級不再升。
+func _test_slime_level() -> void:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	check("SlimeLevelSystem 存在", slime != null)
+	if slime == null:
+		return
+
+	# 乾淨起始
+	slime.set("level", 1)
+	slime.set("exp", 0)
+	(slime.get("claimed") as Dictionary).clear()
+	(slime.get("bonus_stats") as Dictionary).clear()
+
+	check("等級起始 1", int(slime.get("level")) == 1)
+	check("未達預告等級時不顯示清單", (slime.call("get_preview") as Dictionary).is_empty())
+	check("Lv.1 需要經驗 > 0", int(slime.call("exp_to_next")) > 0)
+
+	# 升級曲線：第 1 級需求應該等於 curve_base * 2^pow 附近
+	var need1 := int(slime.call("exp_to_next"))
+	var r := slime.call("add_exp", need1) as Dictionary
+	check("加滿一條經驗會升 1 級", int(slime.get("level")) == 2, str(r))
+	check("升級後經驗歸零或保留餘額", int(slime.get("exp")) >= 0)
+
+	# 一次給大量經驗可連續多級
+	slime.set("level", 1)
+	slime.set("exp", 0)
+	var big := slime.call("add_exp", need1 * 30) as Dictionary
+	check("大量經驗可連升多級", int(big.get("leveled", 0)) >= 2, str(big))
+	check("等級有上限", int(slime.get("level")) <= int(slime.get("max_level")))
+
+	# 戰鬥給經驗、掃蕩給較少
+	var win := float(slime.get("per_battle_win"))
+	var sweep := float(slime.get("per_battle_sweep"))
+	check("手動戰鬥經驗 > 掃蕩經驗", win > sweep)
+
+	# 預告：Lv.8 起要出現下一次突破
+	slime.set("level", 8)
+	slime.set("exp", 0)
+	var preview: Dictionary = slime.call("get_preview") as Dictionary
+	check("Lv.8 會顯示突破預告", not preview.is_empty(), str(preview))
+	check("預告等級是 10", int(preview.get("level", 0)) == 10, str(preview))
+	check("預告有材料清單", (preview.get("items", []) as Array).size() > 0)
+
+	# 未到等級不能突破
+	slime.set("level", 8)
+	var too_early: Dictionary = slime.call("do_breakthrough") as Dictionary
+	check("等級不足不能突破", not bool(too_early.get("ok", false)), str(too_early))
+
+	# 到等級但材料不足也不能突破
+	slime.set("level", 10)
+	var no_mats: Dictionary = slime.call("do_breakthrough") as Dictionary
+	check("材料不足不能突破", not bool(no_mats.get("ok", false)), str(no_mats))
+
+	# 給足材料後應可突破，且屬性寫進 bonus
+	var b := slime.call("next_breakthrough") as Dictionary
+	var req: Dictionary = b.get("require", {})
+	for key: Variant in req.keys():
+		gm.call("add_resource", str(key), int(req[key]))
+	# 料理記在 CookingSystem 的逐道計數，不走背包。
+	var dish: Dictionary = b.get("dish", {})
+	if not dish.is_empty() and int(dish.get("count", 0)) > 0:
+		var cook_sys := get_node_or_null("/root/CookingSystem")
+		var dish_id := str(dish.get("id", ""))
+		var need_dish := int(dish.get("count", 0))
+		if cook_sys != null:
+			for _i in range(need_dish):
+				(cook_sys.get("cooked_counts") as Dictionary)[dish_id] = int((cook_sys.get("cooked_counts") as Dictionary).get(dish_id, 0)) + 1
+
+	var done: Dictionary = slime.call("do_breakthrough") as Dictionary
+	check("材料齊全可突破", bool(done.get("ok", false)), str(done))
+	var bonus: Dictionary = slime.call("get_breakthrough_bonus") as Dictionary
+	check("突破給永久屬性", not bonus.is_empty(), str(bonus))
+	check("突破後戰力有加成", float(bonus.get("max_hp", 0.0)) > 0.0, str(bonus))
+
+	# 同一個節點不能重複領
+	var again: Dictionary = slime.call("do_breakthrough") as Dictionary
+	check("不能重複突破同一節點", not bool(again.get("ok", false)), str(again))
+
+	# 滿級後不再升
+	slime.set("level", int(slime.get("max_level")))
+	slime.set("exp", 0)
+	var capped: Dictionary = slime.call("add_exp", 9999) as Dictionary
+	check("滿級後不再升", not bool(capped.get("ok", false)), str(capped))
+	check("滿級需求為 0", int(slime.call("exp_to_next")) == 0)
 
 
 ## 對手反擊：玩家地盤貼到對手旁邊時，離線會被搶，且有硬上限。

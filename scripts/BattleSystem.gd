@@ -515,6 +515,12 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 		result["drops"] = cleared.get("drops", {})
 		result["first_clear"] = bool(cleared.get("first_clear", false))
 		result["progress"] = int(cleared.get("progress", 0))
+		# 經驗只由戰鬥勝利提供（SlimeLevelSystem 的設計前提）；
+		# 掃蕩要走 sweep 這條，所以兩邊給的數值不同。
+		var slime := get_node_or_null("/root/SlimeLevelSystem")
+		if slime != null and slime.has_method("add_battle_exp"):
+			var source := "sweep" if bool(options.get("is_grind", false)) else "battle"
+			result["exp"] = slime.call("add_battle_exp", source)
 
 	battle_finished.emit(stage_id, result)
 	return result

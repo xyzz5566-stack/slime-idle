@@ -37,6 +37,8 @@ var plot_base_unlock: int = 3
 var plot_max: int = 9
 ## 已購買的擴充格數（存檔）。
 var plot_bought: int = 0
+## 歷史累計收成次數（成就數字，看得到自己玩多久）。
+var harvest_total: int = 0
 
 var crops: Array[Dictionary] = []           ## 依 JSON 順序
 var crop_by_id: Dictionary = {}             ## id -> Dictionary
@@ -330,6 +332,7 @@ func harvest(index: int) -> Dictionary:
 		for key: Variant in gained.keys():
 			_gm.call("add_resource_from", "homestead", str(key), int(gained[key]))
 
+	harvest_total += 1
 	plots[index] = {"crop_id": "", "ready_at": 0.0}
 	crop_harvested.emit(index, crop_id, gained)
 	crops_changed.emit()
@@ -708,6 +711,7 @@ func _restore_from_save() -> void:
 			})
 
 	# 舊存檔的農地是「建築等級解鎖」，換季後改成愛心幣擴充，已解鎖的直接換算。
+	harvest_total = maxi(0, int(_num(section, "harvest_total", 0.0)))
 	plot_bought = clampi(int(_num(section, "plot_bought", 0.0)), 0, plot_max - plot_base_unlock)
 	if not section.has("plot_bought") and typeof(saved_plots) == TYPE_ARRAY:
 		plot_bought = clampi((saved_plots as Array).size() - plot_base_unlock,
@@ -747,6 +751,7 @@ func _push_save_section() -> void:
 		"farmer_level": farmer_level,
 		"auto_ts": auto_last_ts,
 		"plot_bought": plot_bought,
+		"harvest_total": harvest_total,
 	})
 
 

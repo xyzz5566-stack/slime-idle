@@ -8,6 +8,7 @@ extends Node
 var target_page := "home"
 var target_tab := ""
 var _scroll_to := ""
+var _level := 0
 var out_path := "/tmp/shot.png"
 var ui: Control = null
 
@@ -26,6 +27,8 @@ func _ready() -> void:
 			_apply_progress(int(arg.substr(11)))
 		elif arg.begins_with("--scroll="):
 			_scroll_to = arg.substr(9)
+		elif arg.begins_with("--level="):
+			_level = arg.substr(8).to_int()
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
 
@@ -60,6 +63,16 @@ func _ready() -> void:
 
 	# 截圖工具不需要離線結算彈窗擋版面。
 	_clear_offline_popups(ui)
+
+	# --level=N：把史萊姆等級設成 N（驗證突破卡與經驗條）。
+	if _level > 0:
+		var slime := get_node_or_null("/root/SlimeLevelSystem")
+		if slime != null:
+			slime.set("level", _level)
+			slime.set("exp", 0)
+			slime.emit_signal("level_changed", _level, 0, int(slime.call("exp_to_next")))
+			for _i2 in range(3):
+				await get_tree().process_frame
 
 	# --scroll=bottom：把頁面捲到最底，驗證最後一張卡片能不能看到。
 	if not _scroll_to.is_empty():
