@@ -223,7 +223,7 @@ func _test_login_and_card() -> void:
 
 	# 月卡：買不起時要擋。
 	gm.inventory["heart_coins"] = 0
-	daily.call("mark_dirty")
+	gm.call("mark_dirty")
 	var poor: Dictionary = daily.call("buy_card") as Dictionary
 	check("愛心幣不足不能買月卡", bool(poor.get("ok", true)) == false, str(poor.get("reason", "")))
 
@@ -322,98 +322,211 @@ func _test_fishing() -> void:
 	print("--- 釣魚 ---")
 	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
 		str((fish.get("fish_types") as Array).size()))
-	check("體力上限 12", int(fish.call("get_stamina_max")) == 12)
-	check("一局 45 秒", absf(float(fish.get("duration_seconds")) - 45.0) < 0.01)
+	check("魚叉上限 150", int(fish.call("get_spear_max")) == 150,
+		str(fish.call("get_spear_max")))
+	check("魚網上限 12", int(fish.call("get_net_max")) == 12,
+		str(fish.call("get_net_max")))
+	check("8 小時回滿魚叉",
+		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 150.0) < 0.01,
+		"%.4f/s" % float(fish.call("_spear_per_second")))
+	check("8 小時回滿魚網",
+		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 12.0) < 0.01,
+		"%.6f/s" % float(fish.call("_net_per_second")))
+	check("沒有單局倒數（已移除 duration_seconds）", not fish.has_method("start_session"))
 
-	var start_check: Dictionary = fish.call("can_start") as Dictionary
-	check("可以開始", bool(start_check.get("ok", false)), str(start_check.get("reason", "")))
-
-	var st_before := int(fish.call("get_stamina"))
-	var started: Dictionary = fish.call("start_session") as Dictionary
-	check("開始成功", bool(started.get("ok", false)))
-	check("體力扣 1", int(fish.call("get_stamina")) == st_before - 1)
-	check("狀態為進行中", int(fish.get("state")) == int(fish.get("STATE_ACTIVE")))
-
-	# 直接放一隻魚在已知位置，驗命中判定
-	fish.set("alive", [])
 	fish.set("field_size", Vector2(1000, 800))
+	(fish.get("alive") as Array).clear()
+	(fish.get("projectiles") as Array).clear()
+	fish.set("spear_count", 150.0)
+	fish.set("net_count", 12.0)
+	fish.set("score", 0)
 	fish.set("_next_id", 0)
+
+	# --- 魚叉：射出扣一支、飛行中不判定、命中才結算 ---
 	fish.call("_spawn_one")
 	var alive: Array = fish.get("alive") as Array
 	check("生出一隻魚", alive.size() == 1, str(alive.size()))
 
+	var muzzle := Vector2(500, 780)
 	if alive.size() == 1:
 		var target: Dictionary = alive[0] as Dictionary
-		var target_pos: Vector2 = fish.call("fish_position", target) as Vector2
-		var hit: Dictionary = fish.call("shoot_at", target_pos) as Dictionary
-		check("中央射擊命中", bool(hit.get("hit", false)))
-		check("命中後魚消失", (fish.get("alive") as Array).is_empty())
+		var aim_pos: Vector2 = fish.call("fish_position", target) as Vector2
+		var before := int(fish.call("get_spear_count"))
+		var fired: Dictionary = fish.call("fire_spear", muzzle, aim_pos) as Dictionary
+		check("魚叉射出成功", bool(fired.get("ok", false)), str(fired.get("reason", "")))
+		check("魚叉扣 1 支", int(fish.call("get_spear_count")) == before - 1)
+		check("飛行中魚還在", (fish.get("alive") as Array).size() == 1)
 
+		var frames := 0
+		while not (fish.get("projectiles") as Array).is_empty() and frames < 200:
+			fish.call("_move_projectiles", 0.02)
+			frames += 1
+		check("魚叉命中後魚消失", (fish.get("alive") as Array).is_empty(), "推進了 %d 幀" % frames)
+
+	# 空射不該命中
 	fish.call("_spawn_one")
-	var miss: Dictionary = fish.call("shoot_at", Vector2(5, 795)) as Dictionary
-	check("遠處射擊不中", not bool(miss.get("hit", false)))
-
-	var alive2: Array = fish.get("alive") as Array
-	if not alive2.is_empty():
-		var t2: Dictionary = alive2[0] as Dictionary
-		var p2: Vector2 = fish.call("fish_position", t2) as Vector2
-		var offset := Vector2(float(fish.get("aim_assist_radius")) * 0.6, 0)
-		var assisted: Dictionary = fish.call("shoot_at", p2 + offset) as Dictionary
-		check("瞄準輔助有效（偏移 60% 半徑仍中）", bool(assisted.get("hit", false)))
-
-	# --- 魚槍：真的飛，飛行中不判定，命中才結算 ---
-	fish.set("alive", [])
-	fish.set("spears", [])
-	fish.call("_spawn_one")
-	var swimmer: Dictionary = (fish.get("alive") as Array)[0] as Dictionary
-	var muzzle := Vector2(500, 780)
-	var aim_pos: Vector2 = fish.call("fish_position", swimmer) as Vector2
-	var fired: Dictionary = fish.call("fire_spear", muzzle, aim_pos) as Dictionary
-	check("魚槍射出成功", bool(fired.get("ok", false)))
-	check("魚槍飛行中（魚還在）", (fish.get("alive") as Array).size() == 1,
-		str((fish.get("alive") as Array).size()))
-	# 推進魚叉直到命中或飛滿距離
-	var travelled := 0
-	while not (fish.get("spears") as Array).is_empty() and travelled < 120:
-		fish.call("_move_spears", 0.02)
-		travelled += 1
-	check("魚槍命中後魚消失", (fish.get("alive") as Array).is_empty(),
-		"推進了 %d 幀" % travelled)
-
-	# 空射不該命中：往反方向打
-	fish.call("_spawn_one")
-	fish.set("spears", [])
+	(fish.get("projectiles") as Array).clear()
 	fish.call("fire_spear", muzzle, Vector2(500, 0))
-	var frames := 0
-	while not (fish.get("spears") as Array).is_empty() and frames < 300:
-		fish.call("_move_spears", 0.02)
-		frames += 1
+	var frames2 := 0
+	while not (fish.get("projectiles") as Array).is_empty() and frames2 < 400:
+		fish.call("_move_projectiles", 0.02)
+		frames2 += 1
 	check("往空處射不會誤中", (fish.get("alive") as Array).size() == 1,
 		str((fish.get("alive") as Array).size()))
 
-	# --- 撒網：範圍內全抓、冷卻夠長 ---
-	fish.set("alive", [])
-	fish.call("_spawn_one")
-	fish.call("_spawn_one")
-	fish.call("_spawn_one")
-	var net_center: Vector2 = fish.call("fish_position", (fish.get("alive") as Array)[0]) as Vector2
-	var radius := float(fish.call("get_throw_net_radius"))
-	fish.set("throw_net_last_ts", 0.0)
-	var net_result: Dictionary = fish.call("throw_net", net_center) as Dictionary
-	check("撒網可用", bool(net_result.get("ok", false)))
-	check("撒網至少撈到一隻", int(net_result.get("caught", 0)) >= 1,
-		str(net_result.get("caught", 0)))
-	check("撒網冷卻 ≥ 100 秒", float(fish.call("get_throw_net_cooldown")) >= 100.0,
-		"%.0f" % float(fish.call("get_throw_net_cooldown")))
-	var again: Dictionary = fish.call("throw_net", net_center) as Dictionary
-	check("冷卻中不能再撒", not bool(again.get("ok", true)), str(again.get("reason", "")))
-	fish.set("throw_net_last_ts", 0.0)
+	# --- 魚叉用完不能射 ---
+	fish.set("spear_count", 0.0)
+	var dry: Dictionary = fish.call("fire_spear", muzzle, Vector2(500, 100)) as Dictionary
+	check("魚叉 0 支不能射", not bool(dry.get("ok", true)), str(dry.get("reason", "")))
+	fish.set("spear_count", 150.0)
 
-	var fish_holder: Array = []
-	fish.connect("session_ended", func(r: Dictionary) -> void: fish_holder.append(r), CONNECT_ONE_SHOT)
-	fish.call("end_session_now")
-	check("結束後回到待機", int(fish.get("state")) == int(fish.get("STATE_IDLE")))
-	check("結束回報有送出", fish_holder.size() == 1)
+	# --- 撒網：飛出去 → 以第一隻魚為圓心整圈撈 ---
+	(fish.get("alive") as Array).clear()
+	(fish.get("projectiles") as Array).clear()
+	fish.call("_spawn_one")
+	fish.call("_spawn_one")
+	fish.call("_spawn_one")
+	var first: Dictionary = (fish.get("alive") as Array)[0] as Dictionary
+	var first_pos: Vector2 = fish.call("fish_position", first) as Vector2
+	var net_before := int(fish.call("get_net_count"))
+	var net_fired: Dictionary = fish.call("throw_net", muzzle, first_pos) as Dictionary
+	check("撒網射出成功", bool(net_fired.get("ok", false)), str(net_fired.get("reason", "")))
+	check("撒網扣 1 張", int(fish.call("get_net_count")) == net_before - 1)
+	check("撒網飛行中也算在飛", (fish.get("projectiles") as Array).size() == 1)
+
+	var alive_before_net := (fish.get("alive") as Array).size()
+	var frames3 := 0
+	while not (fish.get("projectiles") as Array).is_empty() and frames3 < 200:
+		fish.call("_move_projectiles", 0.02)
+		frames3 += 1
+	var caught_total := alive_before_net - (fish.get("alive") as Array).size()
+	check("撒網至少撈到一隻", caught_total >= 1,
+		"%d -> %d" % [alive_before_net, (fish.get("alive") as Array).size()])
+
+	fish.set("net_count", 0.0)
+	var dry_net: Dictionary = fish.call("throw_net", muzzle, Vector2(500, 200)) as Dictionary
+	check("魚網 0 張不能撒", not bool(dry_net.get("ok", true)), str(dry_net.get("reason", "")))
+	fish.set("net_count", 12.0)
+
+	# --- 距離 → 稀有度權重 ---
+	var near: Dictionary = fish.call("rarity_weights", 0.0)
+	var far_w: Dictionary = fish.call("rarity_weights", 1.0)
+	check("近距離常見魚權重最高",
+		float(near.get("common", 0.0)) > float(near.get("legendary", 0.0)))
+	check("遠距離傳說權重變高",
+		float(far_w.get("legendary", 0.0)) > float(near.get("legendary", 0.0)))
+	check("遠距離常見魚權重變低",
+		float(far_w.get("common", 0.0)) < float(near.get("common", 0.0)))
+	check("近距離仍有極低機率出傳說", float(near.get("legendary", 0.0)) > 0.0)
+
+	# 抽樣驗證：遠距離平均稀有度明顯更高
+	var near_score := 0.0
+	var far_score := 0.0
+	var order := ["common", "uncommon", "rare", "legendary"]
+	for i in range(4000):
+		near_score += float(order.find(str(fish.call("roll_rarity", 0.02))))
+		far_score += float(order.find(str(fish.call("roll_rarity", 0.98))))
+	check("遠距離平均稀有度更高", far_score > near_score * 1.2,
+		"近 %.0f / 遠 %.0f" % [near_score, far_score])
+
+	# --- 體型 × 速度 四組合分數 ---
+	(fish.get("alive") as Array).clear()
+	(fish.get("projectiles") as Array).clear()
+	fish.call("_spawn_one")
+	var any_fish: Dictionary = (fish.get("alive") as Array)[0] as Dictionary
+	var small_fast := {"size_class": "small", "speed_class": "fast", "base_score": 10}
+	var big_fast := {"size_class": "big", "speed_class": "fast", "base_score": 10}
+	var big_slow := {"size_class": "big", "speed_class": "slow", "base_score": 10}
+	check("大又快倍率最高",
+		int(fish.call("fish_score", big_fast)) > int(fish.call("fish_score", small_fast)))
+	check("大又快 > 大又慢",
+		int(fish.call("fish_score", big_fast)) > int(fish.call("fish_score", big_slow)))
+	check("小又慢倍率最低",
+		int(fish.call("fish_score", {"size_class": "small", "speed_class": "slow", "base_score": 10})) <
+		int(fish.call("fish_score", small_fast)))
+
+	# --- 分數在死亡點飄出 ---
+	# GDScript 的 lambda 對區域變數是「傳值捕獲」，所以用陣列當容器才拿得到結果。
+	var popup_seen: Array = []
+	var conn := func(f: Dictionary, _g: Dictionary) -> void:
+		popup_seen.append([f.get("popup_pos", Vector2.ZERO), int(f.get("popup_score", 0))])
+	fish.connect("fish_shot", conn, CONNECT_ONE_SHOT)
+	(fish.get("alive") as Array).clear()
+	fish.call("_spawn_one")
+	(fish.get("projectiles") as Array).append({"kind": "spear", "id": 1,
+		"pos": Vector2(-500, -500), "dir": Vector2(1, 0), "speed": 0.0,
+		"traveled": 0.0, "max_dist": 99999.0, "radius": 100000.0})
+	fish.call("_move_projectiles", 0.02)
+	var popup_pos: Vector2 = Vector2.ZERO
+	var popup_score := 0
+	if not popup_seen.is_empty():
+		popup_pos = popup_seen[0][0]
+		popup_score = int(popup_seen[0][1])
+	check("死亡點有回報 popup_pos", popup_seen.size() == 1 and popup_score > 0,
+		"pos=%s score=%d" % [str(popup_pos), popup_score])
+	if fish.is_connected("fish_shot", conn):
+		fish.disconnect("fish_shot", conn)
+
+	# --- 升級只改大小 ---
+	var r_before := float(fish.call("get_spear_radius"))
+	fish.set("spear_level", 2)
+	check("魚叉升級變大", float(fish.call("get_spear_radius")) > r_before,
+		"%.1f -> %.1f" % [r_before, float(fish.call("get_spear_radius"))])
+	fish.set("spear_level", 1)
+	var nr_before := float(fish.call("get_net_radius"))
+	fish.set("net_level", 2)
+	check("魚網升級變大", float(fish.call("get_net_radius")) > nr_before)
+	fish.set("net_level", 1)
+
+	# --- 累計漁獲 ---
+	fish.set("total_fish_caught", 0)
+	fish.set("total_score_earned", 0)
+	(fish.get("alive") as Array).clear()
+	(fish.get("projectiles") as Array).clear()
+	fish.call("_spawn_one")
+	(fish.get("projectiles") as Array).append({"kind": "spear", "id": 1,
+		"pos": Vector2(-5000, -5000), "dir": Vector2(1, 0), "speed": 0.0,
+		"traveled": 0.0, "max_dist": 99999.0, "radius": 100000.0})
+	fish.call("_move_projectiles", 0.02)
+	check("累計漁獲有累加", int(fish.call("get_total_fish_caught")) >= 1,
+		str(fish.call("get_total_fish_caught")))
+
+	# --- 離線回充 ---
+	fish.set("spear_count", 0.0)
+	fish.set("net_count", 0.0)
+	fish.call("process_offline_time", 3600.0)
+	check("離線 1 小時回魚叉", int(fish.call("get_spear_count")) > 0,
+		str(fish.call("get_spear_count")))
+	check("離線 1 小時回魚網", float(fish.get("net_count")) > 0.0,
+		"%.2f" % float(fish.get("net_count")))
+	fish.call("process_offline_time", 3600.0 * 24.0)
+	check("離線很久只回到滿池", int(fish.call("get_spear_count")) == int(fish.call("get_spear_max")),
+		str(fish.call("get_spear_count")))
+	check("魚網也只回到滿池", int(fish.call("get_net_count")) == int(fish.call("get_net_max")))
+
+	# --- 存檔往返 ---
+	fish.set("spear_count", 42.0)
+	fish.set("net_count", 3.0)
+	fish.set("spear_level", 4)
+	fish.set("net_level", 3)
+	fish.set("total_fish_caught", 321)
+	fish.set("total_score_earned", 654)
+	fish.call("_push_save_section")
+	fish.set("spear_count", 0.0)
+	fish.set("net_count", 0.0)
+	fish.set("spear_level", 1)
+	fish.set("net_level", 1)
+	fish.set("total_fish_caught", 0)
+	fish.set("total_score_earned", 0)
+	fish.call("_restore_from_save")
+	check("還原魚叉數量", float(fish.get("spear_count")) >= 42.0,
+		"%.1f" % float(fish.get("spear_count")))
+	check("還原魚網數量", float(fish.get("net_count")) >= 3.0,
+		"%.1f" % float(fish.get("net_count")))
+	check("還原魚叉等級", int(fish.get("spear_level")) == 4, str(fish.get("spear_level")))
+	check("還原魚網等級", int(fish.get("net_level")) == 3, str(fish.get("net_level")))
+	check("還原累計漁獲", int(fish.call("get_total_fish_caught")) == 321)
+	check("還原累計分數", int(fish.call("get_total_score")) == 654)
 
 
 # ===========================================================================

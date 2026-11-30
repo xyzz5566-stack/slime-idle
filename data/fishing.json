@@ -1,12 +1,31 @@
 {
-  "_comment": "魚槍射魚。rarity 決定體型、深度帶、游速與分數。魚只掉魚獲；金幣只能在市集賣魚換取。",
-  "session": {
-    "_comment": "一局 45 秒，每局開始消耗 1 點體力。體力上限 12，每 30 分鐘回 1 點。",
-    "duration_seconds": 45,
-    "stamina_max": 12,
-    "stamina_refill_minutes": 30,
-    "aim_assist_radius": 34,
-    "_aim_comment": "魚槍命中判定半徑（像素）。數值越大越好打。"
+  "_comment": "釣魚 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
+  "pond": {
+    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時（兩者都是 8 小時）。",
+    "spear_max": 150,
+    "spear_refill_hours": 8,
+    "net_max": 12,
+    "net_refill_hours": 8,
+    "max_alive": 9,
+    "spawn_interval": 0.65,
+    "_spawn_comment": "同時最多幾隻魚，以及每隔幾秒補一隻。"
+  },
+  "rarity": {
+    "_comment": "距離權重：weight = lerp(near, far, d^curve)，d 是魚離槍口的正規化距離 0~1。near 是近距離權重、far 是遠距離權重。近距離仍有怪物級低機率（near 不為 0）。",
+    "curve": 1.6,
+    "tiers": [
+      { "id": "common", "name": "常見", "color": "#9fd6e8", "near": 62.0, "far": 9.0 },
+      { "id": "uncommon", "name": "少見", "color": "#7ee0b0", "near": 24.0, "far": 27.0 },
+      { "id": "rare", "name": "稀有", "color": "#a99cff", "near": 4.0, "far": 32.0 },
+      { "id": "legendary", "name": "傳說", "color": "#ffd166", "near": 0.4, "far": 16.0 }
+    ]
+  },
+  "combo": {
+    "_comment": "體型 × 速度 四組合的分數倍率。大又快最稀有，給最高倍率。",
+    "small_fast": 1.0,
+    "small_slow": 0.8,
+    "big_slow": 1.6,
+    "big_fast": 2.5
   },
   "fish": [
     {
@@ -14,15 +33,11 @@
       "name": "沙丁魚",
       "rarity": "common",
       "size": 22,
-      "depth_band": [
-        0.1,
-        0.55
-      ],
-      "speed": 42,
-      "score": 1,
-      "drop": {
-        "fish": 1
-      },
+      "size_class": "small",
+      "speed": 78,
+      "speed_class": "fast",
+      "base_score": 2,
+      "drop": { "fish": 1 },
       "weight": 34
     },
     {
@@ -30,199 +45,134 @@
       "name": "鯖魚",
       "rarity": "common",
       "size": 26,
-      "depth_band": [
-        0.15,
-        0.6
-      ],
-      "speed": 48,
-      "score": 2,
-      "drop": {
-        "fish": 1
-      },
+      "size_class": "small",
+      "speed": 38,
+      "speed_class": "slow",
+      "base_score": 3,
+      "drop": { "fish": 1 },
       "weight": 26
     },
     {
       "id": "snapper",
       "name": "真鯛",
       "rarity": "uncommon",
-      "size": 32,
-      "depth_band": [
-        0.25,
-        0.72
-      ],
-      "speed": 56,
-      "score": 4,
-      "drop": {
-        "fish": 2
-      },
+      "size": 30,
+      "size_class": "small",
+      "speed": 82,
+      "speed_class": "fast",
+      "base_score": 4,
+      "drop": { "fish": 2 },
       "weight": 20
     },
     {
       "id": "tuna",
       "name": "鮪魚",
       "rarity": "uncommon",
-      "size": 44,
-      "depth_band": [
-        0.35,
-        0.82
-      ],
-      "speed": 64,
-      "score": 7,
-      "drop": {
-        "fish": 3
-      },
-      "weight": 12
+      "size": 48,
+      "size_class": "big",
+      "speed": 40,
+      "speed_class": "slow",
+      "base_score": 5,
+      "drop": { "fish": 3 },
+      "weight": 14
     },
     {
       "id": "moonfish",
       "name": "月光魚",
       "rarity": "rare",
-      "size": 30,
-      "depth_band": [
-        0.45,
-        0.92
-      ],
-      "speed": 74,
-      "score": 12,
-      "drop": {
-        "fish": 4
-      },
-      "weight": 6,
-      "_comment": "原本的 stage_drops 改為額外魚獲：釣魚只產魚。"
+      "size": 34,
+      "size_class": "big",
+      "speed": 76,
+      "speed_class": "fast",
+      "base_score": 8,
+      "drop": { "fish": 4 },
+      "weight": 8
     },
     {
       "id": "golden_koi",
       "name": "黃金錦鯉",
       "rarity": "legendary",
-      "size": 38,
-      "depth_band": [
-        0.6,
-        0.97
-      ],
+      "size": 42,
+      "size_class": "big",
       "speed": 88,
-      "score": 25,
-      "drop": {
-        "fish": 7
-      },
-      "weight": 2,
-      "_comment": "原本的 stage_drops 改為額外魚獲：釣魚只產魚。"
+      "speed_class": "fast",
+      "base_score": 14,
+      "drop": { "fish": 7 },
+      "weight": 4
     }
   ],
-  "spawn": {
-    "_comment": "同時最多幾隻魚在游；每隔 spawn_interval 秒嘗試補一隻。",
-    "max_alive": 7,
-    "spawn_interval": 0.9
+  "spear": {
+    "_comment": "魚叉：從槍口飛出去，碰到第一隻魚就結算。升級只改子彈大小（命中半徑），不改速度 —— 這是 v2 的指定玩法。",
+    "base_level": 1,
+    "max_level": 12,
+    "travel_speed": 620.0,
+    "base_hit_radius": 26.0,
+    "radius_per_level": 7.0,
+    "base_upgrade_cost": { "ore": 40 },
+    "cost_growth": 1.55
   },
-  "rewards": {
-    "_comment": "結算時的分數加成：每 10 分額外給幾條魚（釣魚只產魚，不換礦石）。",
-    "bonus_fish_per_10_score": 1
+  "net": {
+    "_comment": "撒網：從槍口飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓。沒打到魚就在落點張網。升級只改半徑。",
+    "base_level": 1,
+    "max_level": 8,
+    "travel_speed": 420.0,
+    "base_radius": 130.0,
+    "radius_per_level": 18.0,
+    "score_factor": 0.55,
+    "base_upgrade_cost": { "fish": 60, "gold": 400 },
+    "cost_growth": 1.55
   },
   "auto": {
-    "_comment": "魚網自動捕魚：離線與掛機都只結算這條（不消耗體力、不影響手動射魚的分數）。",
+    "_comment": "魚簍：離線／掛機自動捕魚，不消耗魚叉或魚網，也不影響手動分數。",
     "enabled": true,
     "base_fish_per_hour": 18,
     "cap_hours": 8,
-    "net_level_bonus": {
-      "_comment": "魚網升級：每級 +15% 產量。",
-      "per_level": 0.15
-    },
+    "net_level_bonus": { "per_level": 0.15 },
     "net": {
       "base_level": 1,
       "max_level": 15,
       "base_interval_seconds": 200,
       "interval_decay": 0.93,
       "min_interval_seconds": 45,
-      "base_upgrade_cost": {
-        "gold": 260,
-        "fish": 15
-      },
+      "base_upgrade_cost": { "gold": 260, "fish": 15 },
       "cost_growth": 1.55
     },
-    "byproducts": {
-      "_comment": "自動捕魚的副產物。釣魚只產魚；金幣只能靠戰鬥或把魚賣給市集。",
-      "gold_per_hour": 0
-    }
-  },
-  "spear": {
-    "_comment": "魚槍：真的飛出去一根魚叉，飛行中不判定。魚會繼續游，所以要打提前量（有技術）。升級吃礦石，礦坑才有意義。",
-    "base_level": 1,
-    "max_level": 10,
-    "base_travel_speed": 560,
-    "speed_per_level": 70,
-    "base_hit_radius": 30,
-    "radius_per_level": 4,
-    "base_upgrade_cost": {
-      "ore": 40
-    },
-    "cost_growth": 1.6
-  },
-  "net_throw": {
-    "_comment": "主動撒網：點按鈕後再點水面，範圍內所有魚一次入袋。冷卻刻意長，避免資源爆量。升級吃魚獲。",
-    "base_level": 1,
-    "max_level": 8,
-    "base_cooldown_seconds": 120,
-    "cooldown_decay": 0.96,
-    "min_cooldown_seconds": 70,
-    "base_radius": 150,
-    "radius_per_level": 20,
-    "score_factor": 0.5,
-    "base_upgrade_cost": {
-      "fish": 60,
-      "gold": 400
-    },
-    "cost_growth": 1.55
+    "byproducts": { "gold_per_hour": 0 }
   },
   "items": {
-    "_comment": "付費道具：用愛心幣買。永久持有、疊加計算，不佔資源列。買一次永久有效，不是消耗品 —— 消耗品會讓金幣產地又回到工具身上。",
     "currency": "heart_coins",
     "list": [
       {
         "id": "wide_hook",
         "name": "寬鉤",
-        "desc": "魚槍命中範圍 +8 px",
+        "desc": "魚叉命中半徑 +8 px",
         "price": 25,
         "max_stack": 5,
-        "effect": {
-          "kind": "spear_radius",
-          "value": 8
-        },
-        "color": "#ffd166"
-      },
-      {
-        "id": "heavy_tip",
-        "name": "重铅頭",
-        "desc": "魚槍飛行速度 +60 px/s（更好打提前量）",
-        "price": 30,
-        "max_stack": 3,
-        "effect": {
-          "kind": "spear_speed",
-          "value": 60
-        },
-        "color": "#9aa7b4"
+        "effect": { "kind": "spear_radius", "value": 8 }
       },
       {
         "id": "wide_net",
         "name": "廣口網",
-        "desc": "撒網範圍 +25 px",
+        "desc": "撒網半徑 +25 px",
         "price": 40,
         "max_stack": 4,
-        "effect": {
-          "kind": "net_radius",
-          "value": 25
-        },
-        "color": "#7ee0b0"
+        "effect": { "kind": "net_radius", "value": 25 }
       },
       {
-        "id": "spare_hook",
-        "name": "備用魚鉤",
-        "desc": "每局體力上限 +1",
+        "id": "spare_spear",
+        "name": "備用魚叉",
+        "desc": "魚叉上限 +20 支",
         "price": 60,
         "max_stack": 4,
-        "effect": {
-          "kind": "stamina_max",
-          "value": 1
-        },
-        "color": "#a99cff"
+        "effect": { "kind": "spear_max", "value": 20 }
+      },
+      {
+        "id": "spare_net",
+        "name": "備用漁網",
+        "desc": "魚網上限 +1 張",
+        "price": 70,
+        "max_stack": 4,
+        "effect": { "kind": "net_max", "value": 1 }
       }
     ]
   }

@@ -1,133 +1,131 @@
 extends Node
 
 ## ============================================================================
-## FishingSystem.gd — 魚槍射魚（資料層）
-## 建議 Autoload 名稱：FishingSystem（必須排在 GameManager 之後）
+## FishingSystem.gd — 無限池塘（資料層，v2）
 ##
-## 職責：
-## 1. 維護魚群狀態（游動位置、速度、深度帶、稀有度）。
-## 2. 射擊判定（命中 = 距離魚中心 < aim_assist_radius + 魚半徑）。
-## 3. 體力（每局消耗 1 點，30 分鐘回 1 點）。
-## 4. 結算獎勵進 GameManager.inventory。
+## v2 玩法（owner 定案）：
+##   - 沒有「一局 45 秒」，進去就是一座一直在游魚的池塘
+##   - 魚叉 150 支 / 魚網 12 張，各自 8 小時回滿 → 這是唯一的節流
+##   - 魚叉從槍口飛出去，碰到第一隻魚結算
+##   - 撒網也是飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓
+##   - 離槍口越遠 → 稀有度權重越高（近距離仍有極低機率出大物）
+##   - 體型 × 速度 四組合決定分數倍率
+##   - 魚槍／魚網升級只改「子彈大小」（命中半徑／張網半徑）
 ##
-## 不含 UI。魚種資料全部來自 res://data/fishing.json。
-##
-## 設計原則：難度刻意壓低。
-##   - 命中半徑大（aim_assist_radius 預設 34）
-##   - 魚速不快（42~88 px/s，視窗寬 1080 時很從容）
-##   - 稀有魚只是「深一點、快一點」，不是消失快
+## 不含 UI。魚種與數值全部來自 res://data/fishing.json。
 ## ============================================================================
 
 signal fish_spawned(fish: Dictionary)
+## 抓到魚：fish 內含 popup_pos（死亡點）與 popup_score，UI 用來飄分數。
 signal fish_shot(fish: Dictionary, gained: Dictionary)
-signal session_started(duration: float)
-signal session_ended(report: Dictionary)
-signal stamina_changed(current: int, maximum: int)
+signal spears_changed(current: int, maximum: int)
+signal nets_changed(current: int, maximum: int)
 signal score_changed(score: int)
-## 首次釣到某魚種（魚拓圖鑑解鎖）；UI 可用來播「新圖鑑！」提示。
 signal species_discovered(fish_id: String, name: String, rarity: String)
-signal net_changed(level: int, interval_seconds: float)
-signal spear_changed(level: int, speed: float, radius: float)
+signal spear_changed(level: int, radius: float, speed: float)
+signal net_changed(level: int, radius: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
 signal item_changed(item_id: String, owned: int)
+signal total_changed(total_fish: int, total_score: int)
 
 const CONFIG_PATH: String = "res://data/fishing.json"
 const SAVE_SECTION_ID: String = "fishing"
 
-## 一局的狀態
-const STATE_IDLE: int = 0
-const STATE_ACTIVE: int = 1
+# --- 池塘 -------------------------------------------------------------------
+var max_alive: int = 9
+var spawn_interval: float = 0.65
 
-var duration_seconds: float = 45.0
-var stamina_max: int = 12
-var stamina_refill_seconds: float = 1800.0
-var aim_assist_radius: float = 34.0
-var max_alive: int = 7
-var spawn_interval: float = 0.9
-var bonus_fish_per_10_score: int = 1
+# --- 次數池（唯一節流）------------------------------------------------------
+var spear_max: int = 150
+var net_max: int = 12
+var spear_refill_hours: float = 8.0
+var net_refill_hours: float = 8.0
 
-## --- 魚網（自動掛機捕魚）--------------------------------------------------
-var auto_enabled: bool = true
-var auto_base_fish_per_hour: float = 18.0
-var auto_cap_hours: float = 8.0
-var net_level: int = 1
-var net_max_level: int = 15
-var net_base_interval: float = 200.0
-var net_interval_decay: float = 0.93
-var net_min_interval: float = 45.0
-var net_yield_bonus_per_level: float = 0.15
-var net_base_cost: Dictionary = {"gold": 260, "fish": 15}
-var net_cost_growth: float = 1.55
-var auto_gold_per_hour: float = 90.0
-var auto_last_ts: float = 0.0
+var spear_count: float = 150.0
+var net_count: float = 12.0
 
+# --- 稀有度（距離權重）------------------------------------------------------
+var rarity_curve: float = 1.6
+## [{id, name, color, near, far}]
+var rarity_tiers: Array[Dictionary] = []
+var combo_mult: Dictionary = {}
+
+# --- 魚種 -------------------------------------------------------------------
 var fish_types: Array[Dictionary] = []
 var _total_weight: int = 0
 
-var stamina: float = 12.0
-var _last_stamina_ts: float = 0.0
-
-## --- 魚槍（主動射擊：真的飛一根魚叉，飛行中不判定）--------------------
-## 升級吃礦石：讓挖礦有存在的理由，各區域產出互相連動。
+# --- 魚叉 -------------------------------------------------------------------
 var spear_level: int = 1
-var spear_max_level: int = 10
-var spear_base_speed: float = 560.0
-var spear_speed_per_level: float = 70.0
-var spear_base_radius: float = 30.0
-var spear_radius_per_level: float = 4.0
+var spear_max_level: int = 12
+var spear_travel_speed: float = 620.0
+var spear_base_radius: float = 26.0
+var spear_radius_per_level: float = 7.0
 var spear_base_cost: Dictionary = {"ore": 40}
-var spear_cost_growth: float = 1.6
+var spear_cost_growth: float = 1.55
 
-## --- 主動撒網（範圍捕撈，冷卻制）----------------------------------------
-## 刻意不做消耗品：消耗品會讓玩家一直買網，金幣產地又回到工具而不是戰鬥。
-var throw_net_level: int = 1
-var throw_net_max_level: int = 8
-var throw_net_base_cooldown: float = 75.0
-var throw_net_cooldown_decay: float = 0.94
-var throw_net_min_cooldown: float = 40.0
-var throw_net_base_radius: float = 170.0
-var throw_net_radius_per_level: float = 22.0
-var throw_net_score_factor: float = 0.5
-var throw_net_base_cost: Dictionary = {"fish": 60, "gold": 400}
-var throw_net_cost_growth: float = 1.55
-var throw_net_last_ts: float = 0.0
+# --- 魚網（撒網）------------------------------------------------------------
+var net_level: int = 1
+var net_max_level: int = 8
+var net_travel_speed: float = 420.0
+var net_base_radius: float = 130.0
+var net_radius_per_level: float = 18.0
+var net_score_factor: float = 0.55
+var net_base_cost: Dictionary = {"fish": 60, "gold": 400}
+var net_cost_growth: float = 1.55
 
-## 飛行中的魚叉：{id, pos: Vector2, dir: Vector2, speed: float, traveled: float, max_dist: float}
-var spears: Array[Dictionary] = []
+# --- 魚簍（離線自動捕魚）----------------------------------------------------
+var auto_enabled: bool = true
+var auto_base_fish_per_hour: float = 18.0
+var auto_cap_hours: float = 8.0
+var auto_net_level: int = 1
+var auto_net_max_level: int = 15
+var auto_net_base_interval: float = 200.0
+var auto_net_interval_decay: float = 0.93
+var auto_net_min_interval: float = 45.0
+var auto_net_yield_bonus_per_level: float = 0.15
+var auto_net_base_cost: Dictionary = {"gold": 260, "fish": 15}
+var auto_net_cost_growth: float = 1.55
+var auto_gold_per_hour: float = 0.0
+var auto_last_ts: float = 0.0
 
-## --- 付費道具（愛心幣購買，永久持有、可疊加）----------------------------
-## 這是唯一花錢能「變強」的地方，所以刻意走愛心幣（不可賣、不常態產出），
-## 不碰金幣產地。道具只在計算最終數值時疊加，不改等級。
+# --- 付費道具 ---------------------------------------------------------------
 var item_defs: Array[Dictionary] = []
-var item_owned: Dictionary = {}          ## id -> 已購買數量
+var item_owned: Dictionary = {}
 var item_currency: String = "heart_coins"
 
-var state: int = STATE_IDLE
-var time_left: float = 0.0
+# --- 執行期 -----------------------------------------------------------------
+## 活著的魚：{id, type_id, name, rarity, size, size_class, speed, speed_class,
+##            base_score, drop, y_norm, x, dir, phase}
+var alive: Array[Dictionary] = []
+## 飛行中的投射物：{kind, pos, dir, speed, traveled, max_dist, radius, level}
+var projectiles: Array[Dictionary] = []
+
 var score: int = 0
 var hits: int = 0
 var shots: int = 0
-var session_gains: Dictionary = {}
+var total_fish_caught: int = 0
+var total_score_earned: int = 0
 
-## 魚拓圖鑑：已釣到的魚種 id（永久，寫進存檔）。
+## 魚拓圖鑑（永久）
 var discovered_species: Dictionary = {}
 
-## 活著的魚：{id, type_id, x, y_norm, speed, dir, size, rarity, score, drop}
-var alive: Array[Dictionary] = []
-
-## 視窗尺寸由 UI 告知（魚在歸一化座標裡游，避免解析度耦合）
+## 視窗尺寸由 UI 告知（魚在歸一化座標裡游）
 var field_size: Vector2 = Vector2(1080.0, 900.0)
 
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
 var _spawn_timer: float = 0.0
 var _next_id: int = 0
+## 上次回充結算的時間戳（即時回充用）。
+var _ref_ts: float = 0.0
 
 
 func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
 	_rng.randomize()
 	_load_config()
+
+	_ref_ts = _now()
 
 	if _gm != null:
 		if _gm.has_signal("game_loaded"):
@@ -139,21 +137,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_tick_stamina()
-
-	# 待機時魚照樣游：進入釣魚頁就能直接看到場景，不用先按「開始」才發現有水。
-	if state != STATE_ACTIVE:
-		_move_fish(delta)
-		_spawn_logic(delta)
-		return
-
-	time_left = maxf(0.0, time_left - delta)
+	_tick_pools()
 	_move_fish(delta)
-	_move_spears(delta)
+	_move_projectiles(delta)
 	_spawn_logic(delta)
-
-	if time_left <= 0.0:
-		_end_session()
 
 
 # ============================================================================
@@ -168,19 +155,40 @@ func _load_config() -> void:
 		push_warning("FishingSystem: 找不到 %s，使用預設值。" % CONFIG_PATH)
 		return
 
-	var s: Dictionary = _dict(cfg, "session")
-	duration_seconds = maxf(5.0, _num(s, "duration_seconds", duration_seconds))
-	stamina_max = maxi(1, int(_num(s, "stamina_max", float(stamina_max))))
-	var minutes := maxf(0.1, _num(s, "stamina_refill_minutes", 30.0))
-	stamina_refill_seconds = minutes * 60.0
-	aim_assist_radius = maxf(4.0, _num(s, "aim_assist_radius", aim_assist_radius))
+	var p: Dictionary = _dict(cfg, "pond")
+	max_alive = maxi(1, int(_num(p, "max_alive", float(max_alive))))
+	spawn_interval = maxf(0.05, _num(p, "spawn_interval", spawn_interval))
+	spear_max = maxi(1, int(_num(p, "spear_max", float(spear_max))))
+	net_max = maxi(1, int(_num(p, "net_max", float(net_max))))
+	spear_refill_hours = maxf(0.1, _num(p, "spear_refill_hours", spear_refill_hours))
+	net_refill_hours = maxf(0.1, _num(p, "net_refill_hours", net_refill_hours))
 
-	var sp: Dictionary = _dict(cfg, "spawn")
-	max_alive = maxi(1, int(_num(sp, "max_alive", float(max_alive))))
-	spawn_interval = maxf(0.05, _num(sp, "spawn_interval", spawn_interval))
+	var r: Dictionary = _dict(cfg, "rarity")
+	rarity_curve = maxf(0.1, _num(r, "curve", rarity_curve))
+	rarity_tiers.clear()
+	var tiers: Variant = r.get("tiers", [])
+	if typeof(tiers) == TYPE_ARRAY:
+		for item: Variant in (tiers as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var raw: Dictionary = item as Dictionary
+			var id := str(raw.get("id", ""))
+			if id.is_empty():
+				continue
+			rarity_tiers.append({
+				"id": id,
+				"name": str(raw.get("name", id)),
+				"color": str(raw.get("color", "#9fd6e8")),
+				"near": maxf(0.0, _num(raw, "near", 1.0)),
+				"far": maxf(0.0, _num(raw, "far", 1.0)),
+			})
+	if rarity_tiers.is_empty():
+		rarity_tiers.append({"id": "common", "name": "常見", "color": "#9fd6e8", "near": 1.0, "far": 1.0})
 
-	var rw: Dictionary = _dict(cfg, "rewards")
-	bonus_fish_per_10_score = maxi(0, int(_num(rw, "bonus_fish_per_10_score", 1)))
+	combo_mult = {"small_fast": 1.0, "small_slow": 0.8, "big_slow": 1.6, "big_fast": 2.5}
+	var c: Dictionary = _dict(cfg, "combo")
+	for key: Variant in combo_mult.keys():
+		combo_mult[str(key)] = maxf(0.1, _num(c, str(key), float(combo_mult[key])))
 
 	fish_types.clear()
 	_total_weight = 0
@@ -195,9 +203,10 @@ func _load_config() -> void:
 				"name": str(f.get("name", "")),
 				"rarity": str(f.get("rarity", "common")),
 				"size": maxf(8.0, _num(f, "size", 24.0)),
-				"depth_band": _band(f, "depth_band"),
+				"size_class": str(f.get("size_class", "small")),
 				"speed": maxf(1.0, _num(f, "speed", 45.0)),
-				"score": maxi(1, int(_num(f, "score", 1))),
+				"speed_class": str(f.get("speed_class", "slow")),
+				"base_score": maxi(1, int(_num(f, "base_score", 1))),
 				"drop": _dict(f, "drop"),
 				"weight": maxi(1, int(_num(f, "weight", 10))),
 			}
@@ -206,12 +215,13 @@ func _load_config() -> void:
 			fish_types.append(entry)
 			_total_weight += int(entry["weight"])
 
-	stamina = float(stamina_max)
-
 	_load_spear_config(cfg)
-	_load_throw_net_config(cfg)
-	_load_items_config(cfg)
+	_load_net_config(cfg)
 	_load_auto_config(cfg)
+	_load_items_config(cfg)
+
+	spear_count = float(get_spear_max())
+	net_count = float(get_net_max())
 
 
 func _load_spear_config(cfg: Dictionary) -> void:
@@ -219,8 +229,7 @@ func _load_spear_config(cfg: Dictionary) -> void:
 	if sp.is_empty():
 		return
 	spear_max_level = maxi(1, int(_num(sp, "max_level", float(spear_max_level))))
-	spear_base_speed = maxf(60.0, _num(sp, "base_travel_speed", spear_base_speed))
-	spear_speed_per_level = maxf(0.0, _num(sp, "speed_per_level", spear_speed_per_level))
+	spear_travel_speed = maxf(60.0, _num(sp, "travel_speed", spear_travel_speed))
 	spear_base_radius = maxf(4.0, _num(sp, "base_hit_radius", spear_base_radius))
 	spear_radius_per_level = maxf(0.0, _num(sp, "radius_per_level", spear_radius_per_level))
 	spear_cost_growth = maxf(1.01, _num(sp, "cost_growth", spear_cost_growth))
@@ -229,21 +238,45 @@ func _load_spear_config(cfg: Dictionary) -> void:
 		spear_base_cost = (cost as Dictionary).duplicate(true)
 
 
-func _load_throw_net_config(cfg: Dictionary) -> void:
-	var nt: Dictionary = _dict(cfg, "net_throw")
+func _load_net_config(cfg: Dictionary) -> void:
+	var nt: Dictionary = _dict(cfg, "net")
 	if nt.is_empty():
 		return
-	throw_net_max_level = maxi(1, int(_num(nt, "max_level", float(throw_net_max_level))))
-	throw_net_base_cooldown = maxf(5.0, _num(nt, "base_cooldown_seconds", throw_net_base_cooldown))
-	throw_net_cooldown_decay = clampf(_num(nt, "cooldown_decay", throw_net_cooldown_decay), 0.1, 1.0)
-	throw_net_min_cooldown = maxf(2.0, _num(nt, "min_cooldown_seconds", throw_net_min_cooldown))
-	throw_net_base_radius = maxf(30.0, _num(nt, "base_radius", throw_net_base_radius))
-	throw_net_radius_per_level = maxf(0.0, _num(nt, "radius_per_level", throw_net_radius_per_level))
-	throw_net_score_factor = clampf(_num(nt, "score_factor", throw_net_score_factor), 0.0, 1.0)
-	throw_net_cost_growth = maxf(1.01, _num(nt, "cost_growth", throw_net_cost_growth))
+	net_max_level = maxi(1, int(_num(nt, "max_level", float(net_max_level))))
+	net_travel_speed = maxf(60.0, _num(nt, "travel_speed", net_travel_speed))
+	net_base_radius = maxf(20.0, _num(nt, "base_radius", net_base_radius))
+	net_radius_per_level = maxf(0.0, _num(nt, "radius_per_level", net_radius_per_level))
+	net_score_factor = clampf(_num(nt, "score_factor", net_score_factor), 0.0, 1.0)
+	net_cost_growth = maxf(1.01, _num(nt, "cost_growth", net_cost_growth))
 	var cost: Variant = nt.get("base_upgrade_cost", {})
 	if typeof(cost) == TYPE_DICTIONARY:
-		throw_net_base_cost = (cost as Dictionary).duplicate(true)
+		net_base_cost = (cost as Dictionary).duplicate(true)
+
+
+func _load_auto_config(cfg: Dictionary) -> void:
+	var a: Dictionary = _dict(cfg, "auto")
+	if a.is_empty():
+		return
+	auto_enabled = bool(a.get("enabled", auto_enabled))
+	auto_base_fish_per_hour = maxf(0.0, _num(a, "base_fish_per_hour", auto_base_fish_per_hour))
+	auto_cap_hours = maxf(0.1, _num(a, "cap_hours", auto_cap_hours))
+
+	var net: Dictionary = _dict(a, "net")
+	if not net.is_empty():
+		auto_net_max_level = maxi(1, int(_num(net, "max_level", float(auto_net_max_level))))
+		auto_net_base_interval = maxf(10.0, _num(net, "base_interval_seconds", auto_net_base_interval))
+		auto_net_interval_decay = clampf(_num(net, "interval_decay", auto_net_interval_decay), 0.1, 1.0)
+		auto_net_min_interval = maxf(5.0, _num(net, "min_interval_seconds", auto_net_min_interval))
+		auto_net_cost_growth = maxf(1.01, _num(net, "cost_growth", auto_net_cost_growth))
+		var base_cost: Variant = net.get("base_upgrade_cost", {})
+		if typeof(base_cost) == TYPE_DICTIONARY:
+			auto_net_base_cost = (base_cost as Dictionary).duplicate(true)
+
+	var bonus: Dictionary = _dict(a, "net_level_bonus")
+	auto_net_yield_bonus_per_level = maxf(0.0, _num(bonus, "per_level", auto_net_yield_bonus_per_level))
+
+	var byp: Dictionary = _dict(a, "byproducts")
+	auto_gold_per_hour = maxf(0.0, _num(byp, "gold_per_hour", auto_gold_per_hour))
 
 
 func _load_items_config(cfg: Dictionary) -> void:
@@ -278,7 +311,6 @@ func _load_items_config(cfg: Dictionary) -> void:
 		})
 
 
-## 某種效果目前累積多少（例：spear_radius 的所有道具加成）。
 func get_item_bonus(kind: String) -> float:
 	var total := 0.0
 	for def: Dictionary in item_defs:
@@ -302,7 +334,6 @@ func get_item_owned(id: String) -> int:
 	return int(item_owned.get(id, 0))
 
 
-## 下一次購買要多少錢（價格不隨數量變，維持單純：上限 3~5 個）。
 func get_item_price(id: String) -> int:
 	var def := get_item_def(id)
 	if def.is_empty():
@@ -332,151 +363,104 @@ func buy_item(id: String) -> Dictionary:
 	if _gm != null and not bool(_gm.call("spend_resource", item_currency, price)):
 		return {"ok": false, "reason": "愛心幣不足"}
 	item_owned[id] = get_item_owned(id) + 1
+	# 買到上限類道具時把池子一起補滿，不然「+20 上限」當下看不到效果。
+	var kind := str(get_item_def(id).get("kind", ""))
+	if kind == "spear_max":
+		spear_count = minf(float(get_spear_max()), spear_count + float(get_item_def(id).get("value", 0.0)))
+		spears_changed.emit(int(floor(spear_count)), get_spear_max())
+	elif kind == "net_max":
+		net_count = minf(float(get_net_max()), net_count + float(get_item_def(id).get("value", 0.0)))
+		nets_changed.emit(int(floor(net_count)), get_net_max())
 	if _gm != null:
 		_gm.call("mark_dirty")
 	item_changed.emit(id, int(item_owned[id]))
-	spear_changed.emit(spear_level, get_spear_speed(), get_spear_radius())
 	return {"ok": true, "owned": int(item_owned[id])}
 
 
-func _load_auto_config(cfg: Dictionary) -> void:
-	var a: Dictionary = _dict(cfg, "auto")
-	if a.is_empty():
-		return
-	auto_enabled = bool(a.get("enabled", auto_enabled))
-	auto_base_fish_per_hour = maxf(0.0, _num(a, "base_fish_per_hour", auto_base_fish_per_hour))
-	auto_cap_hours = maxf(0.1, _num(a, "cap_hours", auto_cap_hours))
-
-	var net: Dictionary = _dict(a, "net")
-	if not net.is_empty():
-		net_max_level = maxi(1, int(_num(net, "max_level", float(net_max_level))))
-		net_base_interval = maxf(10.0, _num(net, "base_interval_seconds", net_base_interval))
-		net_interval_decay = clampf(_num(net, "interval_decay", net_interval_decay), 0.1, 1.0)
-		net_min_interval = maxf(5.0, _num(net, "min_interval_seconds", net_min_interval))
-		net_cost_growth = maxf(1.01, _num(net, "cost_growth", net_cost_growth))
-		var base_cost: Variant = net.get("base_upgrade_cost", {})
-		if typeof(base_cost) == TYPE_DICTIONARY:
-			net_base_cost = (base_cost as Dictionary).duplicate(true)
-
-	var bonus: Dictionary = _dict(a, "net_level_bonus")
-	net_yield_bonus_per_level = maxf(0.0, _num(bonus, "per_level", net_yield_bonus_per_level))
-
-	var byp: Dictionary = _dict(a, "byproducts")
-	auto_gold_per_hour = maxf(0.0, _num(byp, "gold_per_hour", auto_gold_per_hour))
-
-
-func _band(source: Dictionary, key: String) -> Vector2:
-	var value: Variant = source.get(key, [])
-	if typeof(value) == TYPE_ARRAY:
-		var arr: Array = value
-		if arr.size() >= 2:
-			return Vector2(clampf(float(arr[0]), 0.0, 1.0), clampf(float(arr[1]), 0.0, 1.0))
-	return Vector2(0.1, 0.9)
-
-
 # ============================================================================
-# 體力
+# 次數池（魚叉 / 魚網）
 # ============================================================================
 
-func get_stamina() -> int:
-	return int(floor(stamina))
+func get_spear_max() -> int:
+	return spear_max + int(round(get_item_bonus("spear_max")))
 
 
-## 體力上限 = 基礎值 + 道具「備用魚鉤」加成。
-func get_stamina_max() -> int:
-	return stamina_max + int(round(get_item_bonus("stamina_max")))
+func get_net_max() -> int:
+	return net_max + int(round(get_item_bonus("net_max")))
 
 
-func seconds_to_stamina_full() -> int:
-	var cap := get_stamina_max()
-	if stamina >= float(cap) or stamina_refill_seconds <= 0.0:
+func get_spear_count() -> int:
+	return int(floor(spear_count))
+
+
+func get_net_count() -> int:
+	return int(floor(net_count))
+
+
+func get_spear_ratio() -> float:
+	var cap := float(get_spear_max())
+	if cap <= 0.0:
+		return 0.0
+	return clampf(spear_count / cap, 0.0, 1.0)
+
+
+func get_net_ratio() -> float:
+	var cap := float(get_net_max())
+	if cap <= 0.0:
+		return 0.0
+	return clampf(net_count / cap, 0.0, 1.0)
+
+
+func _spear_per_second() -> float:
+	return float(get_spear_max()) / (spear_refill_hours * 3600.0)
+
+
+func _net_per_second() -> float:
+	return float(get_net_max()) / (net_refill_hours * 3600.0)
+
+
+func seconds_to_spear_full() -> int:
+	var cap := float(get_spear_max())
+	if spear_count >= cap:
 		return 0
-	return int(ceil((float(cap) - stamina) / stamina_refill_seconds * stamina_refill_seconds))
+	return int(ceil((cap - spear_count) / maxf(0.0001, _spear_per_second())))
 
 
-func _tick_stamina() -> void:
+func seconds_to_net_full() -> int:
+	var cap := float(get_net_max())
+	if net_count >= cap:
+		return 0
+	return int(ceil((cap - net_count) / maxf(0.0001, _net_per_second())))
+
+
+func _tick_pools() -> void:
 	var now := _now()
-	var elapsed := now - _last_stamina_ts
-	_last_stamina_ts = now
-	if elapsed <= 0.0 or stamina >= float(get_stamina_max()):
+	var dt := now - _ref_ts
+	_ref_ts = now
+	if dt <= 0.0:
 		return
-	# 時間跳太大視為異常，不給暴利
-	if elapsed > 86400.0 * 30.0:
+	# 時間跳太大（改手機時間、離線很久）走離線流程，不在這裡暴增。
+	if dt > 300.0:
 		return
-	var gained := elapsed / stamina_refill_seconds
-	stamina = minf(float(get_stamina_max()), stamina + gained)
+	_refill(dt)
+
+
+## 依秒數回充兩個池子；離線與即時共用。
+func _refill(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	var cap_s := float(get_spear_max())
+	if spear_count < cap_s:
+		spear_count = minf(cap_s, spear_count + seconds * _spear_per_second())
+		spears_changed.emit(get_spear_count(), get_spear_max())
+	var cap_n := float(get_net_max())
+	if net_count < cap_n:
+		net_count = minf(cap_n, net_count + seconds * _net_per_second())
+		nets_changed.emit(get_net_count(), get_net_max())
 
 
 # ============================================================================
-# 開始 / 結束一局
-# ============================================================================
-
-func can_start() -> Dictionary:
-	if state == STATE_ACTIVE:
-		return {"ok": false, "reason": "已經在狩獵中"}
-	if get_stamina() < 1:
-		return {"ok": false, "reason": "體力不足，等它回復"}
-	if fish_types.is_empty():
-		return {"ok": false, "reason": "沒有魚種資料"}
-	return {"ok": true}
-
-
-func start_session() -> Dictionary:
-	var check := can_start()
-	if not bool(check.get("ok", false)):
-		return check
-
-	stamina = maxf(0.0, stamina - 1.0)
-	stamina_changed.emit(get_stamina(), get_stamina_max())
-
-	state = STATE_ACTIVE
-	time_left = duration_seconds
-	score = 0
-	hits = 0
-	shots = 0
-	session_gains = {}
-	# 不清空魚群：待機時魚已在游，開始後直接接管，畫面不會「閃一下全部消失」。
-	spears.clear()
-	_spawn_timer = 0.0
-
-	session_started.emit(duration_seconds)
-	return {"ok": true, "duration": duration_seconds}
-
-
-func end_session_now() -> Dictionary:
-	if state != STATE_ACTIVE:
-		return {"ok": false, "reason": "沒有進行中的狩獵"}
-	_end_session()
-	return {"ok": true}
-
-
-func _end_session() -> void:
-	state = STATE_IDLE
-	alive.clear()
-	spears.clear()
-
-	var gained: Dictionary = session_gains.duplicate()
-	# 分數加成：額外魚獲（不跨區換礦石）
-	if bonus_fish_per_10_score > 0 and score >= 10:
-		var bonus := int(score / 10.0) * bonus_fish_per_10_score
-		if bonus > 0:
-			gained["fish"] = int(gained.get("fish", 0)) + bonus
-
-	var report := {
-		"score": score,
-		"hits": hits,
-		"shots": shots,
-		"accuracy": 0.0 if shots == 0 else float(hits) / float(shots),
-		"gained": gained,
-	}
-
-	_apply_gain(gained)
-	session_gains = {}
-	session_ended.emit(report)
-
-
-# ============================================================================
-# 魚群
+# 魚群生成
 # ============================================================================
 
 func _spawn_logic(delta: float) -> void:
@@ -484,7 +468,6 @@ func _spawn_logic(delta: float) -> void:
 	if _spawn_timer > 0.0:
 		return
 	_spawn_timer = spawn_interval
-
 	if alive.size() >= max_alive:
 		return
 	_spawn_one()
@@ -502,18 +485,81 @@ func _pick_type() -> Dictionary:
 	return fish_types[fish_types.size() - 1]
 
 
+## 距離權重：d = 出生點離槍口的正規化距離（0 近 ～ 1 遠）。
+## weight = lerp(near, far, d^curve)。近距離仍有 near 這個小數字 → 大物不死絕。
+func rarity_weights(distance_norm: float) -> Dictionary:
+	var d := clampf(distance_norm, 0.0, 1.0)
+	var t := pow(d, rarity_curve)
+	var out: Dictionary = {}
+	var total := 0.0
+	for tier: Dictionary in rarity_tiers:
+		var w := lerpf(float(tier["near"]), float(tier["far"]), t)
+		out[str(tier["id"])] = w
+		total += w
+	if total <= 0.0:
+		out["common"] = 1.0
+	return out
+
+
+## 依距離擲出稀有度 id。
+func roll_rarity(distance_norm: float) -> String:
+	var weights := rarity_weights(distance_norm)
+	var total := 0.0
+	for key: Variant in weights.keys():
+		total += float(weights[key])
+	if total <= 0.0:
+		return "common"
+	var roll := _rng.randf() * total
+	var acc := 0.0
+	for tier: Dictionary in rarity_tiers:
+		var id := str(tier["id"])
+		acc += float(weights.get(id, 0.0))
+		if roll <= acc:
+			return id
+	return str(rarity_tiers[rarity_tiers.size() - 1]["id"])
+
+
+func _muzzle() -> Vector2:
+	return Vector2(field_size.x * 0.5, field_size.y - 26.0)
+
+
+func _pick_type_for_rarity(rarity: String) -> Dictionary:
+	var pool: Array[Dictionary] = []
+	var total := 0
+	for f: Dictionary in fish_types:
+		if str(f["rarity"]) == rarity:
+			pool.append(f)
+			total += int(f["weight"])
+	if pool.is_empty():
+		return _pick_type()
+	var roll := _rng.randi_range(1, maxi(1, total))
+	var acc := 0
+	for f: Dictionary in pool:
+		acc += int(f["weight"])
+		if roll <= acc:
+			return f
+	return pool[pool.size() - 1]
+
+
 func _spawn_one() -> void:
-	var t := _pick_type()
+	if fish_types.is_empty():
+		return
+
+	var from_left := _rng.randf() < 0.5
+	# 先在畫面外，y 散佈整個水深；再依「出生點到槍口的距離」擲稀有度。
+	var y_norm := _rng.randf_range(0.06, 0.94)
+	var spawn_x := -40.0 if from_left else field_size.x + 40.0
+	var spawn_pos := Vector2(spawn_x, y_norm * field_size.y)
+	var diag := maxf(1.0, Vector2(field_size.x, field_size.y).length())
+	var dist_norm := clampf(spawn_pos.distance_to(_muzzle()) / diag, 0.0, 1.0)
+	var rarity := roll_rarity(dist_norm)
+
+	var t := _pick_type_for_rarity(rarity)
 	if t.is_empty():
 		return
 
-	var band: Vector2 = t["depth_band"]
-	var y_norm := _rng.randf_range(band.x, band.y)
-	var from_left := _rng.randf() < 0.5
-	var speed := float(t["speed"]) # px/s
 	var size := float(t["size"])
-
-	# 大型魚游慢一點（體型大本來就慢），讓稀有魚不會因大而更難打
+	# 大型魚游慢一點，讓稀有魚不會因為大而更難打
 	var speed_scale := clampf(28.0 / maxf(size, 12.0), 0.7, 1.25)
 
 	var fish := {
@@ -522,12 +568,14 @@ func _spawn_one() -> void:
 		"name": str(t["name"]),
 		"rarity": str(t["rarity"]),
 		"size": size,
-		"score": int(t["score"]),
+		"size_class": str(t["size_class"]),
+		"speed_class": str(t["speed_class"]),
+		"base_score": int(t["base_score"]),
 		"drop": (t["drop"] as Dictionary).duplicate(),
 		"y_norm": y_norm,
-		"x": -size if from_left else field_size.x + size,
+		"x": spawn_x,
 		"dir": 1.0 if from_left else -1.0,
-		"speed": speed * speed_scale,
+		"speed": float(t["speed"]) * speed_scale,
 		"phase": _rng.randf_range(0.0, TAU),
 	}
 	_next_id += 1
@@ -539,7 +587,6 @@ func _move_fish(delta: float) -> void:
 	var out: Array[Dictionary] = []
 	for fish: Dictionary in alive:
 		fish["x"] = float(fish["x"]) + float(fish["dir"]) * float(fish["speed"]) * delta
-		# 上下微微擺動，讓靜止時也不死板
 		fish["phase"] = float(fish["phase"]) + delta * 1.6
 
 		var margin := float(fish["size"]) * 2.0
@@ -552,77 +599,151 @@ func _move_fish(delta: float) -> void:
 	alive = out
 
 
-## 魚在畫面上的實際位置（含擺動）。
+## 魚在畫面上的實際位置（含上下擺動）。
 func fish_position(fish: Dictionary) -> Vector2:
 	var base_y := float(fish["y_norm"]) * field_size.y
-	var bob := sin(float(fish["phase"])) * 6.0
+	var bob := sin(float(fish["phase"])) * 8.0
 	return Vector2(float(fish["x"]), base_y + bob)
 
 
-# ============================================================================
-# 魚槍飛行
-# ============================================================================
+## 一條魚實際會拿幾分（體型 × 速度倍率）。
+func fish_score(fish: Dictionary) -> int:
+	var key := "%s_%s" % [str(fish.get("size_class", "small")), str(fish.get("speed_class", "slow"))]
+	var mult := float(combo_mult.get(key, 1.0))
+	return maxi(1, int(round(float(fish.get("base_score", 1)) * mult)))
 
-func get_spear_speed() -> float:
-	return spear_base_speed + spear_speed_per_level * float(maxi(0, spear_level - 1)) \
-		+ get_item_bonus("spear_speed")
 
+func get_rarity_color(rarity: String) -> String:
+	for tier: Dictionary in rarity_tiers:
+		if str(tier["id"]) == rarity:
+			return str(tier["color"])
+	return "#9fd6e8"
+
+
+# ============================================================================
+# 魚叉 / 撒網
+# ============================================================================
 
 func get_spear_radius() -> float:
 	return spear_base_radius + spear_radius_per_level * float(maxi(0, spear_level - 1)) \
 		+ get_item_bonus("spear_radius")
 
 
-## 從槍口射出魚叉。魚槍真的會飛，命中判定發生在飛行途中。
-## 回傳 {ok, traveled:0, target:pos}；實際命中由 _move_spears 判定。
+func get_net_radius() -> float:
+	return net_base_radius + net_radius_per_level * float(maxi(0, net_level - 1)) \
+		+ get_item_bonus("net_radius")
+
+
+func can_fire_spear() -> Dictionary:
+	if get_spear_count() < 1:
+		return {"ok": false, "reason": "魚叉用完了（%d 秒後回 1 支）" % _seconds_per_spear()}
+	return {"ok": true, "reason": ""}
+
+
+func _seconds_per_spear() -> int:
+	return int(ceil(1.0 / maxf(0.00001, _spear_per_second())))
+
+
+func can_throw_net() -> Dictionary:
+	if get_net_count() < 1:
+		return {"ok": false, "reason": "魚網用完了（%d 分鐘後回 1 張）" % int(ceil(float(_seconds_per_net()) / 60.0))}
+	return {"ok": true, "reason": ""}
+
+
+func _seconds_per_net() -> int:
+	return int(ceil(1.0 / maxf(0.00001, _net_per_second())))
+
+
+## 魚叉射擊：扣一支，飛出去。命中在 _move_projectiles 判定。
 func fire_spear(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
-	if state != STATE_ACTIVE:
-		return {"ok": false, "reason": "不在狩獵中"}
+	var check := can_fire_spear()
+	if not bool(check.get("ok", false)):
+		return check
 
 	var dir := target_pos - from_pos
 	if dir.length() < 1.0:
 		dir = Vector2(0, -1)
 	dir = dir.normalized()
 
+	spear_count = maxf(0.0, spear_count - 1.0)
 	shots += 1
-	var max_dist := maxf(200.0, field_size.length())
-	var spear := {
+	spears_changed.emit(get_spear_count(), get_spear_max())
+
+	var max_dist := maxf(240.0, field_size.length() * 1.05)
+	projectiles.append({
+		"kind": "spear",
 		"id": _next_id,
 		"pos": from_pos,
 		"dir": dir,
-		"speed": get_spear_speed(),
+		"speed": spear_travel_speed,
 		"traveled": 0.0,
 		"max_dist": max_dist,
-	}
+		"radius": get_spear_radius(),
+	})
 	_next_id += 1
-	spears.append(spear)
-	return {"ok": true, "id": int(spear["id"])}
+	return {"ok": true, "remaining": get_spear_count()}
 
 
-## 每幀推進魚叉，撞到魚就結算。命中半徑隨魚槍等級變大（＝更好打）。
-func _move_spears(delta: float) -> void:
-	if spears.is_empty():
+## 撒網：扣一張，網子飛出去；碰到第一隻魚就在那裡張網（沒碰到就飛到落點張網）。
+func throw_net(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
+	var check := can_throw_net()
+	if not bool(check.get("ok", false)):
+		return check
+
+	var dir := target_pos - from_pos
+	if dir.length() < 1.0:
+		dir = Vector2(0, -1)
+	dir = dir.normalized()
+	var dist := from_pos.distance_to(target_pos)
+
+	net_count = maxf(0.0, net_count - 1.0)
+	shots += 1
+	nets_changed.emit(get_net_count(), get_net_max())
+
+	projectiles.append({
+		"kind": "net",
+		"id": _next_id,
+		"pos": from_pos,
+		"dir": dir,
+		"speed": net_travel_speed,
+		"traveled": 0.0,
+		"max_dist": maxf(120.0, dist),
+		"radius": get_net_radius(),
+	})
+	_next_id += 1
+	return {"ok": true, "remaining": get_net_count()}
+
+
+## 魚叉飛出去一直到碰到魚才結算，因此不能穿過魚。
+func _move_projectiles(delta: float) -> void:
+	if projectiles.is_empty():
 		return
-	var radius := get_spear_radius()
 	var keep: Array[Dictionary] = []
 
-	for spear: Dictionary in spears:
-		var step := float(spear["speed"]) * delta
-		spear["pos"] = (spear["pos"] as Vector2) + (spear["dir"] as Vector2) * step
-		spear["traveled"] = float(spear["traveled"]) + step
+	for proj: Dictionary in projectiles:
+		var step := float(proj["speed"]) * delta
+		proj["pos"] = (proj["pos"] as Vector2) + (proj["dir"] as Vector2) * step
+		proj["traveled"] = float(proj["traveled"]) + step
 
-		var hit := _find_fish_at(spear["pos"] as Vector2, radius)
+		var hit := _find_fish_at(proj["pos"] as Vector2, float(proj["radius"]))
 		if not hit.is_empty():
-			_resolve_catch(hit, 1.0)
+			if str(proj["kind"]) == "spear":
+				_resolve_catch(hit, 1.0, proj["pos"] as Vector2)
+			else:
+				# 網子碰到第一隻魚 → 以「那隻魚」為圓心張網，整圈撈。
+				_explode_net(fish_position(hit), float(proj["radius"]))
 			continue
-		if float(spear["traveled"]) >= float(spear["max_dist"]):
+
+		if float(proj["traveled"]) >= float(proj["max_dist"]):
+			# 網子空著飛完 → 在落點張網（還是可能撈到東西）
+			if str(proj["kind"]) == "net":
+				_explode_net(proj["pos"] as Vector2, float(proj["radius"]))
 			continue
-		keep.append(spear)
+		keep.append(proj)
 
-	spears = keep
+	projectiles = keep
 
 
-## 找到 pos 附近最適合命中的魚（半徑內、取最近）。
 func _find_fish_at(pos: Vector2, radius: float) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist := INF
@@ -636,11 +757,30 @@ func _find_fish_at(pos: Vector2, radius: float) -> Dictionary:
 	return best
 
 
-## 結算一條魚：加分、圖鑑、掉落、移除。score_factor<1 用於撒網（範圍捕撈）。
-func _resolve_catch(fish: Dictionary, score_factor: float) -> Dictionary:
+## 撒網張開：半徑內全抓，分數打折（避免撒網比射魚划算）。
+func _explode_net(center: Vector2, radius: float) -> Dictionary:
+	var caught: Array[Dictionary] = []
+	for fish: Dictionary in alive:
+		if fish_position(fish).distance_to(center) <= radius + float(fish["size"]) * 0.5:
+			caught.append(fish)
+
+	var gained_total: Dictionary = {}
+	var total := 0
+	for fish: Dictionary in caught:
+		var r := _resolve_catch(fish, net_score_factor, fish_position(fish))
+		total += int(r.get("score", 0))
+		var g: Dictionary = r.get("gained", {}) as Dictionary
+		for key: Variant in g.keys():
+			gained_total[str(key)] = int(gained_total.get(str(key), 0)) + int(g[key])
+	return {"caught": caught.size(), "gained": gained_total, "score": total}
+
+
+## 結算一條魚：加分、圖鑑、掉落、移除。
+func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dictionary:
 	hits += 1
-	var gained_score := int(round(float(fish["score"]) * score_factor))
+	var gained_score := int(round(float(fish_score(fish)) * score_factor))
 	score += gained_score
+	total_score_earned += gained_score
 	score_changed.emit(score)
 
 	var type_id := str(fish.get("type_id", ""))
@@ -656,8 +796,13 @@ func _resolve_catch(fish: Dictionary, score_factor: float) -> Dictionary:
 		var amount := int(drop[key])
 		if amount <= 0:
 			continue
-		session_gains[str(key)] = int(session_gains.get(str(key), 0)) + amount
 		gained[str(key)] = amount
+
+	_apply_gain(gained)
+	if not gained.has("fish"):
+		gained["fish"] = 0
+	total_fish_caught += int(gained.get("fish", 0))
+	total_changed.emit(total_fish_caught, total_score_earned)
 
 	var remaining: Array[Dictionary] = []
 	for other: Dictionary in alive:
@@ -665,285 +810,26 @@ func _resolve_catch(fish: Dictionary, score_factor: float) -> Dictionary:
 			remaining.append(other)
 	alive = remaining
 
-	fish_shot.emit(fish, gained)
+	var report := fish.duplicate(true)
+	report["popup_pos"] = at
+	report["popup_score"] = gained_score
+	fish_shot.emit(report, gained)
+	if _gm != null:
+		_gm.call("mark_dirty")
 	return {"fish": fish, "gained": gained, "score": gained_score}
-
-
-# ============================================================================
-# 主動撒網
-# ============================================================================
-
-func get_throw_net_cooldown() -> float:
-	return maxf(
-		throw_net_min_cooldown,
-		throw_net_base_cooldown * pow(throw_net_cooldown_decay, float(maxi(0, throw_net_level - 1)))
-	)
-
-
-func get_throw_net_radius() -> float:
-	return throw_net_base_radius + throw_net_radius_per_level * float(maxi(0, throw_net_level - 1)) \
-		+ get_item_bonus("net_radius")
-
-
-func get_throw_net_ready_at() -> float:
-	return throw_net_last_ts + get_throw_net_cooldown()
-
-
-func get_throw_net_remaining() -> float:
-	if throw_net_last_ts <= 0.0:
-		return 0.0
-	return maxf(0.0, get_throw_net_ready_at() - _now())
-
-
-func can_throw_net() -> Dictionary:
-	if state != STATE_ACTIVE:
-		return {"ok": false, "reason": "不在狩獵中"}
-	var remain := get_throw_net_remaining()
-	if remain > 0.0:
-		return {"ok": false, "reason": "網子還在冷卻（%.0f 秒）" % remain, "remaining": remain}
-	return {"ok": true}
-
-
-## 在 center 撒網：半徑內所有魚一次入袋，分數打折（避免撒網比射魚划算）。
-func throw_net(center: Vector2) -> Dictionary:
-	var check := can_throw_net()
-	if not bool(check.get("ok", false)):
-		return check
-
-	var radius := get_throw_net_radius()
-	var caught: Array[Dictionary] = []
-	for fish: Dictionary in alive:
-		if fish_position(fish).distance_to(center) <= radius + float(fish["size"]) * 0.5:
-			caught.append(fish)
-
-	if caught.is_empty():
-		# 空網不進冷卻，只提示；否則手滑一次要等一分鐘。
-		return {"ok": true, "caught": 0, "gained": {}, "score": 0}
-
-	throw_net_last_ts = _now()
-	var total_score := 0
-	var gained_total: Dictionary = {}
-	for fish: Dictionary in caught:
-		var r := _resolve_catch(fish, throw_net_score_factor)
-		total_score += int(r["score"])
-		var g: Dictionary = r["gained"] as Dictionary
-		for key: Variant in g.keys():
-			gained_total[str(key)] = int(gained_total.get(str(key), 0)) + int(g[key])
-	return {"ok": true, "caught": caught.size(), "gained": gained_total, "score": total_score}
-
-
-# ============================================================================
-# 射擊（舊介面：瞬發判定，保留給測試與相容用）
-# ============================================================================
-
-## 回傳 {ok, hit, fish?, gained?, score?}
-func shoot_at(pos: Vector2) -> Dictionary:
-	if state != STATE_ACTIVE:
-		return {"ok": false, "reason": "不在狩獵中"}
-
-	shots += 1
-	var best: Dictionary = {}
-	var best_dist := INF
-
-	for fish: Dictionary in alive:
-		var center := fish_position(fish)
-		var dist := center.distance_to(pos)
-		var reach := aim_assist_radius + float(fish["size"]) * 0.75
-		if dist <= reach and dist < best_dist:
-			best_dist = dist
-			best = fish
-
-	if best.is_empty():
-		return {"ok": true, "hit": false}
-
-	# 命中
-	hits += 1
-	score += int(best["score"])
-	score_changed.emit(score)
-
-	# 魚拓圖鑑：第一次釣到這個魚種才算新發現（永久加成由 GameManager 匯總）。
-	var type_id := str(best.get("type_id", ""))
-	if not type_id.is_empty() and not discovered_species.has(type_id):
-		discovered_species[type_id] = true
-		if _gm != null:
-			_gm.call("mark_dirty")
-		species_discovered.emit(type_id, str(best.get("name", type_id)), str(best.get("rarity", "common")))
-
-	var gained: Dictionary = {}
-	var drop: Dictionary = best["drop"] as Dictionary
-	for key: Variant in drop.keys():
-		var amount := int(drop[key])
-		if amount <= 0:
-			continue
-		session_gains[str(key)] = int(session_gains.get(str(key), 0)) + amount
-		gained[str(key)] = amount
-
-	# 從魚群移除
-	var remaining: Array[Dictionary] = []
-	for fish: Dictionary in alive:
-		if int(fish["id"]) != int(best["id"]):
-			remaining.append(fish)
-	alive = remaining
-
-	fish_shot.emit(best, gained)
-	return {"ok": true, "hit": true, "fish": best, "gained": gained, "score": int(best["score"])}
 
 
 func _apply_gain(gained: Dictionary) -> void:
 	if _gm == null:
 		return
-	# 釣魚只產魚與通用金幣，其他一律擋掉。
+	# 釣魚只產魚，其他一律交給 ResourceDB 擋。
 	for key: Variant in gained.keys():
 		_gm.call("add_resource_from", "fishing", str(key), int(gained[key]))
 
 
 # ============================================================================
-# 存檔
+# 升級（只改子彈大小）
 # ============================================================================
-
-func _on_game_loaded() -> void:
-	_restore_from_save()
-
-
-func _on_game_saving() -> void:
-	_push_save_section()
-
-
-func _restore_from_save() -> void:
-	if _gm == null:
-		return
-	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
-
-	var cap := get_stamina_max()
-	stamina = clampf(_num(section, "stamina", float(cap)), 0.0, float(cap))
-	_last_stamina_ts = _num(section, "stamina_ts", _now())
-
-	# 離線補體力
-	var now := _now()
-	var elapsed := now - _last_stamina_ts
-	if elapsed > 0.0 and elapsed < 86400.0 * 30.0:
-		stamina = minf(float(cap), stamina + elapsed / stamina_refill_seconds)
-	_last_stamina_ts = now
-
-	stamina_changed.emit(get_stamina(), cap)
-
-	discovered_species.clear()
-	var saved_species: Variant = section.get("species", [])
-	if typeof(saved_species) == TYPE_ARRAY:
-		for item: Variant in (saved_species as Array):
-			var fish_id := str(item)
-			if not fish_id.is_empty():
-				discovered_species[fish_id] = true
-
-	spear_level = clampi(int(_num(section, "spear_level", float(spear_level))), 1, spear_max_level)
-	throw_net_level = clampi(int(_num(section, "throw_net_level", float(throw_net_level))), 1, throw_net_max_level)
-	throw_net_last_ts = _num(section, "throw_net_ts", 0.0)
-	spear_changed.emit(spear_level, get_spear_speed(), get_spear_radius())
-
-	# 付費道具：只認設定檔裡還存在的 id，避免舊存檔夾帶已移除的道具。
-	item_owned.clear()
-	var saved_items: Variant = section.get("items", {})
-	if typeof(saved_items) == TYPE_DICTIONARY:
-		for key: Variant in (saved_items as Dictionary).keys():
-			var item_id := str(key)
-			if item_id.is_empty():
-				continue
-			var def := get_item_def(item_id)
-			if def.is_empty():
-				continue
-			var owned := clampi(int(_num(saved_items as Dictionary, item_id, 0.0)), 0, int(def["max_stack"]))
-			if owned > 0:
-				item_owned[item_id] = owned
-
-	net_level = clampi(int(_num(section, "net_level", float(net_level))), 1, net_max_level)
-	auto_last_ts = _num(section, "auto_ts", _now())
-	if auto_last_ts <= 0.0:
-		auto_last_ts = _now()
-	net_changed.emit(net_level, get_net_interval())
-
-
-func _push_save_section() -> void:
-	if _gm == null:
-		return
-	_gm.call("set_save_section", SAVE_SECTION_ID, {
-		"stamina": stamina,
-		"stamina_ts": _last_stamina_ts,
-		"species": discovered_species.keys(),
-		"net_level": net_level,
-		"spear_level": spear_level,
-		"throw_net_level": throw_net_level,
-		"throw_net_ts": throw_net_last_ts,
-		"auto_ts": auto_last_ts,
-		"items": item_owned,
-	})
-
-
-## 魚拓圖鑑進度（給 UI 顯示 N/M）。
-func get_species_progress() -> Dictionary:
-	return {
-		"discovered": discovered_species.size(),
-		"total": fish_types.size(),
-		"ids": discovered_species.keys(),
-	}
-
-
-func has_discovered(fish_id: String) -> bool:
-	return discovered_species.has(fish_id)
-
-
-## 魚網每小時產出（含升級加成）。
-func get_auto_rate_per_hour() -> Dictionary:
-	if not auto_enabled or auto_base_fish_per_hour <= 0.0:
-		return {}
-	var mult := 1.0 + net_yield_bonus_per_level * float(maxi(0, net_level - 1))
-	var fish_per_hour := int(round(auto_base_fish_per_hour * mult))
-	var gold_per_hour := int(round(auto_gold_per_hour))
-	var out: Dictionary = {}
-	if fish_per_hour > 0:
-		out["fish"] = fish_per_hour
-	if gold_per_hour > 0:
-		out["gold"] = gold_per_hour
-	return out
-
-
-func get_net_interval() -> float:
-	var interval := net_base_interval * pow(net_interval_decay, float(maxi(0, net_level - 1)))
-	return maxf(net_min_interval, interval)
-
-
-func get_net_upgrade_cost() -> Dictionary:
-	var cost: Dictionary = {}
-	var factor := pow(net_cost_growth, float(maxi(0, net_level - 1)))
-	for key: Variant in net_base_cost.keys():
-		cost[str(key)] = int(round(_num(net_base_cost, key, 0.0) * factor))
-	return cost
-
-
-func can_upgrade_net() -> Dictionary:
-	if net_level >= net_max_level:
-		return {"ok": false, "reason": "魚網已滿級"}
-	var cost := get_net_upgrade_cost()
-	if _gm != null and not bool(_gm.call("has_resources", cost)):
-		return {"ok": false, "reason": "資源不足", "cost": cost}
-	return {"ok": true, "reason": "", "cost": cost}
-
-
-func upgrade_net() -> Dictionary:
-	var check := can_upgrade_net()
-	if not bool(check.get("ok", false)):
-		return check
-	var cost: Dictionary = check.get("cost", {})
-	for key: Variant in cost.keys():
-		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
-			return {"ok": false, "reason": "資源不足"}
-
-	net_level += 1
-	_gm.call("mark_dirty")
-	net_changed.emit(net_level, get_net_interval())
-	return {"ok": true, "level": net_level}
-
-
-# --- 魚槍升級（吃礦石）-----------------------------------------------------
 
 func get_spear_upgrade_cost() -> Dictionary:
 	var cost: Dictionary = {}
@@ -972,44 +858,95 @@ func upgrade_spear() -> Dictionary:
 			return {"ok": false, "reason": "資源不足"}
 	spear_level += 1
 	_gm.call("mark_dirty")
-	spear_changed.emit(spear_level, get_spear_speed(), get_spear_radius())
+	spear_changed.emit(spear_level, get_spear_radius(), spear_travel_speed)
 	return {"ok": true, "level": spear_level}
 
 
-# --- 撒網升級（吃魚獲與金幣）-----------------------------------------------
-
-func get_throw_net_upgrade_cost() -> Dictionary:
+func get_net_upgrade_cost() -> Dictionary:
 	var cost: Dictionary = {}
-	var factor := pow(throw_net_cost_growth, float(maxi(0, throw_net_level - 1)))
-	for key: Variant in throw_net_base_cost.keys():
-		cost[str(key)] = int(round(_num(throw_net_base_cost, key, 0.0) * factor))
+	var factor := pow(net_cost_growth, float(maxi(0, net_level - 1)))
+	for key: Variant in net_base_cost.keys():
+		cost[str(key)] = int(round(_num(net_base_cost, key, 0.0) * factor))
 	return cost
 
 
-func can_upgrade_throw_net() -> Dictionary:
-	if throw_net_level >= throw_net_max_level:
-		return {"ok": false, "reason": "網子已滿級"}
-	var cost := get_throw_net_upgrade_cost()
+func can_upgrade_net() -> Dictionary:
+	if net_level >= net_max_level:
+		return {"ok": false, "reason": "魚網已滿級"}
+	var cost := get_net_upgrade_cost()
 	if _gm != null and not bool(_gm.call("has_resources", cost)):
 		return {"ok": false, "reason": "資源不足", "cost": cost}
 	return {"ok": true, "reason": "", "cost": cost}
 
 
-func upgrade_throw_net() -> Dictionary:
-	var check := can_upgrade_throw_net()
+func upgrade_net() -> Dictionary:
+	var check := can_upgrade_net()
 	if not bool(check.get("ok", false)):
 		return check
 	var cost: Dictionary = check.get("cost", {})
 	for key: Variant in cost.keys():
 		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
 			return {"ok": false, "reason": "資源不足"}
-	throw_net_level += 1
+	net_level += 1
 	_gm.call("mark_dirty")
-	net_changed.emit(net_level, get_net_interval())
-	return {"ok": true, "level": throw_net_level}
+	net_changed.emit(net_level, get_net_radius())
+	return {"ok": true, "level": net_level}
 
 
-## 目前累積的可領自動捕魚（受 cap_hours 限制）。
+# ============================================================================
+# 魚簍（離線自動捕魚）
+# ============================================================================
+
+func get_auto_rate_per_hour() -> Dictionary:
+	if not auto_enabled or auto_base_fish_per_hour <= 0.0:
+		return {}
+	var mult := 1.0 + auto_net_yield_bonus_per_level * float(maxi(0, auto_net_level - 1))
+	var fish_per_hour := int(round(auto_base_fish_per_hour * mult))
+	var gold_per_hour := int(round(auto_gold_per_hour))
+	var out: Dictionary = {}
+	if fish_per_hour > 0:
+		out["fish"] = fish_per_hour
+	if gold_per_hour > 0:
+		out["gold"] = gold_per_hour
+	return out
+
+
+func get_auto_net_interval() -> float:
+	var interval := auto_net_base_interval * pow(auto_net_interval_decay, float(maxi(0, auto_net_level - 1)))
+	return maxf(auto_net_min_interval, interval)
+
+
+func get_auto_net_upgrade_cost() -> Dictionary:
+	var cost: Dictionary = {}
+	var factor := pow(auto_net_cost_growth, float(maxi(0, auto_net_level - 1)))
+	for key: Variant in auto_net_base_cost.keys():
+		cost[str(key)] = int(round(_num(auto_net_base_cost, key, 0.0) * factor))
+	return cost
+
+
+func can_upgrade_auto_net() -> Dictionary:
+	if auto_net_level >= auto_net_max_level:
+		return {"ok": false, "reason": "魚簍已滿級"}
+	var cost := get_auto_net_upgrade_cost()
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_auto_net() -> Dictionary:
+	var check := can_upgrade_auto_net()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost: Dictionary = check.get("cost", {})
+	for key: Variant in cost.keys():
+		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+			return {"ok": false, "reason": "資源不足"}
+	auto_net_level += 1
+	_gm.call("mark_dirty")
+	auto_progress_changed.emit(get_auto_pending(), get_auto_rate_per_hour())
+	return {"ok": true, "level": auto_net_level}
+
+
 func get_auto_pending() -> Dictionary:
 	var rate := get_auto_rate_per_hour()
 	if rate.is_empty():
@@ -1033,26 +970,139 @@ func collect_auto() -> Dictionary:
 		for key: Variant in pending.keys():
 			_gm.call("add_resource", str(key), int(pending[key]))
 	auto_last_ts = _now()
-	_gm.call("mark_dirty")
+	if _gm != null:
+		_gm.call("mark_dirty")
 	auto_progress_changed.emit({}, get_auto_rate_per_hour())
 	return {"ok": true, "gained": pending}
 
 
-## 統一離線介面：魚網自動捕魚（不消耗體力、不影響手動分數）。
+## 離線結算：回充兩個池子 + 魚簍收穫。
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
-	if not auto_enabled or elapsed_seconds <= 0.0:
+	if elapsed_seconds <= 0.0:
 		return {}
-	var rate := get_auto_rate_per_hour()
-	if rate.is_empty():
-		return {}
-	var hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
+	_refill(elapsed_seconds)
+
 	var out: Dictionary = {}
-	for key: Variant in rate.keys():
-		var amount := int(floor(float(rate[key]) * hours))
-		if amount > 0:
-			out[str(key)] = amount
-	# 釣魚只產魚與通用金幣；沒有其他區塊的副產物。
+	if auto_enabled:
+		var rate := get_auto_rate_per_hour()
+		var hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
+		for key: Variant in rate.keys():
+			var amount := int(floor(float(rate[key]) * hours))
+			if amount > 0:
+				out[str(key)] = amount
 	return out
+
+
+# ============================================================================
+# 圖鑑
+# ============================================================================
+
+func get_species_progress() -> Dictionary:
+	return {
+		"discovered": discovered_species.size(),
+		"total": fish_types.size(),
+		"ids": discovered_species.keys(),
+	}
+
+
+func has_discovered(fish_id: String) -> bool:
+	return discovered_species.has(fish_id)
+
+
+func get_total_fish_caught() -> int:
+	return total_fish_caught
+
+
+func get_total_score() -> int:
+	return total_score_earned
+
+
+# ============================================================================
+# 存檔
+# ============================================================================
+
+func _on_game_loaded() -> void:
+	_restore_from_save()
+
+
+func _on_game_saving() -> void:
+	_push_save_section()
+
+
+func _restore_from_save() -> void:
+	if _gm == null:
+		return
+	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
+
+	spear_level = clampi(int(_num(section, "spear_level", float(spear_level))), 1, spear_max_level)
+	net_level = clampi(int(_num(section, "net_level", float(net_level))), 1, net_max_level)
+	auto_net_level = clampi(int(_num(section, "auto_net_level", float(auto_net_level))), 1, auto_net_max_level)
+	total_fish_caught = maxi(0, int(_num(section, "total_fish", 0.0)))
+	total_score_earned = maxi(0, int(_num(section, "total_score", 0.0)))
+
+	# 付費道具：只認設定檔裡還存在的 id
+	item_owned.clear()
+	var saved_items: Variant = section.get("items", {})
+	if typeof(saved_items) == TYPE_DICTIONARY:
+		for key: Variant in (saved_items as Dictionary).keys():
+			var item_id := str(key)
+			if item_id.is_empty():
+				continue
+			var def := get_item_def(item_id)
+			if def.is_empty():
+				continue
+			var owned := clampi(int(_num(saved_items as Dictionary, item_id, 0.0)), 0, int(def["max_stack"]))
+			if owned > 0:
+				item_owned[item_id] = owned
+
+	discovered_species.clear()
+	var saved_species: Variant = section.get("species", [])
+	if typeof(saved_species) == TYPE_ARRAY:
+		for item: Variant in (saved_species as Array):
+			var fish_id := str(item)
+			if not fish_id.is_empty():
+				discovered_species[fish_id] = true
+
+	var cap_s := float(get_spear_max())
+	var cap_n := float(get_net_max())
+	spear_count = clampf(_num(section, "spear", cap_s), 0.0, cap_s)
+	net_count = clampf(_num(section, "net", cap_n), 0.0, cap_n)
+
+	# 離線：魚叉／魚網照時間回充（上限就是滿池）。
+	var now := _now()
+	var saved_ts := _num(section, "ts", now)
+	var offline := clampf(now - saved_ts, 0.0, 86400.0 * 30.0) if saved_ts > 0.0 else 0.0
+	if offline > 0.0:
+		spear_count = minf(cap_s, spear_count + offline * _spear_per_second())
+		net_count = minf(cap_n, net_count + offline * _net_per_second())
+	_ref_ts = now
+
+	auto_last_ts = _num(section, "auto_ts", now)
+	if auto_last_ts <= 0.0:
+		auto_last_ts = now
+
+	spears_changed.emit(get_spear_count(), get_spear_max())
+	nets_changed.emit(get_net_count(), get_net_max())
+	spear_changed.emit(spear_level, get_spear_radius(), spear_travel_speed)
+	net_changed.emit(net_level, get_net_radius())
+
+
+func _push_save_section() -> void:
+	if _gm == null:
+		return
+	_gm.call("set_save_section", SAVE_SECTION_ID, {
+		"spear": spear_count,
+		"net": net_count,
+		"ts": _now(),
+		"species": discovered_species.keys(),
+		"spear_level": spear_level,
+		"net_level": net_level,
+		"auto_net_level": auto_net_level,
+		"auto_ts": auto_last_ts,
+		"total_fish": total_fish_caught,
+		"total_score": total_score_earned,
+		"items": item_owned,
+	})
 
 
 # ============================================================================
@@ -1060,8 +1110,6 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 # ============================================================================
 
 func _now() -> float:
-	# 一律走 GameManager 的 now_unix()：開發時的時間加速才會全系統一致。
-	# GameManager 缺席（單獨測某系統）時退回系統時間。
 	if _gm != null and _gm.has_method("now_unix"):
 		return float(_gm.call("now_unix"))
 	return Time.get_unix_time_from_system()
