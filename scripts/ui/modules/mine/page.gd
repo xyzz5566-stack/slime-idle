@@ -12,6 +12,7 @@ const VISIBLE_ROWS: int = 7
 var _mining: Node = null
 var _grid: Control = null
 
+var _energy_title: Label = null
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
@@ -60,8 +61,8 @@ func _build_energy_card() -> void:
 	var row := HBoxContainer.new()
 	box.add_child(row)
 
-	var title := UIStyle.label("鎬子", 28, UIStyle.TEXT_LIGHT)
-	row.add_child(title)
+	_energy_title = UIStyle.label("鎬子", 28, UIStyle.TEXT_LIGHT)
+	row.add_child(_energy_title)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -140,7 +141,7 @@ func _build_mode_row() -> void:
 	row.add_theme_constant_override("separation", 10)
 	content().add_child(row)
 
-	for entry: Array in [["dig", "十字挖掘"], ["bomb", "炸彈"], ["drill", "鑽頭"]]:
+	for entry: Array in [["bomb", "炸彈"], ["dig", "鎬子"], ["drill", "鑽頭"]]:
 		var mode := str(entry[0])
 		var button := UIStyle.button(str(entry[1]), UIStyle.BG_PANEL, UIStyle.TEXT_LIGHT, 28)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -278,6 +279,8 @@ func _refresh_energy() -> void:
 	_energy_bar.max_value = float(mx)
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
+	if _energy_title != null:
+		_energy_title.text = "鎬子 %d/%d" % [cur, mx]
 
 	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:
@@ -302,13 +305,10 @@ func _refresh_tools() -> void:
 func _refresh_stats_only() -> void:
 	if _mining == null or _stats_label == null:
 		return
-	var dug := int(_mining.call("get_dug_count"))
-	var total := int(_mining.call("get_total_cells"))
-	var deepest := int(_mining.call("get_deepest_dug"))
-	var depth_text := "尚未開挖" if deepest < 0 else "最深 %d m" % deepest
-	_stats_label.text = "已挖 %s / %s 格　·　%s" % [
-		UIStyle.fmt_num(dug), UIStyle.fmt_num(total), depth_text
-	]
+	var deepest := int(_mining.call("get_max_depth_reached"))
+	var total_ore := int(_mining.call("get_total_ore_mined"))
+	var depth_text := "尚未開挖" if deepest <= 0 else "最深 %d m" % deepest
+	_stats_label.text = "%s　·　累計礦石 %s" % [depth_text, UIStyle.fmt_num(total_ore)]
 
 
 func _refresh_hint() -> void:
@@ -316,11 +316,11 @@ func _refresh_hint() -> void:
 		return
 	match _mode:
 		"dig":
-			_hint_label.text = "點亮的格子可挖；斜紋碎岩不用力氣，挖到底會自動往下"
+			_hint_label.text = "點亮的菱形是這一欄的下一格；只能往下，不能往回"
 		"bomb":
-			_hint_label.text = "炸彈只能炸陰影（灰斜線＝已挖開，炸不到）"
+			_hint_label.text = "炸彈可清掉黑曜石；點某一欄的下一格附近即可"
 		"drill":
-			_hint_label.text = "點一欄，由目前頂端往下貫穿 8 格"
+			_hint_label.text = "點一欄，直接往下貫穿 8 層（含黑曜石）"
 		_:
 			_hint_label.text = ""
 
@@ -339,9 +339,12 @@ func _on_cell_pressed(x: int, y: int) -> void:
 			if not bool(result.get("ok", false)):
 				toast(str(result.get("reason", "無法挖掘")))
 				return
-			# 碎岩：不產礦、不耗能量，但會自動往下帶一格（無限向下）。
-			if bool(result.get("rubble", false)):
-				toast("碎岩 · 直接通過")
+			var cell_id := str(result.get("cell", ""))
+			if cell_id == "dirt":
+				pass  # 泥土本來就沒有產出，不用提示
+			elif cell_id == "hard_rock":
+				toast("硬岩石 · 耗 3 下")
+				_report_gain(result.get("gained", {}))
 			else:
 				_report_gain(result.get("gained", {}))
 			if _grid != null:
@@ -353,10 +356,7 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				return
 			_report_gain(result.get("gained", {}))
 		"drill":
-			var top := 0
-			if _grid != null:
-				top = int(_grid.get("top_y"))
-			var result: Dictionary = _mining.call("use_drill", x, top) as Dictionary
+			var result: Dictionary = _mining.call("use_drill", x) as Dictionary
 			if not bool(result.get("ok", false)):
 				toast(str(result.get("reason", "無法使用鑽頭")))
 				return

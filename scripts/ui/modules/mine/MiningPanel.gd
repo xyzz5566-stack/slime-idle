@@ -49,8 +49,8 @@ func _build_cards(container: VBoxContainer) -> void:
 	var tier_box := VBoxContainer.new()
 	tier_box.add_theme_constant_override("separation", 10)
 	tier_card.add_child(tier_box)
-	tier_box.add_child(UIStyle.label("礦脈", 32, UIStyle.TEXT_LIGHT))
-	tier_box.add_child(UIStyle.label("挖得越深，礦脈階級越高（單格礦石量隨之提升）", 24, UIStyle.TEXT_MUTED))
+	tier_box.add_child(UIStyle.label("礦石稀有度", 32, UIStyle.TEXT_LIGHT))
+	tier_box.add_child(UIStyle.label("挖越深，稀有礦種出現率越高（越高階換算越多礦石）", 24, UIStyle.TEXT_MUTED))
 
 	_tier_grid = GridContainer.new()
 	_tier_grid.columns = 2
@@ -59,16 +59,16 @@ func _build_cards(container: VBoxContainer) -> void:
 	tier_box.add_child(_tier_grid)
 
 	if _mining != null:
-		var tiers: Variant = _mining.get("ore_tiers")
-		if typeof(tiers) == TYPE_ARRAY:
-			for item: Variant in (tiers as Array):
-				var t: Dictionary = item as Dictionary
+		var md := get_node_or_null("/root/MineData")
+		if md != null:
+			for t: Dictionary in (md.get("tiers") as Array):
 				var tier_id := str(t.get("id", ""))
-				var btn := UIStyle.button(str(t.get("name", tier_id)), UIStyle.LOCKED, UIStyle.TEXT_MUTED, 24)
+				var btn := UIStyle.button("%s　+%d 礦石" % [str(t.get("name", tier_id)), int(t.get("ore", 1))], UIStyle.LOCKED, UIStyle.TEXT_MUTED, 24)
 				btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				btn.disabled = true
+				btn.add_theme_color_override("font_color", Color(str(t.get("color", "#ffffff"))))
 				btn.set_meta("tier_name", str(t.get("name", tier_id)))
-				btn.set_meta("tier_depth", int(t.get("min_depth", 0)))
+				btn.set_meta("tier_depth", int(t.get("start", 0)))
 				_tier_grid.add_child(btn)
 				_tier_buttons[tier_id] = btn
 
@@ -110,23 +110,27 @@ func _refresh_auto() -> void:
 
 	var note := _auto_card.get("note") as Label
 	if note != null:
-		note.text = "%s · %d m" % [str(tier.get("name", "—")), int(tier.get("min_depth", 0))]
+		note.text = "%s · %d m" % [str(tier.get("name", "—")), int(_mining.call("get_max_depth_reached"))]
 
 
 func _refresh_tiers() -> void:
 	if _mining == null:
 		return
-	var deepest := int(_mining.call("get_deepest_dug"))
+	var deepest := int(_mining.call("get_max_depth_reached"))
 	var current_tier: Dictionary = _mining.call("current_tier") as Dictionary
 	var current_id := str(current_tier.get("id", ""))
+	var md := get_node_or_null("/root/MineData")
 
 	for tier_id: Variant in _tier_buttons.keys():
 		var btn: Button = _tier_buttons[tier_id]
 		var min_depth := int(btn.get_meta("tier_depth", 0))
 		var tier_name := str(btn.get_meta("tier_name", str(tier_id)))
+		var ore := 1
+		if md != null:
+			ore = int((md.call("tier_by_id", str(tier_id)) as Dictionary).get("ore", 1))
 		var unlocked := deepest >= min_depth
 		var mark := "▶ " if str(tier_id) == current_id else ""
-		btn.text = "%s%s (%d m)" % [mark, tier_name, min_depth]
+		btn.text = "%s%s　+%d 礦石（%d m）" % [mark, tier_name, ore, min_depth]
 		# 純資訊展示：切換由挖到的深度自動決定，所以一律禁用但保留辨識色。
 		UIStyle.apply_button_style(
 			btn,

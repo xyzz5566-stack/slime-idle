@@ -1,22 +1,21 @@
 extends Node
 
 ## ============================================================================
-## MiningSystem.gd — 挖礦系統（資料層）
-## 建議 Autoload 名稱：MiningSystem（必須排在 GameManager 之後）
+## MiningSystem.gd — 挖礦系統（v2：單一礦石 + 稀有度 + 無限深）
 ##
-## 職責：
-## 1. 維護 7 × 1000 的礦坑格子狀態（已挖 / 可挖 / 淺陰影 / 深陰影）。
-## 2. 挖掘能量條（鎬子）、炸彈、鑽頭三種開採方式與其消耗。
-## 3. 工具每日刷新、金幣加購（越買越貴）、關卡掉落（每日上限）。
-## 4. 產出直接進 GameManager.inventory。
+## v2 改版要點：
+##   1. 「礦石」是唯一最終產物；挖到的稀有礦種只是倍率標籤（煤炭1/鐵5/金8/
+##      鑽10/祕銀18/星塵30），不新增資源 id。
+##   2. 移除「礦脈」與「上下層」概念。每列 7 格，固定至少 2 格泥土（無產出），
+##      剩下 5 格擲類型：礦脈 / 硬岩石（耗 3 下）/ 黑曜石（鎬子挖不動）。
+##   3. 地圖用 (seed, x, y) 決定性生成，所以「不用存整張圖」——永久不重置、
+##      無限向下，存檔只要 7 個欄位深度 + seed。
+##   4. 只能向下：每一欄各自往下推進；玩家選的是「這一輪挖哪一欄」。
+##      不能往回爬，所以沒有回頭路，越挖越深的累積感是真的。
+##   5. 稀有度隨深度上升但每階有硬上限（見 data/ore_tiers.json），
+##      所以無限深不會變成無限收益。
 ##
-## 不含 UI。所有數值來自 res://data/mining.json。
-##
-## 格子狀態定義（依規格）：
-##   DUG       已挖開，亮。
-##   REACHABLE 可挖 —— 從起點 (3,0) 沿「已挖格」上下左右延伸可達的格。
-##   SHALLOW   淺陰影 —— 緊鄰可挖格再往外一格；看得見輪廓但不能挖。
-##   DEEP      深陰影 —— 其餘全部；連輪廓都看不出來。
+## 全部數值來自 data/ore_tiers.json 與 data/mine_cells.json（MineData）。
 ## ============================================================================
 
 signal mining_changed()
@@ -48,19 +47,25 @@ const STATE_NAMES: Dictionary = {
 
 ## 起點：頂部七格的正中央。
 const START_X: int = 3
-const START_Y: int = 0
+
+## 每欄各自的「已挖到第幾層」。這一欄挖到 n 就代表 0..n-1 都通了。
+## 只能往下 → 不需要記每一格，7 個整數就是整張地圖的狀態。
+var column_depth: Array[int] = [0, 0, 0, 0, 0, 0, 0]
+## 決定性生成用的種子：同一組 (seed, x, y) 永遠長出同樣的格子。
+var mine_seed: int = 0
+## 歷史最深（給成就系統用）。
+var max_depth_reached: int = 0
+## 歷史累計挖到的礦石（掛機頁顯示）。
+var total_ore_mined: int = 0
 
 var width: int = 7
-var depth: int = 1000
-
-## 已挖格：「x,y」→ true。用字典方便 O(1) 查詢；
-## 存檔時轉成字串陣列（JSON 不支援非字串 key）。
-var dug: Dictionary = {}
+## 名義上的深度上限，只做陣列保護；實際上玩家永遠挖不到（無限深）。
+var depth: int = 1 << 30
 
 ## 挖掘能量（鎬子）。以浮點保存，讓 12 小時的補充是連續的而不是跳階。
-var energy: float = 60.0
-var energy_max: float = 60.0
-var energy_per_second: float = 60.0 / (12.0 * 3600.0)
+var energy: float = 150.0
+var energy_max: float = 150.0
+var energy_per_second: float = 150.0 / (8.0 * 3600.0)
 var cost_per_dig: int = 1
 var _last_energy_ts: float = 0.0
 
@@ -73,17 +78,12 @@ var tool_max_price: Dictionary = {"bomb": 5000, "drill": 9000}
 var bomb_cross_reach: int = 2
 var drill_depth: int = 8
 
-## 碎岩層：整列都是空石，挖它不耗能量也不產礦（純粹加速向下）。
-var rubble_percent: float = 0.18
-## 視窗上移後，保留視窗上方幾列的挖礦紀錄。
-var prune_rows_above: int = 8
 ## 自然掉落工具：每挖 N 格 / 每下降 M 列，先到就抽一次。
 var tool_every_digs: int = 25
 var tool_every_rows: int = 12
 var tool_bomb_weight: float = 0.6
 var _digs_since_tool: int = 0
 var _rows_since_tool: int = 0
-var _deepest_row_counted: int = 0
 
 ## 當天已加購次數（影響價格），與工具每日刷新共用 day_id
 var day_id: String = ""
@@ -94,16 +94,6 @@ var drop_chance: float = 0.15
 var drop_daily_cap: int = 10
 var drops_today: int = 0
 
-## 產出參數
-var ore_base: int = 1
-var ore_per_depth: int = 120
-var deep_threshold: int = 500
-var ore_deep_bonus: int = 2
-var byproduct_chance: float = 0.18
-var byproducts: Array[String] = ["ore"]
-
-## --- 礦脈階級（10 階，依深度切換）----------------------------------------
-var ore_tiers: Array[Dictionary] = []
 
 ## --- 礦工（自動掛機產出）--------------------------------------------------
 var miner_level: int = 1
@@ -131,8 +121,6 @@ var auto_last_ts: float = 0.0
 
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
-var _reachable_cache: Dictionary = {}
-var _cache_dirty: bool = true
 var _initialized: bool = false
 
 
@@ -175,15 +163,26 @@ func _load_config() -> void:
 		return
 
 	var grid: Dictionary = _dict(cfg, "grid")
-	width = maxi(3, int(_num(grid, "width", width)))
 	depth = maxi(10, int(_num(grid, "depth", depth)))
 
-	var en: Dictionary = _dict(cfg, "energy")
-	energy_max = maxf(1.0, _num(en, "max", energy_max))
-	cost_per_dig = maxi(1, int(_num(en, "cost_per_dig", cost_per_dig)))
-	var refill_hours := maxf(0.1, _num(en, "refill_hours", 12.0))
-	energy_per_second = energy_max / (refill_hours * 3600.0)
+	# v2：每列結構（寬度／保底泥土）與鎬子池改由 MineData 提供。
+	var md := _mine_data()
+	if md != null:
+		width = maxi(3, int(md.get("row_width")))
+		energy_max = maxf(1.0, float(md.get("energy_max")))
+		energy_per_second = float(md.call("energy_per_second"))
+	else:
+		var en: Dictionary = _dict(cfg, "energy")
+		energy_max = maxf(1.0, _num(en, "max", energy_max))
+		var refill_hours := maxf(0.1, _num(en, "refill_hours", 8.0))
+		energy_per_second = energy_max / (refill_hours * 3600.0)
+	cost_per_dig = 1
 	energy = energy_max
+	if column_depth.size() != width:
+		column_depth.resize(width)
+		for i in range(width):
+			if column_depth[i] < 0:
+				column_depth[i] = 0
 
 	var tools: Dictionary = _dict(cfg, "tools")
 	for kind: String in ["bomb", "drill"]:
@@ -196,8 +195,6 @@ func _load_config() -> void:
 	bomb_cross_reach = maxi(1, int(_num(_dict(tools, "bomb"), "cross_reach", 2)))
 	drill_depth = maxi(1, int(_num(_dict(tools, "drill"), "depth", 8)))
 
-	rubble_percent = clampf(_num(grid, "rubble_percent", rubble_percent), 0.0, 0.9)
-	prune_rows_above = maxi(0, int(_num(grid, "prune_rows_above_window", float(prune_rows_above))))
 
 	var tg: Dictionary = _dict(cfg, "tool_gain")
 	if not tg.is_empty():
@@ -209,47 +206,9 @@ func _load_config() -> void:
 	drop_chance = clampf(_num(sd, "chance", drop_chance), 0.0, 1.0)
 	drop_daily_cap = maxi(0, int(_num(sd, "daily_cap", float(drop_daily_cap))))
 
-	var y: Dictionary = _dict(cfg, "yield")
-	# base_ore 是新欄位名，舊存檔/舊 JSON 用 ore_base，兩者都吃。
-	ore_base = maxi(0, int(_num(y, "base_ore", _num(y, "ore_base", 1))))
-	ore_per_depth = maxi(1, int(_num(y, "ore_per_depth", 120)))
-	deep_threshold = maxi(0, int(_num(y, "deep_threshold", 500)))
-	ore_deep_bonus = maxi(0, int(_num(y, "ore_deep_bonus", 2)))
-	byproduct_chance = clampf(_num(y, "byproduct_chance", 0.18), 0.0, 1.0)
-
-	byproducts.clear()
-	var list: Variant = y.get("byproducts", [])
-	if typeof(list) == TYPE_ARRAY:
-		for item: Variant in (list as Array):
-			byproducts.append(str(item))
-
-	_load_ore_tiers(cfg)
 	_load_miner(cfg)
 	_load_forge(cfg)
 	_load_auto(cfg)
-
-
-## 礦脈階級：依 min_depth 排序，最後一階之後全部算最後一階。
-func _load_ore_tiers(cfg: Dictionary) -> void:
-	ore_tiers.clear()
-	var block: Dictionary = _dict(cfg, "ore_tiers")
-	var list: Variant = block.get("tiers", [])
-	if typeof(list) != TYPE_ARRAY:
-		return
-	for item: Variant in (list as Array):
-		if typeof(item) != TYPE_DICTIONARY:
-			continue
-		var t: Dictionary = item as Dictionary
-		ore_tiers.append({
-			"id": str(t.get("id", "tier")),
-			"name": str(t.get("name", "礦脈")),
-			"min_depth": maxi(0, int(_num(t, "min_depth", 0.0))),
-			"ore_mult": maxf(0.0, _num(t, "ore_mult", 1.0)),
-			"bonus": maxi(0, int(_num(t, "bonus", 0.0))),
-			"color": str(t.get("color", "#c98a5b")),
-		})
-	ore_tiers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["min_depth"]) < int(b["min_depth"]))
 
 
 func _load_miner(cfg: Dictionary) -> void:
@@ -293,39 +252,122 @@ func _load_auto(cfg: Dictionary) -> void:
 # 礦脈 / 礦工 / 鍛造 / 自動產出（查詢）
 # ============================================================================
 
-## 指定深度落在哪個礦脈階級。沒有設定時回傳空字典（走舊制）。
-func tier_at_depth(y: int) -> Dictionary:
-	if ore_tiers.is_empty():
+## 這一格長什麼（決定性生成）。回傳 mine_cells.json 的 cell 定義 + 礦種。
+## 同一組 (mine_seed, x, y) 永遠得到同樣結果 → 存檔不用記整張圖。
+func cell_at(x: int, y: int) -> Dictionary:
+	if not in_bounds(x, y):
 		return {}
-	var found: Dictionary = ore_tiers[0]
-	for t: Dictionary in ore_tiers:
-		if y >= int(t["min_depth"]):
-			found = t
-		else:
+	var md := _mine_data()
+	if md == null:
+		return {}
+
+	# 1) 這一列哪幾格是「保底泥土」：用列種子決定，每列固定 N 格。
+	var dirt_slots := _dirt_columns(x, y)
+
+	# 2) 不是泥土格才有機會是礦脈 / 硬岩 / 黑曜石。
+	if dirt_slots:
+		var dirt: Dictionary = md.call("cell_by_id", "dirt") as Dictionary
+		return {"cell": dirt, "tier": {}}
+
+	var rng := _cell_rng(x, y)
+	var roll := rng.randf()
+	var acc := 0.0
+	var picked: Dictionary = {}
+	var cells: Array = md.get("cells") as Array
+	for c: Dictionary in cells:
+		var chance := float(c.get("chance", 0.0))
+		if chance <= 0.0:
+			continue
+		acc += chance
+		if roll <= acc:
+			picked = c
 			break
-	return found
+	if picked.is_empty():
+		picked = md.call("cell_by_id", "vein") as Dictionary
+
+	var out := {"cell": picked, "tier": {}}
+	if bool(picked.get("yield", false)):
+		out["tier"] = md.call("roll_tier", y, rng) as Dictionary
+	return out
 
 
-func tier_for_ore(ore_amount: int) -> Dictionary:
-	# 保留給 UI：由礦石量回推大概階級沒有意義，這裡只回傳目前最深的。
-	return tier_at_depth(get_deepest_dug())
+## 這一列裡哪幾欄是保底泥土。用列種子洗牌，每列固定 guaranteed_dirt 格。
+func _dirt_columns(x: int, y: int) -> bool:
+	var md := _mine_data()
+	if md == null:
+		return false
+	var count := int(md.get("guaranteed_dirt"))
+	if count <= 0:
+		return false
+	if count >= width:
+		return true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _hash(mine_seed, 7001, y)
+	var order: Array[int] = []
+	for i: int in range(width):
+		order.append(i)
+	# 洗牌（Fisher-Yates），取前 count 欄當泥土。
+	for i: int in range(width - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	for i: int in range(count):
+		if order[i] == x:
+			return true
+	return false
 
 
-## 目前礦脈（以最深已挖深度判定）。
+func _cell_rng(x: int, y: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _hash(mine_seed, x * 31 + y * 7919, y)
+	return rng
+
+
+func _hash(a: int, b: int, c: int) -> int:
+	var h: int = a * 2654435761 + b * 40503 + c * 2246822519
+	h = h ^ (h >> 13)
+	h = h * 1274126177
+	return absi(h ^ (h >> 16))
+
+
+## 目前最深已挖到哪一層（7 欄取最深）。
+func get_deepest_dug() -> int:
+	var deepest := -1
+	for d: int in column_depth:
+		deepest = maxi(deepest, d - 1)
+	return deepest
+
+
+## 目前所在深度（給 UI 顯示「第 N 層」）。
+func current_depth() -> int:
+	return maxi(0, get_deepest_dug() + 1)
+
+
+## 目前深度對應的礦種（取最深那一欄）。
 func current_tier() -> Dictionary:
-	return tier_at_depth(get_deepest_dug())
+	var md := _mine_data()
+	if md == null:
+		return {}
+	return md.call("tier_for_depth", current_depth()) as Dictionary
 
 
-## 單格礦石量（含礦脈倍率）。tier 不明時走舊公式。
-func ore_yield_at(y: int) -> int:
-	var tier := tier_at_depth(y)
-	var base := float(ore_base) + float(y / ore_per_depth)
-	if y >= deep_threshold:
-		base += float(ore_deep_bonus)
+## 某一欄現在最上面那格（下一格要挖的）。
+func column_next_y(x: int) -> int:
+	if x < 0 or x >= width:
+		return -1
+	return column_depth[x]
+
+
+## 單格礦石量：礦脈格才產出，數量由礦種決定（煤炭1/鐵5/金8/…）。
+func ore_yield_at(x: int, y: int) -> int:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return 0
+	var tier: Dictionary = info.get("tier", {}) as Dictionary
 	if tier.is_empty():
-		return maxi(1, int(base))
-	var amount := base * float(tier["ore_mult"]) + float(tier["bonus"])
-	return maxi(1, int(round(amount)))
+		return 0
+	return maxi(1, int(tier.get("ore", 1)))
 
 
 func get_miner_interval() -> float:
@@ -415,10 +457,11 @@ func upgrade_forge() -> Dictionary:
 func get_auto_rate_per_hour() -> Dictionary:
 	if not auto_enabled or auto_base_ore_per_hour <= 0.0:
 		return {}
+	# 自動產出以「目前深度最可能的礦種」估產量，再乘礦工加成。
 	var tier := current_tier()
 	var mult := 1.0
 	if not tier.is_empty():
-		mult *= float(tier["ore_mult"])
+		mult *= maxf(1.0, float(tier.get("ore", 1))) * 0.35
 	mult *= get_miner_yield_mult()
 	var ore_per_hour := int(round(auto_base_ore_per_hour * mult))
 	if ore_per_hour <= 0:
@@ -478,44 +521,35 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 # 座標 / 狀態查詢
 # ============================================================================
 
-func key_of(x: int, y: int) -> String:
-	return "%d,%d" % [x, y]
+## 可挖條件：這一欄的下一格（只能往下，不能往回，也不能跨欄亂挖）。
+func can_dig(x: int, y: int) -> bool:
+	if x < 0 or x >= width:
+		return false
+	if y < 0:
+		return false
+	return y == column_depth[x]
+
+
+## 已挖格（只能用來判斷「這格已經過去了」）。
+func is_dug(x: int, y: int) -> bool:
+	if x < 0 or x >= width or y < 0:
+		return false
+	return y < column_depth[x]
 
 
 func in_bounds(x: int, y: int) -> bool:
-	return x >= 0 and x < width and y >= 0 and y < depth
+	return x >= 0 and x < width and y >= 0
 
 
-func is_dug(x: int, y: int) -> bool:
-	return dug.has(key_of(x, y))
-
-
-## 是否可挖：已挖的不算，必須連通到起點。
-func is_reachable(x: int, y: int) -> bool:
-	if not in_bounds(x, y) or is_dug(x, y):
-		return false
-	return _reachable().has(key_of(x, y))
-
-
-## 接近可挖格再往外一格（看得見輪廓但挖不到）。
-func is_shallow(x: int, y: int) -> bool:
-	if not in_bounds(x, y) or is_dug(x, y) or is_reachable(x, y):
-		return false
-	for dir: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-		var nx := x + dir.x
-		var ny := y + dir.y
-		if is_reachable(nx, ny):
-			return true
-	return false
-
-
+## 給 UI 用的格子狀態：
+##   DUG       這一欄已經挖過（顯示成空洞）
+##   REACHABLE 這一欄的下一格（可以點）
+##   DEEP      還沒到（���示成石頭，看得出類型但不能點）
 func cell_state(x: int, y: int) -> int:
 	if is_dug(x, y):
 		return STATE_DUG
-	if is_reachable(x, y):
+	if can_dig(x, y):
 		return STATE_REACHABLE
-	if is_shallow(x, y):
-		return STATE_SHALLOW
 	return STATE_DEEP
 
 
@@ -523,42 +557,25 @@ func state_name(state: int) -> String:
 	return str(STATE_NAMES.get(state, "deep"))
 
 
-## 不快取整張圖，只快取「可達集合」；每次挖開後重算一次（O(格數)，上限 7000）。
-func _reachable() -> Dictionary:
-	if not _cache_dirty:
-		return _reachable_cache
+## 給 UI 用：這一格是不是黑曜石（鎬子挖不動，要炸彈／鑽頭）。
+func cell_is_obsidian(x: int, y: int) -> bool:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return false
+	var c: Dictionary = info.get("cell", {}) as Dictionary
+	return str(c.get("id", "")) == "obsidian"
 
-	var result: Dictionary = {}
-	var queue: Array[Vector2i] = []
 
-	# 起點本身：若還沒挖，它就是可挖格。
-	var start_key := key_of(START_X, START_Y)
-	if not dug.has(start_key):
-		result[start_key] = true
-		_cache_dirty = false
-		_reachable_cache = result
-		return result
-
-	# 從每個已挖格往外擴散一格。
-	for dk: Variant in dug.keys():
-		var parts: PackedStringArray = str(dk).split(",")
-		if parts.size() != 2:
-			continue
-		var cx := int(parts[0])
-		var cy := int(parts[1])
-		for dir: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-			queue.append(Vector2i(cx + dir.x, cy + dir.y))
-
-	for cell: Vector2i in queue:
-		if not in_bounds(cell.x, cell.y):
-			continue
-		if dug.has(key_of(cell.x, cell.y)):
-			continue
-		result[key_of(cell.x, cell.y)] = true
-
-	_cache_dirty = false
-	_reachable_cache = result
-	return result
+## 給 UI 用：這一格顯示的顏色（稀有度顏色 or 格子顏色）。
+func cell_color(x: int, y: int) -> String:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return "#12222e"
+	var tier: Dictionary = info.get("tier", {}) as Dictionary
+	if not tier.is_empty():
+		return str(tier.get("color", "#8fd8e8"))
+	var c: Dictionary = info.get("cell", {}) as Dictionary
+	return str(c.get("color", "#4b5563"))
 
 
 # ============================================================================
@@ -606,52 +623,69 @@ func _tick_energy() -> void:
 # 挖掘
 # ============================================================================
 
-## 這一格是不是碎岩（空石）。用座標決定，不存狀態：同一格永遠是同一種，
-## 存檔不需要記，也不會因為重開遊戲整層石頭變樣。
-func is_rubble(x: int, y: int) -> bool:
-	if rubble_percent <= 0.0:
-		return false
-	if not in_bounds(x, y):
-		return false
-	var h := (x * 7919 + y * 104729) ^ (y * 2654435761)
-	h = absi(h) % 1000
-	return float(h) / 1000.0 < rubble_percent
-
-
-## 挖單一格。回傳 {ok, reason?, gained: {資源: 數量}, cells: [[x,y],...], rubble, free}
+## 挖單一格（只能挖這一欄的下一格）。
+## 回傳 {ok, reason?, gained:{ore:n}, cell:"vein"/"dirt"/..., tier:"iron", need_bomb:bool}
 func dig_cell(x: int, y: int) -> Dictionary:
-	if not in_bounds(x, y):
+	if x < 0 or x >= width:
 		return {"ok": false, "reason": "超出範圍"}
-	if is_dug(x, y):
+	if y < 0:
+		return {"ok": false, "reason": "超出範圍"}
+	if y < column_depth[x]:
 		return {"ok": false, "reason": "這一格已經挖過了"}
-	if not is_reachable(x, y):
-		return {"ok": false, "reason": "還挖不到這裡"}
+	if y > column_depth[x]:
+		return {"ok": false, "reason": "只能一層一層往下挖"}
 
-	var rubble := is_rubble(x, y)
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return {"ok": false, "reason": "資料未就緒"}
+	var cell: Dictionary = info.get("cell", {}) as Dictionary
+	var cell_id := str(cell.get("id", ""))
+	var dig_cost := int(cell.get("dig_cost", 1))
+
+	# 黑曜石：鎬子挖不動，提示改用炸彈／鑽頭。
+	if dig_cost < 0:
+		return {
+			"ok": false,
+			"reason": "黑曜石太硬，鎬子挖不動（用炸彈或鑽頭）",
+			"need_bomb": true,
+			"cell": cell_id,
+		}
+
 	_tick_energy()
-	# 碎岩是空石：不用鎬子力氣，點一下就過，玩家能快速往下。
-	if not rubble:
-		if energy < float(cost_per_dig):
-			return {"ok": false, "reason": "鎬子沒力了，等它回復"}
-		energy = maxf(0.0, energy - float(cost_per_dig))
+	if energy < float(dig_cost):
+		return {"ok": false, "reason": "鎬子沒力了，等它回復"}
 
-	var gained := _harvest_cells([Vector2i(x, y)])
-	if not rubble:
-		_tick_tool_gain(1, 0)
+	energy = maxf(0.0, energy - float(dig_cost))
+	column_depth[x] = y + 1
+	max_depth_reached = maxi(max_depth_reached, y + 1)
+
+	var gained: Dictionary = {}
+	var tier_id := ""
+	if bool(cell.get("yield", false)):
+		var tier: Dictionary = info.get("tier", {}) as Dictionary
+		if not tier.is_empty():
+			tier_id = str(tier.get("id", ""))
+			var amount := maxi(1, int(tier.get("ore", 1)))
+			gained["ore"] = amount
+			total_ore_mined += amount
+			_apply_gain(gained)
+
+	_tick_tool_gain(1, 0)
 	energy_changed.emit(get_energy(), get_energy_max())
 	mining_changed.emit()
-	return {"ok": true, "gained": gained, "cells": [[x, y]], "rubble": rubble, "free": rubble}
+	return {
+		"ok": true,
+		"gained": gained,
+		"cell": cell_id,
+		"tier": tier_id,
+		"cells": [[x, y]],
+	}
 
 
 ## 工具自然掉落：挖 N 格或下降 M 列觸發，兩者共用同一個池（炸彈/鑽頭）。
 func _tick_tool_gain(digs: int, rows: int) -> void:
 	_digs_since_tool += digs
-	var deepest := get_deepest_dug()
-	var dropped_rows := 0
-	if deepest > _deepest_row_counted:
-		dropped_rows = deepest - _deepest_row_counted
-		_deepest_row_counted = deepest
-	_rows_since_tool += maxi(0, dropped_rows)
+	_rows_since_tool += rows
 
 	if _digs_since_tool < tool_every_digs and _rows_since_tool < tool_every_rows:
 		return
@@ -664,156 +698,97 @@ func _tick_tool_gain(digs: int, rows: int) -> void:
 	tool_bought.emit(kind, int(tool_counts[kind]))
 
 
-## 炸彈只能炸在「陰影」（還沒挖開）的格子；已經挖過的地方不能再炸。
-## 目的：炸彈是開圖工具，不是清場工具。
+## 炸彈可以丟在「目標欄位的下一格或更下面」——用來清掉擋路的黑曜石。
 func can_bomb_at(x: int, y: int) -> bool:
-	if not in_bounds(x, y):
+	if x < 0 or x >= width or y < 0:
 		return false
-	if is_dug(x, y):
-		return false
-	return true
+	return y >= column_depth[x]
 
 
-## 炸彈：中心 3×3 九宮格 ∪ 中心十字 ±cross_reach。只能丟在陰影處。
+## 炸彈：清掉 (x,y) 附近一個九宮格範圍，含黑曜石。只能往前炸，不能炸已挖過的地方。
 func use_bomb(x: int, y: int) -> Dictionary:
-	if not in_bounds(x, y):
+	if x < 0 or x >= width or y < 0:
 		return {"ok": false, "reason": "超出範圍"}
-	if is_dug(x, y):
-		return {"ok": false, "reason": "這裡已經挖開了，炸彈只能炸陰影"}
+	if y < column_depth[x]:
+		return {"ok": false, "reason": "這裡已經挖開了，炸彈只能往前炸"}
 	if int(tool_counts.get("bomb", 0)) <= 0:
 		return {"ok": false, "reason": "沒有炸彈了"}
 
-	var targets: Array[Vector2i] = []
-	# 九宮格
+	var gained: Dictionary = {}
+	var cleared: Array = []
+	var deepest_touched := 0
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
-			targets.append(Vector2i(x + dx, y + dy))
-	# 十字延伸
-	for step in range(1, bomb_cross_reach + 1):
-		targets.append(Vector2i(x + step, y))
-		targets.append(Vector2i(x - step, y))
-		targets.append(Vector2i(x, y + step))
-		targets.append(Vector2i(x, y - step))
-
-	var unique: Array[Vector2i] = []
-	var seen: Dictionary = {}
-	for cell: Vector2i in targets:
-		if not in_bounds(cell.x, cell.y):
-			continue
-		var k := key_of(cell.x, cell.y)
-		if seen.has(k):
-			continue
-		seen[k] = true
-		unique.append(cell)
+			var tx := x + dx
+			var ty := y + dy
+			if tx < 0 or tx >= width or ty < 0:
+				continue
+			if ty < column_depth[tx]:
+				continue
+			# 只炸「這一欄的下一格」往下 bomb_cross_reach 格，避免一次透穿太深。
+			if ty > column_depth[tx] + bomb_cross_reach:
+				continue
+			var info := cell_at(tx, ty)
+			if info.is_empty():
+				continue
+			var cell: Dictionary = info.get("cell", {}) as Dictionary
+			if bool(cell.get("yield", false)):
+				var tier: Dictionary = info.get("tier", {}) as Dictionary
+				var amount := maxi(1, int(tier.get("ore", 1)))
+				gained["ore"] = int(gained.get("ore", 0)) + amount
+				total_ore_mined += amount
+			column_depth[tx] = maxi(column_depth[tx], ty + 1)
+			deepest_touched = maxi(deepest_touched, ty + 1)
+			cleared.append([tx, ty])
 
 	tool_counts["bomb"] = int(tool_counts["bomb"]) - 1
-	var gained := _harvest_cells(unique)
+	max_depth_reached = maxi(max_depth_reached, deepest_touched)
+	_apply_gain(gained)
 	tools_changed.emit(tool_counts.duplicate())
 	mining_changed.emit()
 	return {
 		"ok": true,
 		"gained": gained,
-		"cells": _cells_to_arrays(unique),
+		"cells": cleared,
 		"remaining": int(tool_counts["bomb"]),
 	}
 
 
-## 鑽頭起鑽點：這一欄「已挖到的最深處 +1」與視窗頂端取較深者。
-## 玩家往上捲看歷史時按鑽頭，不會把鑽頭浪費在早就挖過的格子裡。
-func drill_start_y(x: int, top_y: int) -> int:
-	var start_y := maxi(0, top_y)
-	# 只掃這一欄的已知格（dug 最多幾千筆），不要硬跑 0..depth。
-	for key: Variant in dug.keys():
-		var parts: PackedStringArray = str(key).split(",")
-		if parts.size() != 2 or int(parts[0]) != x:
-			continue
-		start_y = maxi(start_y, int(parts[1]) + 1)
-	return start_y
-
-
-## 鑽頭：由目前最深處往下貫穿同欄 depth 格（不是從視窗頂端，
-## 這樣往上捲看歷史時按鑽頭，不會把錢鑽進早就挖過的洞裡）。
-func use_drill(x: int, top_y: int) -> Dictionary:
+## 鑽頭：把某一欄往下貫穿 drill_depth 層（黑曜石也照穿）。
+func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 	if x < 0 or x >= width:
 		return {"ok": false, "reason": "超出範圍"}
 	if int(tool_counts.get("drill", 0)) <= 0:
 		return {"ok": false, "reason": "沒有鑽頭了"}
 
-	var start_y := drill_start_y(x, top_y)
-	var targets: Array[Vector2i] = []
+	var start_y := column_depth[x]
+	var gained: Dictionary = {}
+	var cleared: Array = []
 	for i in range(drill_depth):
 		var y := start_y + i
-		if y >= depth:
+		var info := cell_at(x, y)
+		if info.is_empty():
 			break
-		targets.append(Vector2i(x, y))
+		var cell: Dictionary = info.get("cell", {}) as Dictionary
+		if bool(cell.get("yield", false)):
+			var tier: Dictionary = info.get("tier", {}) as Dictionary
+			var amount := maxi(1, int(tier.get("ore", 1)))
+			gained["ore"] = int(gained.get("ore", 0)) + amount
+			total_ore_mined += amount
+		cleared.append([x, y])
+	column_depth[x] = start_y + cleared.size()
+	max_depth_reached = maxi(max_depth_reached, column_depth[x])
 
 	tool_counts["drill"] = int(tool_counts["drill"]) - 1
-	var gained := _harvest_cells(targets)
+	_apply_gain(gained)
 	tools_changed.emit(tool_counts.duplicate())
 	mining_changed.emit()
 	return {
 		"ok": true,
 		"gained": gained,
-		"cells": _cells_to_arrays(targets),
+		"cells": cleared,
 		"remaining": int(tool_counts["drill"]),
 	}
-
-
-## 把一批格子標記為已挖並結算產出（已挖過的不重複給）。
-func _harvest_cells(cells: Array) -> Dictionary:
-	var gained: Dictionary = {}
-	var cleared: Array = []
-
-	for cell: Vector2i in cells:
-		if not in_bounds(cell.x, cell.y):
-			continue
-		var k := key_of(cell.x, cell.y)
-		if dug.has(k):
-			continue
-		dug[k] = true
-		cleared.append(cell)
-
-		# 礦石：基礎 + 深度遞增 + 深層加成，再乘上礦脈階級倍率。
-		var ore := ore_yield_at(cell.y)
-		_add_gain(gained, "ore", ore)
-
-		# 副產物
-		if not byproducts.is_empty() and _rng.randf() < byproduct_chance:
-			var pick: String = byproducts[_rng.randi_range(0, byproducts.size() - 1)]
-			_add_gain(gained, pick, 1)
-
-	_cache_dirty = true
-	_apply_gain(gained)
-
-	if not cleared.is_empty():
-		cell_dug.emit(_cells_to_arrays(cleared))
-	return gained
-
-
-## 視窗已經捲到很下面時，把遠在上方的挖礦紀錄忘掉：
-## 它們不再影響可達性（相鄰列仍保留），但會讓 dug 字典無限膨脹。
-func prune_above(top_y: int) -> void:
-	var keep_from := maxi(0, top_y - prune_rows_above)
-	if keep_from <= 0:
-		return
-	var removed := false
-	for k: Variant in dug.keys():
-		var parts: PackedStringArray = str(k).split(",")
-		if parts.size() != 2:
-			continue
-		if int(parts[1]) < keep_from:
-			dug.erase(k)
-			removed = true
-	if removed:
-		_cache_dirty = true
-		_reachable_cache = {}
-
-
-## 由 UI 在捲動視窗時呼叫：只保留視窗上方的挖礦紀錄。
-## 不能依「最深」自動砍——那會把玩家真的挖過的上層格子誤刪，
-## 造成可達性計算改變（測試抓到的 bug）。
-func prune_for_window(top_y: int) -> void:
-	prune_above(top_y)
 
 
 func _add_gain(gained: Dictionary, key: String, amount: int) -> void:
@@ -825,7 +800,6 @@ func _add_gain(gained: Dictionary, key: String, amount: int) -> void:
 func _apply_gain(gained: Dictionary) -> void:
 	if _gm == null:
 		return
-	# 礦坑只產礦石；跨區資源由 ResourceDB 擋掉（見 data/resource_rules.json）。
 	for key: Variant in gained.keys():
 		_gm.call("add_resource_from", "mining", str(key), int(gained[key]))
 
@@ -928,18 +902,27 @@ func _restore_from_save() -> void:
 
 	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
 
-	dug.clear()
-	var saved_dug: Variant = section.get("dug", [])
-	if typeof(saved_dug) == TYPE_ARRAY:
-		for item: Variant in (saved_dug as Array):
-			dug[str(item)] = true
-	_cache_dirty = true
+	# v2：地圖狀態只有 7 個欄位深度 + 一個種子。
+	mine_seed = int(_num(section, "seed", 0.0))
+	if mine_seed == 0:
+		# 舊存檔沒有種子：配一個新的（舊圖本來就存不下來）。
+		mine_seed = _rng.randi() | 1
+
+	column_depth.clear()
+	var saved_cols: Variant = section.get("cols", [])
+	if typeof(saved_cols) == TYPE_ARRAY:
+		for item: Variant in (saved_cols as Array):
+			column_depth.append(maxi(0, int(float(item))))
+	while column_depth.size() < width:
+		column_depth.append(0)
+	if column_depth.size() > width:
+		column_depth.resize(width)
+
+	max_depth_reached = maxi(0, int(_num(section, "max_depth", float(get_deepest_dug() + 1))))
+	total_ore_mined = maxi(0, int(_num(section, "total_ore", 0.0)))
 
 	_digs_since_tool = maxi(0, int(_num(section, "digs_since_tool", 0.0)))
 	_rows_since_tool = maxi(0, int(_num(section, "rows_since_tool", 0.0)))
-	_deepest_row_counted = int(_num(section, "deepest_counted", -1.0))
-	if _deepest_row_counted < 0:
-		_deepest_row_counted = get_deepest_dug()
 
 	energy = clampf(_num(section, "energy", energy_max), 0.0, energy_max)
 	_last_energy_ts = _num(section, "energy_ts", _now())
@@ -988,15 +971,17 @@ func _push_save_section() -> void:
 	if _gm == null:
 		return
 
-	var dug_list: Array = []
-	for k: Variant in dug.keys():
-		dug_list.append(str(k))
+	var cols: Array = []
+	for i: int in range(column_depth.size()):
+		cols.append(int(column_depth[i]))
 
 	var payload := {
-		"dug": dug_list,
+		"seed": mine_seed,
+		"cols": cols,
+		"max_depth": max_depth_reached,
+		"total_ore": total_ore_mined,
 		"digs_since_tool": _digs_since_tool,
 		"rows_since_tool": _rows_since_tool,
-		"deepest_counted": _deepest_row_counted,
 		"energy": energy,
 		"energy_ts": _last_energy_ts,
 		"day_id": day_id,
@@ -1016,22 +1001,21 @@ func _push_save_section() -> void:
 # 進度查詢（給 UI 顯示成就／統計）
 # ============================================================================
 
+## 已挖格數（給統計／成就用）。
 func get_dug_count() -> int:
-	return dug.size()
+	var total := 0
+	for d: int in column_depth:
+		total += d
+	return total
 
 
-func get_total_cells() -> int:
-	return width * depth
+## 歷史累計挖到的礦石（掛機頁顯示）。
+func get_total_ore_mined() -> int:
+	return total_ore_mined
 
 
-func get_deepest_dug() -> int:
-	var deepest := -1
-	for k: Variant in dug.keys():
-		var parts: PackedStringArray = str(k).split(",")
-		if parts.size() != 2:
-			continue
-		deepest = maxi(deepest, int(parts[1]))
-	return deepest
+func get_max_depth_reached() -> int:
+	return max_depth_reached
 
 
 # ============================================================================
@@ -1049,6 +1033,10 @@ func _now() -> float:
 func _day_id() -> String:
 	var date := Time.get_datetime_dict_from_unix_time(int(_now()))
 	return "%04d-%02d-%02d" % [int(date["year"]), int(date["month"]), int(date["day"])]
+
+
+func _mine_data() -> Node:
+	return get_node_or_null("/root/MineData")
 
 
 func _dict(source: Dictionary, key: String) -> Dictionary:

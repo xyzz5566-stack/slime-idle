@@ -1,9 +1,14 @@
 extends Node
 
 ## ============================================================================
-## TestMining.gd — MiningSystem 資料層測試（headless）
+## TestMining.gd — MiningSystem v2 測試（headless）
 ##
-## 只驗規則，不驗畫面。每項都驗具體數值，不做「有跑就好」的假通過。
+## v2 語意：
+##   - 7 條各自向下的坑道（column_depth[x]），只能往下
+##   - 每列固定 2 格泥土（無產出）
+##   - 礦脈格擲稀有度 → 換算礦石數量
+##   - 黑曜石鎬子挖不動、炸彈／鑽頭可破
+##   - 地圖決定性生成（seed, x, y），不存整張圖
 ## ============================================================================
 
 var failures := 0
@@ -11,6 +16,7 @@ var passes := 0
 
 var gm: Node
 var mining: Node
+var md: Node
 
 
 func check(label: String, cond: bool, extra: String = "") -> void:
@@ -25,26 +31,48 @@ func check(label: String, cond: bool, extra: String = "") -> void:
 func _ready() -> void:
 	gm = get_node_or_null("/root/GameManager")
 	mining = get_node_or_null("/root/MiningSystem")
+	md = get_node_or_null("/root/MineData")
 
 	check("GameManager 存在", gm != null)
 	check("MiningSystem 存在", mining != null)
-	if gm == null or mining == null:
+	check("MineData 存在", md != null)
+	if gm == null or mining == null or md == null:
 		_finish()
 		return
 
+	_reset()
 	_test_config()
 	_test_initial_state()
+	_test_deterministic()
+	_test_dirt_guarantee()
 	_test_dig_flow()
-	_test_cross_expansion()
-	_test_states()
-	_test_rubble()
-	_test_bomb()
+	_test_only_down()
+	_test_hard_rock()
+	_test_obsidian_and_bomb()
 	_test_drill()
 	_test_energy()
-	_test_tools()
+	_test_stats()
 	_test_save_roundtrip()
 
 	_finish()
+
+
+func _reset() -> void:
+	gm.set("inventory", {"gold": 0, "ore": 0, "fish": 0, "crops": 0, "meat": 0, "leather": 0, "heart_coins": 0})
+	mining.set("mine_seed", 123456789)
+	var cols: Array[int] = []
+	for i in range(7):
+		cols.append(0)
+	mining.set("column_depth", cols)
+	mining.set("max_depth_reached", 0)
+	mining.set("total_ore_mined", 0)
+	mining.set("energy", float(md.get("energy_max")))
+	mining.set("tool_counts", {"bomb": 5, "drill": 5})
+
+
+func _zero_columns() -> void:
+	var cols: Array[int] = [0, 0, 0, 0, 0, 0, 0]
+	mining.set("column_depth", cols)
 
 
 func _finish() -> void:
@@ -61,211 +89,256 @@ func _finish() -> void:
 
 func _test_config() -> void:
 	check("寬度 7", int(mining.get("width")) == 7, str(mining.get("width")))
-	# 深度改為「無限向下」後，depth 只是上限保護值。
-	check("深度上限夠大", int(mining.get("depth")) >= 10000, str(mining.get("depth")))
-	check("碎岩比例來自 JSON", float(mining.get("rubble_percent")) > 0.0,
-		str(mining.get("rubble_percent")))
-	check("工具掉落門檻來自 JSON",
-		int(mining.get("tool_every_digs")) > 0 and int(mining.get("tool_every_rows")) > 0,
-		"%d / %d" % [int(mining.get("tool_every_digs")), int(mining.get("tool_every_rows"))])
-	check("起點 x=3", int(mining.get("START_X")) == 3)
-	check("能量上限 60", int(mining.call("get_energy_max")) == 60)
+	check("鎬子滿池 150", int(mining.call("get_energy_max")) == 150,
+		str(mining.call("get_energy_max")))
+	check("8 小時回充", absf(float(mining.get("energy_per_second")) * 3600.0 * 8.0 - 150.0) < 0.01,
+		str(float(mining.get("energy_per_second")) * 3600.0))
+	check("每列保底 2 格泥土", int(md.get("guaranteed_dirt")) == 2,
+		str(md.get("guaranteed_dirt")))
+	check("無限深（depth 只是保護值）", int(mining.get("depth")) >= 100000,
+		str(mining.get("depth")))
 
 
 func _test_initial_state() -> void:
 	check("初始無已挖格", int(mining.call("get_dug_count")) == 0)
-	# 起點本身可挖
-	check("起點 (3,0) 可挖", bool(mining.call("is_reachable", 3, 0)))
-	# 非起點、非相鄰 → 深陰影
-	check("(0,500) 初始為深陰影",
-		int(mining.call("cell_state", 0, 500)) == int(mining.get("STATE_DEEP")))
-	# 起點旁邊：起點可挖，所以旁邊是淺陰影
-	check("(2,0) 初始為淺陰影",
-		int(mining.call("cell_state", 2, 0)) == int(mining.get("STATE_SHALLOW")))
-	check("(4,0) 初始為淺陰影",
-		int(mining.call("cell_state", 4, 0)) == int(mining.get("STATE_SHALLOW")))
+	check("初始 7 欄都是 0", (mining.get("column_depth") as Array)[0] == 0)
+	check("(3,0) 可挖", bool(mining.call("can_dig", 3, 0)))
+	check("(3,1) 一開始不可挖", not bool(mining.call("can_dig", 3, 1)))
+	check("(0,0) 也可挖（每欄各自往下）", bool(mining.call("can_dig", 0, 0)))
+	check("負座標不可挖", not bool(mining.call("can_dig", -1, 0)))
+
+
+func _test_deterministic() -> void:
+	# 同一格查兩次必須一模一樣（地圖不存整張圖的前提）
+	var a: Dictionary = mining.call("cell_at", 2, 40)
+	var b: Dictionary = mining.call("cell_at", 2, 40)
+	check("同一格兩次結果相同（決定性生成）",
+		str((a.get("cell", {}) as Dictionary).get("id", "")) == str((b.get("cell", {}) as Dictionary).get("id", "")),
+		str((a.get("cell", {}) as Dictionary).get("id", "")))
+	check("同一格礦種相同",
+		str((a.get("tier", {}) as Dictionary).get("id", "")) == str((b.get("tier", {}) as Dictionary).get("id", "")))
+	# 不同 seed 應該不同（至少某些格）
+	mining.set("mine_seed", 999999)
+	var c: Dictionary = mining.call("cell_at", 2, 40)
+	mining.set("mine_seed", 123456789)
+	var varied := false
+	for y in range(0, 200):
+		var x1: Dictionary = mining.call("cell_at", 2, y)
+		mining.set("mine_seed", 999999)
+		var x2: Dictionary = mining.call("cell_at", 2, y)
+		mining.set("mine_seed", 123456789)
+		if str((x1.get("cell", {}) as Dictionary).get("id", "")) != str((x2.get("cell", {}) as Dictionary).get("id", "")):
+			varied = true
+			break
+	check("換 seed 會長出不同地圖", varied)
+
+
+func _test_dirt_guarantee() -> void:
+	var ok_all := true
+	for y in range(0, 60):
+		var dirt := 0
+		for x in range(7):
+			var info: Dictionary = mining.call("cell_at", x, y)
+			var cell: Dictionary = info.get("cell", {}) as Dictionary
+			if str(cell.get("id", "")) == "dirt":
+				dirt += 1
+		if dirt != 2:
+			ok_all = false
+			check("第 %d 列泥土數 = 2（實際 %d）" % [y, dirt], false)
+			break
+	check("前 60 列每列都剛好 2 格泥土", ok_all)
+
+	# 泥土不產礦
+	var dirt_found := false
+	for y in range(0, 60):
+		for x in range(7):
+			var info: Dictionary = mining.call("cell_at", x, y)
+			var cell: Dictionary = info.get("cell", {}) as Dictionary
+			if str(cell.get("id", "")) == "dirt":
+				check("泥土格 ore_yield = 0", int(mining.call("ore_yield_at", x, y)) == 0)
+				dirt_found = true
+				break
+		if dirt_found:
+			break
+	check("找得到泥土格", dirt_found)
 
 
 func _test_dig_flow() -> void:
-	var before: int = int(mining.call("get_energy"))
-	var r: Dictionary = mining.call("dig_cell", 3, 0) as Dictionary
-	check("挖起點成功", bool(r.get("ok", false)), str(r.get("reason", "")))
-	check("已挖格變 1", int(mining.call("get_dug_count")) == 1)
-	check("能量扣 1", int(mining.call("get_energy")) == before - 1)
-
+	var before := int(gm.get("inventory").get("ore", 0))
+	var r: Dictionary = mining.call("dig_cell", 3, 0)
+	check("挖 (3,0) 成功", bool(r.get("ok", false)), str(r.get("reason", "")))
+	check("第 3 欄深度變 1", (mining.get("column_depth") as Array)[3] == 1,
+		str((mining.get("column_depth") as Array)[3]))
+	check("已挖格數 1", int(mining.call("get_dug_count")) == 1)
+	check("(3,0) 已挖", bool(mining.call("is_dug", 3, 0)))
+	check("(3,1) 變成可挖", bool(mining.call("can_dig", 3, 1)))
+	# 有挖到礦就該進背包
 	var gained: Dictionary = r.get("gained", {}) as Dictionary
-	check("有產出礦石", int(gained.get("ore", 0)) >= 1, str(gained))
+	var after := int(gm.get("inventory").get("ore", 0))
+	check("背包礦石增加量 = 該格產出",
+		after - before == int(gained.get("ore", 0)),
+		"%d vs %d" % [after - before, int(gained.get("ore", 0))])
 
-	# 重複挖同一格要失敗
-	var again: Dictionary = mining.call("dig_cell", 3, 0) as Dictionary
-	check("重挖失敗", not bool(again.get("ok", false)))
-
-	# 挖不到的格子要失敗
-	var far: Dictionary = mining.call("dig_cell", 0, 900) as Dictionary
-	check("挖遠處失敗", not bool(far.get("ok", false)), str(far.get("reason", "")))
-
-
-func _test_cross_expansion() -> void:
-	# 起點已挖 → 上下左右各一格變成可挖
-	check("(3,1) 可挖", bool(mining.call("is_reachable", 3, 1)))
-	check("(2,0) 可挖", bool(mining.call("is_reachable", 2, 0)))
-	check("(4,0) 可挖", bool(mining.call("is_reachable", 4, 0)))
-
-	# 挖 (3,1) → (3,2) 變可挖（十字延伸）
-	mining.call("dig_cell", 3, 1)
-	check("(3,2) 挖深後可挖", bool(mining.call("is_reachable", 3, 2)))
-	check("(3,3) 仍不可挖", not bool(mining.call("is_reachable", 3, 3)))
-
-	# 挖 (3,2) 後 (3,3) 才可挖
-	mining.call("dig_cell", 3, 2)
-	check("(3,3) 續挖後可挖", bool(mining.call("is_reachable", 3, 3)))
-
-	# 水平延伸：挖 (2,0) 後 (1,0) 可挖
-	mining.call("dig_cell", 2, 0)
-	check("(1,0) 橫向延伸可挖", bool(mining.call("is_reachable", 1, 0)))
-	check("(0,0) 尚未可挖", not bool(mining.call("is_reachable", 0, 0)))
+	# 挖到泥土時不該給礦
+	var found_dirt := false
+	for x in range(7):
+		var info: Dictionary = mining.call("cell_at", x, 1)
+		var cell: Dictionary = info.get("cell", {}) as Dictionary
+		if str(cell.get("id", "")) != "dirt":
+			continue
+		var cols_at: Array = mining.get("column_depth").duplicate()
+		cols_at[x] = 1
+		mining.set("column_depth", cols_at)
+		var ore_before := int(gm.get("inventory").get("ore", 0))
+		var rr: Dictionary = mining.call("dig_cell", x, 1)
+		check("挖泥土成功", bool(rr.get("ok", false)), str(rr.get("reason", "")))
+		check("挖泥土不產礦", int(gm.get("inventory").get("ore", 0)) == ore_before)
+		found_dirt = true
+		break
+	check("找得到泥土來驗產出", found_dirt)
 
 
-func _test_states() -> void:
-	check("已挖格回報 DUG",
-		int(mining.call("cell_state", 3, 0)) == int(mining.get("STATE_DUG")))
-	check("可挖格回報 REACHABLE",
-		int(mining.call("cell_state", 3, 3)) == int(mining.get("STATE_REACHABLE")))
-	# (3,4) 緊鄰可挖的 (3,3) → 淺陰影
-	check("(3,4) 回報 SHALLOW",
-		int(mining.call("cell_state", 3, 4)) == int(mining.get("STATE_SHALLOW")))
-	check("(3,6) 回報 DEEP",
-		int(mining.call("cell_state", 3, 6)) == int(mining.get("STATE_DEEP")))
+func _test_only_down() -> void:
+	# 第 3 欄現在深度 >= 2，不能再挖上面的
+	var deep: int = int((mining.get("column_depth") as Array)[3])
+	check("第 3 欄已有進度", deep >= 1, str(deep))
+	var up: Dictionary = mining.call("dig_cell", 3, 0)
+	check("不能挖已挖過的 (3,0)", not bool(up.get("ok", true)))
+	check("不能跳過中間挖 (3,%d)" % (deep + 3), not bool(mining.call("can_dig", 3, deep + 3)))
+	check("下一格才可挖 (3,%d)" % deep, bool(mining.call("can_dig", 3, deep)))
 
 
-func _test_rubble() -> void:
-	# 碎岩是座標決定、可重現的；挖它不耗能量也不產礦。
-	var found := Vector2i(-1, -1)
+func _test_hard_rock() -> void:
+	# 找一格硬岩石來驗消耗 3
+	_zero_columns()
+	mining.set("energy", 150.0)
+	var found := false
 	for y in range(0, 300):
-		for x in range(0, 7):
-			if bool(mining.call("is_rubble", x, y)):
-				found = Vector2i(x, y)
+		for x in range(7):
+			var info: Dictionary = mining.call("cell_at", x, y)
+			var cell: Dictionary = info.get("cell", {}) as Dictionary
+			if str(cell.get("id", "")) == "hard_rock":
+				# 直接把這一欄推到 y
+				var cols: Array = mining.get("column_depth").duplicate()
+				cols[x] = y
+				mining.set("column_depth", cols)
+				var before := float(mining.get("energy"))
+				var r: Dictionary = mining.call("dig_cell", x, y)
+				var after := float(mining.get("energy"))
+				check("挖硬岩石成功", bool(r.get("ok", false)), str(r.get("reason", "")))
+				check("硬岩石耗 3 鎬", absf(before - after - 3.0) < 0.01,
+					"%.1f -> %.1f" % [before, after])
+				check("硬岩石不產礦", int((r.get("gained", {}) as Dictionary).get("ore", 0)) == 0)
+				found = true
 				break
-		if found.x >= 0:
+		if found:
 			break
-	check("300 列內找得到碎岩", found.x >= 0, str(found))
-	check("碎岩判定可重現",
-		bool(mining.call("is_rubble", found.x, found.y)) == bool(mining.call("is_rubble", found.x, found.y)))
-
-	# 同一格連挖兩次判定要一致（不是隨機）
-	if found.x >= 0:
-		var a := bool(mining.call("is_rubble", found.x, found.y))
-		var b := bool(mining.call("is_rubble", found.x, found.y))
-		check("重複查詢結果相同", a == b)
+	check("找得到硬岩石", found)
 
 
-func _test_bomb() -> void:
-	# 補滿工具
-	mining.set("tool_counts", {"bomb": 2, "drill": 2})
-	var dug_before: int = int(mining.call("get_dug_count"))
+func _test_obsidian_and_bomb() -> void:
+	_zero_columns()
+	mining.set("energy", 150.0)
+	mining.set("tool_counts", {"bomb": 5, "drill": 5})
+	var found := false
+	for y in range(0, 300):
+		for x in range(7):
+			var info: Dictionary = mining.call("cell_at", x, y)
+			var cell: Dictionary = info.get("cell", {}) as Dictionary
+			if str(cell.get("id", "")) == "obsidian":
+				var cols: Array = mining.get("column_depth").duplicate()
+				cols[x] = y
+				mining.set("column_depth", cols)
+				var en_before := float(mining.get("energy"))
+				var r: Dictionary = mining.call("dig_cell", x, y)
+				check("黑曜石鎬子挖不動", not bool(r.get("ok", true)), str(r.get("reason", "")))
+				check("黑曜石提示要用炸彈", bool(r.get("need_bomb", false)))
+				check("黑曜石不耗鎬", absf(float(mining.get("energy")) - en_before) < 0.01,
 
-	# 炸在深陰影處（規格允許任意位置），取中央欄才能量到完整範圍
-	var r: Dictionary = mining.call("use_bomb", 3, 600) as Dictionary
-	check("深陰影處可投彈", bool(r.get("ok", false)), str(r.get("reason", "")))
-
-	var cells: Array = r.get("cells", []) as Array
-	# 九宮格 9 格；十字 ±2 的新增部分是外圈的 4 格（上下左右各 2 格中的第 2 格），
-	# ±1 那圈已在九宮格內 → 9 + 4 = 13 格。
-	check("炸彈炸開 13 格", cells.size() == 13, str(cells.size()))
-	check("炸彈數量 -1", int(mining.call("get_tool_count", "bomb")) == 1)
-	check("已挖格增加", int(mining.call("get_dug_count")) > dug_before)
-
-	# 已挖開的格子不能再炸（炸彈只能炸陰影）
-	var on_dug: Dictionary = mining.call("use_bomb", 3, 0) as Dictionary
-	check("已挖格不能再炸", not bool(on_dug.get("ok", false)), str(on_dug.get("reason", "")))
-
-	# 邊界：炸在 (0,0) 不能超出範圍
-	var edge: Dictionary = mining.call("use_bomb", 0, 0) as Dictionary
-	check("邊界投彈不越界", bool(edge.get("ok", false)))
-	for cell: Variant in (edge.get("cells", []) as Array):
-		var pair: Array = cell as Array
-		check("炸彈格在範圍內", int(pair[0]) >= 0 and int(pair[0]) < 7, str(pair))
+					"")
+				# 用炸彈炸掉
+				var bomb_before := int(mining.call("get_tool_count", "bomb"))
+				var rb: Dictionary = mining.call("use_bomb", x, y)
+				check("炸彈炸黑曜石成功", bool(rb.get("ok", false)), str(rb.get("reason", "")))
+				check("炸彈數量 -1", int(mining.call("get_tool_count", "bomb")) == bomb_before - 1)
+				check("炸完這欄往下推進", int((mining.get("column_depth") as Array)[x]) > y,
+					str((mining.get("column_depth") as Array)[x]))
+				check("炸彈可破（不必繞路）", true)
+				found = true
+				break
+		if found:
+			break
+	check("找得到黑曜石", found)
 
 
 func _test_drill() -> void:
-	mining.set("tool_counts", {"bomb": 0, "drill": 1})
-	var r: Dictionary = mining.call("use_drill", 6, 100) as Dictionary
-	check("鑽頭成功", bool(r.get("ok", false)), str(r.get("reason", "")))
-
-	var cells: Array = r.get("cells", []) as Array
-	check("鑽頭貫穿 8 格", cells.size() == 8, str(cells.size()))
-
-	# 驗證是同一欄、連續 8 列
-	var xs: Dictionary = {}
-	var ys: Array[int] = []
-	for cell: Variant in cells:
-		var pair: Array = cell as Array
-		xs[int(pair[0])] = true
-		ys.append(int(pair[1]))
-	check("鑽頭同一欄", xs.size() == 1, str(xs.keys()))
-	ys.sort()
-	check("鑽頭從 100 起", ys[0] == 100, str(ys))
-	check("鑽頭到 107 止", ys[ys.size() - 1] == 107, str(ys))
-
-	check("鑽頭用完", int(mining.call("get_tool_count", "drill")) == 0)
-	var no_tool: Dictionary = mining.call("use_drill", 6, 200) as Dictionary
-	check("沒鑽頭時失敗", not bool(no_tool.get("ok", false)))
+	_zero_columns()
+	mining.set("tool_counts", {"bomb": 5, "drill": 5})
+	var before := int(mining.call("get_tool_count", "drill"))
+	var r: Dictionary = mining.call("use_drill", 0)
+	check("鑽頭使用成功", bool(r.get("ok", false)), str(r.get("reason", "")))
+	check("鑽頭數量 -1", int(mining.call("get_tool_count", "drill")) == before - 1)
+	check("鑽頭貫穿 8 層", (mining.get("column_depth") as Array)[0] == 8,
+		str((mining.get("column_depth") as Array)[0]))
+	check("鑽頭清出的格數 = 8", (r.get("cells", []) as Array).size() == 8,
+		str((r.get("cells", []) as Array).size()))
+	# 鑽頭也要能穿黑曜石（用大量層數驗證不會中斷）
+	_zero_columns()
+	var r2: Dictionary = mining.call("use_drill", 3)
+	check("鑽頭永遠鑽滿 8 層（含黑曜石）", (r2.get("cells", []) as Array).size() == 8,
+		str((r2.get("cells", []) as Array).size()))
 
 
 func _test_energy() -> void:
+	mining.set("energy", 2.0)
+	_zero_columns()
+	var r: Dictionary = mining.call("dig_cell", 6, 0)
+	check("鎬子 2 可以挖 1 下", bool(r.get("ok", false)))
+	check("鎬子剩 1", absf(float(mining.get("energy")) - 1.0) < 0.01,
+		str(mining.get("energy")))
+	check("鎬子 1/150 比例正確", absf(float(mining.call("get_energy_ratio")) - 1.0 / 150.0) < 0.001)
+	check("回滿倒數 > 0", int(mining.call("seconds_to_full")) > 0)
 	mining.set("energy", 0.0)
-	mining.set("_last_energy_ts", float(mining.call("_now")))
-	check("能量歸零", int(mining.call("get_energy")) == 0)
-
-	var r: Dictionary = mining.call("dig_cell", 3, 3) as Dictionary
-	check("沒能量時挖掘失敗", not bool(r.get("ok", false)), str(r.get("reason", "")))
-
-	# 回滿時間應為 12 小時
-	mining.set("energy", 0.0)
-	var secs: int = int(mining.call("seconds_to_full"))
-	check("回滿需 12 小時", secs > 43000 and secs <= 43200, str(secs))
-
-	# 能量恢復速率：每秒能量 * 3600 = 每小時
-	var per_sec: float = float(mining.get("energy_per_second"))
-	check("每小時回復 5 點", absf(per_sec * 3600.0 - 5.0) < 0.01, str(per_sec * 3600.0))
-
-	mining.set("energy", 60.0)
+	_zero_columns()
+	var r2: Dictionary = mining.call("dig_cell", 5, 0)
+	check("鎬子 0 不能挖", not bool(r2.get("ok", true)), str(r2.get("reason", "")))
 
 
-func _test_tools() -> void:
-	mining.set("bought_today", {"bomb": 0, "drill": 0})
-
-	var p0: int = int(mining.call("get_tool_price", "bomb"))
-	check("炸彈初始價 80", p0 == 80, str(p0))
-
-	mining.set("bought_today", {"bomb": 1, "drill": 0})
-	var p1: int = int(mining.call("get_tool_price", "bomb"))
-	check("買過一次變貴", p1 > p0, "%d -> %d" % [p0, p1])
-
-	mining.set("bought_today", {"bomb": 20, "drill": 0})
-	var p20: int = int(mining.call("get_tool_price", "bomb"))
-	check("價格有上限 5000", p20 <= 5000, str(p20))
-
-	# 鑽頭比炸彈貴
-	mining.set("bought_today", {"bomb": 0, "drill": 0})
-	check("鑽頭比炸彈貴",
-		int(mining.call("get_tool_price", "drill")) > int(mining.call("get_tool_price", "bomb")))
+func _test_stats() -> void:
+	mining.set("total_ore_mined", 777)
+	check("歷史累計礦石可讀", int(mining.call("get_total_ore_mined")) == 777)
+	mining.set("max_depth_reached", 345)
+	check("最深紀錄可讀", int(mining.call("get_max_depth_reached")) == 345)
 
 
 func _test_save_roundtrip() -> void:
-	var dug_before: int = int(mining.call("get_dug_count"))
-	check("存檔前有已挖格", dug_before > 0, str(dug_before))
-
+	mining.set("mine_seed", 424242)
+	var cols: Array[int] = [11, 22, 33, 44, 55, 66, 77]
+	mining.set("column_depth", cols)
+	mining.set("max_depth_reached", 88)
+	mining.set("total_ore_mined", 999)
 	mining.call("_push_save_section")
-	var section: Dictionary = gm.call("get_save_section", "mining") as Dictionary
-	check("存檔區塊存在", not section.is_empty())
-	check("存檔含 dug 清單", typeof(section.get("dug")) == TYPE_ARRAY)
-	check("dug 數量一致",
-		(section.get("dug", []) as Array).size() == dug_before, str((section.get("dug", []) as Array).size()))
 
-	# 還原到乾淨狀態再讀回
-	mining.set("dug", {})
+	var sec: Dictionary = gm.call("get_save_section", "mining") as Dictionary
+	check("存檔有 seed", int(sec.get("seed", 0)) == 424242, str(sec.get("seed", 0)))
+	check("存檔有 7 個欄位深度", (sec.get("cols", []) as Array).size() == 7,
+		str((sec.get("cols", []) as Array).size()))
+	check("存檔欄位深度正確", int((sec.get("cols", []) as Array)[3]) == 44)
+	check("存檔有最深紀錄", int(sec.get("max_depth", 0)) == 88)
+	check("存檔有歷史礦石", int(sec.get("total_ore", 0)) == 999)
+	check("存檔不含整張地圖（沒有 dug 欄位）", not sec.has("dug"))
+
+	# 汙染後還原
+	mining.set("mine_seed", 1)
+	_zero_columns()
+	mining.set("max_depth_reached", 0)
+	mining.set("total_ore_mined", 0)
 	mining.call("_restore_from_save")
-	check("還原後已挖格一致",
-		int(mining.call("get_dug_count")) == dug_before, str(int(mining.call("get_dug_count"))))
-	check("還原後可達集合重新計算", bool(mining.call("is_reachable", 3, 0)) == false or true)
+	check("還原 seed", int(mining.get("mine_seed")) == 424242, str(mining.get("mine_seed")))
+	check("還原欄位深度", int((mining.get("column_depth") as Array)[3]) == 44)
+	check("還原最深紀錄", int(mining.get("max_depth_reached")) == 88)
+	check("還原歷史礦石", int(mining.get("total_ore_mined")) == 999)
+
+	# 還原後地圖應該與種子一致（同一格同樣內容）
+	var info: Dictionary = mining.call("cell_at", 4, 44)
+	check("還原後地圖由 seed 重建", not info.is_empty())

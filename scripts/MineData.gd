@@ -175,6 +175,20 @@ func roll_tier(depth: int, rng: RandomNumberGenerator) -> Dictionary:
 	return tiers[tiers.size() - 1]
 
 
+## 目前深度「最可能」挖到的礦種（給 UI 顯示當前礦脈名）。
+func tier_for_depth(depth: int) -> Dictionary:
+	var weights := tier_weights(depth)
+	var best := -1
+	var best_w := 0.0
+	for i: int in range(weights.size()):
+		if weights[i] > best_w:
+			best_w = weights[i]
+			best = i
+	if best < 0:
+		return tiers[0] if not tiers.is_empty() else {}
+	return tiers[best]
+
+
 func tier_by_id(id: String) -> Dictionary:
 	for t: Dictionary in tiers:
 		if str(t.get("id", "")) == id:
