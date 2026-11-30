@@ -7,7 +7,7 @@ extends UIPage
 ## 資料全來自 MiningSystem，本頁不自己算產出或扣資源。
 ## ============================================================================
 
-const VISIBLE_ROWS: int = 7
+
 
 var _mining: Node = null
 var _grid: Control = null
@@ -99,25 +99,9 @@ func _build_grid_card() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
-	# 上／下捲動按鈕（手機上比滑動可靠，滑動另外也支援）
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 10)
-	box.add_child(nav)
-
-	var up := UIStyle.button("▲ 上層", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	up.pressed.connect(func() -> void: _scroll(-VISIBLE_ROWS))
-	nav.add_child(up)
-
-	var down := UIStyle.button("▼ 下層", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	down.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	down.pressed.connect(func() -> void: _scroll(VISIBLE_ROWS))
-	nav.add_child(down)
-
-
 	_grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
 	_grid.set("system", _mining)
-	_grid.custom_minimum_size = Vector2(0, 600)
+	_grid.custom_minimum_size = Vector2(0, 640)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.connect("cell_pressed", _on_cell_pressed)
 	box.add_child(_grid)
@@ -127,9 +111,7 @@ func _build_grid_card() -> void:
 	box.add_child(_hint_label)
 
 
-func _scroll(delta_rows: int) -> void:
-	if _grid != null:
-		_grid.call("scroll_rows", delta_rows)
+
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +330,7 @@ func _on_cell_pressed(x: int, y: int) -> void:
 			else:
 				_report_gain(result.get("gained", {}))
 			if _grid != null:
-				_grid.call("follow_deepest")
+				_grid.queue_redraw()
 		"bomb":
 			var result: Dictionary = _mining.call("use_bomb", x, y) as Dictionary
 			if not bool(result.get("ok", false)):

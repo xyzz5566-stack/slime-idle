@@ -3,7 +3,9 @@
   "row": {
     "width": 7,
     "guaranteed_dirt": 2,
-    "_guaranteed_comment": "每列至少這麼多格是泥土（無資源）。其餘格子才參與 cell 擲骰。"
+    "_guaranteed_comment": "每列至少這麼多格是泥土（無資源）。其餘格子才參與 cell 擲骰。",
+    "visible_rows": 8,
+    "_visible_comment": "畫面一次顯示幾列。最下面那一列是「推進列」：挖開它（或炸彈／鑽頭碰到它）整個視窗才往下推一列。"
   },
   "cells": [
     {
@@ -46,7 +48,5 @@
     "max": 150,
     "refill_hours": 8,
     "cost_per_dig": 1
-  },
-  "keep_rows": 120,
-  "_keep_comment": "存檔只保留目前位置往下 keep_rows 列的已挖紀錄；更上面已無法回去，不保存以免存檔膨脹。"
+  }
 }

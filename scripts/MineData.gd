@@ -28,7 +28,7 @@ var guaranteed_dirt: int = 2
 var cells: Array[Dictionary] = []
 var energy_max: int = 150
 var refill_hours: float = 8.0
-var keep_rows: int = 120
+var visible_rows: int = 8
 
 var _loaded: bool = false
 
@@ -102,6 +102,7 @@ func _load_cells() -> void:
 		var r: Dictionary = row_cfg
 		row_width = maxi(1, int(_num(r, "width", float(row_width))))
 		guaranteed_dirt = clampi(int(_num(r, "guaranteed_dirt", float(guaranteed_dirt))), 0, row_width)
+		visible_rows = maxi(3, int(_num(r, "visible_rows", float(visible_rows))))
 
 	var list: Variant = data.get("cells", [])
 	if typeof(list) == TYPE_ARRAY:
@@ -127,7 +128,7 @@ func _load_cells() -> void:
 		energy_max = maxi(1, int(_num(e, "max", float(energy_max))))
 		refill_hours = maxf(0.1, _num(e, "refill_hours", refill_hours))
 
-	keep_rows = maxi(8, int(_num(data, "keep_rows", float(keep_rows))))
+
 
 
 # ---------------------------------------------------------------------------

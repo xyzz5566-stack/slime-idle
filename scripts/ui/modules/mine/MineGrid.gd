@@ -1,29 +1,24 @@
 extends Control
 
 ## ============================================================================
-## MineGrid.gd — 礦坑格狀視圖（自繪，v2）
+## MineGrid.gd — 礦坑格狀視圖（自繪，v2.1）
 ##
-## v2 的礦坑是「7 條各自向下的坑道」：
-##   每一欄有自己的深度 column_depth[x]，玩家選要往下挖哪一欄。
-##   畫面上只顯示目前視窗（VISIBLE_ROWS 列），以 top_y 為起點。
-##
-## 為什麼不用 7000 個 Button：7×1000 個 Control 會讓 Web 版明顯卡頓。
-## 這裡只畫可見視窗內的格子。
+## v2.1 的礦坑是「全場統一深度」的 7 × N 視窗：
+##   整張圖共用一個 map_top；玩家在視窗內自由探索（挖開相鄰格），
+##   只有挖到「最下面那一列（推進列）」時，整個視窗才往下推一列。
+##   所以這裡沒有自己的捲動狀態 —— 畫面完全跟著 MiningSystem.map_top 走。
 ## ============================================================================
 
 signal cell_pressed(x: int, y: int)
-signal view_changed(top_y: int)
-
-const VISIBLE_ROWS: int = 7
 
 const COLOR_DUG := Color("#1b2b36")
 const COLOR_REACHABLE := Color("#274b5f")
 const COLOR_DEEP := Color("#12222e")
 const COLOR_GRID := Color("#0b1720")
 const COLOR_OBSIDIAN := Color("#0f172a")
+const COLOR_BOTTOM_ROW := Color("#3b2f1f")
 
 var system: Node = null
-var top_y: int = 0
 var selected: Vector2i = Vector2i(-1, -1)
 var mode: String = "dig"
 
@@ -32,10 +27,22 @@ var _origin: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(0, 560)
+	custom_minimum_size = Vector2(0, 620)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = true
 	resized.connect(_recalc_layout)
+
+
+func _rows() -> int:
+	if system != null and system.has_method("get_visible_rows"):
+		return int(system.call("get_visible_rows"))
+	return 8
+
+
+func _top() -> int:
+	if system != null:
+		return int(system.get("map_top"))
+	return 0
 
 
 func _recalc_layout() -> void:
@@ -43,50 +50,18 @@ func _recalc_layout() -> void:
 	var h := size.y
 	if w <= 0.0 or h <= 0.0:
 		return
-	_cell_size = minf(w / 7.0, h / float(VISIBLE_ROWS))
+	var rows := _rows()
+	_cell_size = minf(w / 7.0, h / float(rows))
 	_origin = Vector2(
 		(w - _cell_size * 7.0) * 0.5,
-		(h - _cell_size * float(VISIBLE_ROWS)) * 0.5
+		(h - _cell_size * float(rows)) * 0.5
 	)
-
-
-func set_top_row(new_top: int) -> void:
-	var clamped := maxi(0, new_top)
-	if clamped == top_y:
-		return
-	top_y = clamped
-	view_changed.emit(top_y)
-	queue_redraw()
-
-
-func scroll_rows(delta_rows: int) -> void:
-	set_top_row(top_y + delta_rows)
-
-
-## 挖完一格後把視窗跟著往下帶（保持目標欄位可見）。
-func follow_deepest() -> void:
-	if system == null:
-		return
-	var deepest := int(system.call("get_deepest_dug"))
-	var target := deepest - VISIBLE_ROWS + 3
-	if target > top_y:
-		set_top_row(target)
-	elif deepest < top_y:
-		set_top_row(maxi(0, deepest - 2))
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if not mb.pressed:
-			return
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			scroll_rows(-1)
-			accept_event()
-			return
-		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			scroll_rows(1)
-			accept_event()
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			var hit := _cell_at(mb.position)
@@ -103,13 +78,14 @@ func _cell_at(pos: Vector2) -> Vector2i:
 	var local := pos - _origin
 	if local.x < 0.0 or local.y < 0.0:
 		return Vector2i(-1, -1)
-	if local.y >= _cell_size * float(VISIBLE_ROWS):
+	var rows := _rows()
+	if local.y >= _cell_size * float(rows):
 		return Vector2i(-1, -1)
 	var cx := int(floor(local.x / _cell_size))
 	var cy := int(floor(local.y / _cell_size))
 	if cx < 0 or cx > 6:
 		return Vector2i(-1, -1)
-	return Vector2i(cx, top_y + cy)
+	return Vector2i(cx, _top() + cy)
 
 
 func _draw() -> void:
@@ -120,22 +96,30 @@ func _draw() -> void:
 
 	draw_rect(Rect2(Vector2.ZERO, size), COLOR_GRID, true)
 
-	for cy in range(VISIBLE_ROWS):
-		var y := top_y + cy
+	var rows := _rows()
+	var top := _top()
+	var bottom := top + rows - 1
+
+	for cy in range(rows):
+		var y := top + cy
 		for cx in range(7):
 			var rect := Rect2(
 				_origin + Vector2(cx * _cell_size, cy * _cell_size),
 				Vector2(_cell_size, _cell_size)
 			)
-			_draw_cell(rect, cx, y)
+			_draw_cell(rect, cx, y, y == bottom)
 
-	_draw_depth_marker()
+	_draw_depth_marker(top, bottom)
 
 
-func _draw_cell(rect: Rect2, x: int, y: int) -> void:
+func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 	var inset := rect.grow(-1.5)
 	var dug_state := int(system.get("STATE_DUG"))
 	var reachable_state := int(system.get("STATE_REACHABLE"))
+
+	# 推進列：底色標記，讓玩家知道「挖到這裡就往下」
+	if is_bottom:
+		draw_rect(rect.grow(-0.5), COLOR_BOTTOM_ROW, true)
 
 	# 已挖過：暗色空洞
 	if bool(system.call("is_dug", x, y)):
@@ -148,7 +132,6 @@ func _draw_cell(rect: Rect2, x: int, y: int) -> void:
 	var tint := Color(str(system.call("cell_color", x, y)))
 
 	if state == reachable_state:
-		# 這一欄的下一格：可以點
 		draw_rect(inset, COLOR_REACHABLE.lerp(tint, 0.35), true)
 		draw_rect(inset, tint.lightened(0.15), false, 3.0)
 		var c := inset.get_center()
@@ -163,13 +146,11 @@ func _draw_cell(rect: Rect2, x: int, y: int) -> void:
 		if is_obsidian:
 			_draw_cross(inset, Color("#ef4444"))
 	else:
-		# 還沒到：看得出類型但不能點
 		draw_rect(inset, COLOR_DEEP.lerp(tint, 0.22), true)
 		if is_obsidian:
 			draw_rect(inset, COLOR_OBSIDIAN, true)
 			_draw_cross(inset, Color("#64748b"))
 
-	# 選取框
 	if selected.x == x and selected.y == y:
 		draw_rect(inset, Color("#ffd166"), false, 3.0)
 
@@ -180,12 +161,12 @@ func _draw_cross(rect: Rect2, color: Color) -> void:
 	draw_line(Vector2(m.position.x + m.size.x, m.position.y), Vector2(m.position.x, m.position.y + m.size.y), color, 2.0)
 
 
-func _draw_depth_marker() -> void:
+func _draw_depth_marker(top: int, bottom: int) -> void:
 	var font := UIStyle.get_font()
 	draw_string(
 		font,
 		_origin + Vector2(6, -6),
-		"%d m" % top_y,
+		"%d – %d m" % [top, bottom],
 		HORIZONTAL_ALIGNMENT_LEFT,
 		-1,
 		20,

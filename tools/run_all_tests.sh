@@ -28,7 +28,7 @@ run_scene() {
 	out=$("$GODOT" --headless --path "$dir" 2>&1)
 	local code=$?
 	local summary
-	summary=$(printf '%s\n' "$out" | grep -E "^=== (FAILURES|.*PASS)|^FAIL " | tail -12)
+	summary=$(printf '%s\n' "$out" | grep -E "^=== (FAILURES|RESULT|.*PASS)|^FAIL |ALL PASS" | tail -12)
 	printf '\n### %s (exit=%s)\n%s\n' "$name" "$code" "$summary"
 	if [ "$code" -ne 0 ] || printf '%s' "$out" | grep -q "^FAIL "; then
 		FAILED=$((FAILED + 1))
@@ -42,7 +42,7 @@ run_s() {
 	out=$("$GODOT" --headless --path "$dir" -s "$script" 2>&1)
 	local code=$?
 	local summary
-	summary=$(printf '%s\n' "$out" | grep -E "^=== |^FAIL |^OK|ALL PASS" | tail -12)
+	summary=$(printf '%s\n' "$out" | grep -E "^=== |^FAIL |^OK|ALL PASS|pass /" | tail -12)
 	printf '\n### %s (exit=%s)\n%s\n' "$name" "$code" "$summary"
 	if [ "$code" -ne 0 ] || printf '%s' "$out" | grep -q "^FAIL "; then
 		FAILED=$((FAILED + 1))
