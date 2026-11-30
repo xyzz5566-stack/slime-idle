@@ -32,14 +32,19 @@ func _build_body() -> void:
 	var slot_card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
 	content().add_child(slot_card)
 
+	# PanelContainer 只吃一個子節點，內容要先包一層 VBox 才不會互相覆蓋。
+	var slot_stack := VBoxContainer.new()
+	slot_stack.add_theme_constant_override("separation", 12)
+	slot_card.add_child(slot_stack)
+
 	_slot_box = VBoxContainer.new()
 	_slot_box.add_theme_constant_override("separation", 12)
-	slot_card.add_child(_slot_box)
+	slot_stack.add_child(_slot_box)
 
 	# 烹飪台格數：3 格免費，愛心幣擴到 9 格。
 	var expand_row := HBoxContainer.new()
 	expand_row.add_theme_constant_override("separation", 12)
-	slot_card.add_child(expand_row)
+	slot_stack.add_child(expand_row)
 
 	_slot_info = UIStyle.label("", 24, UIStyle.TEXT_MUTED)
 	_slot_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -52,15 +57,14 @@ func _build_body() -> void:
 
 	content().add_child(UIStyle.label("配方", 32, UIStyle.TEXT_MUTED))
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content().add_child(scroll)
-
+	# 整頁捲動就好：卡片內再嵌一層 ScrollContainer 會讓內層高度塌掉，
+	# 擴充列被裁在卡片邊界外（實際踩過的畫面）。
 	_recipe_box = VBoxContainer.new()
 	_recipe_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_recipe_box.add_theme_constant_override("separation", 12)
-	scroll.add_child(_recipe_box)
+	content().add_child(_recipe_box)
+
+	enable_scroll()
 
 
 func _process(_delta: float) -> void:
@@ -192,7 +196,7 @@ func _build_slot_row(index: int) -> Dictionary:
 	label_box.add_child(time_label)
 
 	var action_btn := UIStyle.button("—", UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, 28)
-	action_btn.custom_minimum_size = Vector2(200, 0)
+	action_btn.custom_minimum_size = Vector2(200, 76)
 	action_btn.disabled = true
 	action_btn.pressed.connect(_on_slot_action.bind(index))
 	row.add_child(action_btn)

@@ -26,6 +26,13 @@ func _ready() -> void:
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
 
+	# 截圖時不要被離線收益彈窗蓋住版面。
+	var gm_node := get_node_or_null("/root/GameManager")
+	if gm_node != null:
+		gm_node.set("offline_min_seconds_to_show", 99999999)
+		if gm_node.has_method("take_offline_report"):
+			gm_node.call("take_offline_report")
+
 	var root_script: Script = load("res://scripts/ui/UIRoot.gd")
 	ui = Control.new()
 	ui.set_script(root_script)
@@ -48,6 +55,9 @@ func _ready() -> void:
 	for _i in range(8):
 		await get_tree().process_frame
 
+	# 截圖工具不需要離線結算彈窗擋版面。
+	_clear_offline_popups(ui)
+
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 
@@ -55,6 +65,16 @@ func _ready() -> void:
 	var err := img.save_png(out_path)
 	print("SHOT ", out_path, " -> ", error_string(err), " size=", img.get_size())
 	get_tree().quit(0 if err == OK else 1)
+
+
+func _clear_offline_popups(node: Node) -> void:
+	var popup_script: Script = load("res://scripts/ui/modals/OfflineRewardPopup.gd")
+	for child in node.get_children():
+		if child.get_script() == popup_script:
+			node.remove_child(child)
+			child.queue_free()
+		else:
+			_clear_offline_popups(child)
 
 
 ## --stats=hp,atk,spd,crit：調戰力看版面。
