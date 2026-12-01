@@ -326,7 +326,7 @@ func _summary_of(reward: Variant) -> String:
 		var amount := int(dict[key])
 		if amount <= 0:
 			continue
-		parts.append("+%d %s" % [amount, _resource_name(str(key))])
+		parts.append("%d %s" % [amount, _resource_name(str(key))])
 	if parts.is_empty():
 		return "—"
 	return "、".join(parts)
@@ -446,7 +446,7 @@ func _refresh() -> void:
 			var got := _summary_of(login.get("reward", {}))
 			var card_txt := "（月卡加倍中）" if bool(login.get("card_active", false)) else ""
 			if bool(login.get("claimed_today", false)):
-				_login_label.text = "登入禮已發　連續 %d 天 / %d（上限 %d）　今天 +%s%s" % [
+				_login_label.text = "登入禮已發　連續 %d 天 / %d（上限 %d）　今天 %s%s" % [
 					streak, cycle, cap, got, card_txt,
 				]
 			else:

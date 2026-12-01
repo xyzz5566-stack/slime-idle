@@ -63,6 +63,37 @@ func _ready() -> void:
 	add_child(_grid)
 	resized.connect(_update_columns)
 
+	# ResourceDB 是 autoload，但 UI 可能比它先 _ready（實測 11 個 ResourceBar
+	# 全部在 definitions 還是空的時候就建好，於是整條資源列變成一條空白）。
+	# 所以先建好容器，等 registry 真的載入後再補 chips；已載入就直接補。
+	if _db != null and _db.has_signal("registry_loaded"):
+		_db.connect("registry_loaded", _on_registry_loaded)
+	if _db != null and (_db.get("definitions") as Dictionary).is_empty():
+		call_deferred("_populate")
+	else:
+		_populate()
+
+	if _gm != null and _gm.has_signal("inventory_changed"):
+		_gm.connect("inventory_changed", _on_inventory_changed)
+
+	_update_columns()
+	_refresh()
+
+
+func _on_registry_loaded() -> void:
+	_populate()
+	_refresh()
+
+
+## 建立每一項資源的 chip。可重複呼叫：先清空再加，避免 registry 補上時重複。
+func _populate() -> void:
+	if _grid == null:
+		return
+	if not _labels.is_empty():
+		return
+	if _db != null and (_db.get("definitions") as Dictionary).is_empty():
+		return
+
 	for key: String in _visible_keys():
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 5)
@@ -91,11 +122,7 @@ func _ready() -> void:
 		_chips[key] = chip
 		_grid.add_child(chip)
 
-	if _gm != null and _gm.has_signal("inventory_changed"):
-		_gm.connect("inventory_changed", _on_inventory_changed)
-
 	_update_columns()
-	_refresh()
 
 
 ## 依目前寬度與每一項的實際寬度決定欄數：能塞一列就一列，塞不下才換行。

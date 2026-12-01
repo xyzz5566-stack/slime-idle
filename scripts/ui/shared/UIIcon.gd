@@ -162,11 +162,23 @@ func _draw() -> void:
 		var font := UIStyle.get_bold_font() if UIStyle.has_cjk_font() else UIStyle.get_font()
 		var fs := UIStyle.fs(_font_size)
 		var width := font.get_string_size(_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		# 貼齊圓底內緣：文字底線留在 r*0.72 之內才不會被圓形邊界切掉。
-		var baseline := center.y + r * 0.52 + fs * 0.5
+		# 字太長就縮字，而不是讓它頂出圓外：三字標籤（史萊姆）在 112px 圓上
+		# 用原本字級會直接壓到圓弧外面，看起來像版面壞掉。
+		var limit := r * 1.54
+		if width > limit and width > 0.0:
+			fs = maxi(12, int(floor(float(fs) * limit / width)))
+			width = font.get_string_size(_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		# 垂直置中：底線從圓心往下推半個字高，字身才會落在圓的視覺中心。
+		var baseline := center.y + fs * 0.36
+		var text_pos := Vector2(center.x - width * 0.5, baseline)
+		# 先畫一層暗色位移當陰影：扇形底色偏亮時純深字會看不清楚。
 		draw_string(
-			font, Vector2(center.x - width * 0.5, baseline),
-			_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UIStyle.TEXT_DARK
+			font, text_pos + Vector2(0, 2),
+			_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.55)
+		)
+		draw_string(
+			font, text_pos,
+			_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UIStyle.TEXT_LIGHT
 		)
 
 
