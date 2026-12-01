@@ -199,11 +199,17 @@ func _refresh_plots() -> void:
 
 ## 尚未開墾的農地佔位格。
 func _build_locked_plot_cell(index: int) -> Control:
-	var btn := UIStyle.button("未開墾\n第 %d 格" % (index + 1), UIStyle.LOCKED, UIStyle.TEXT_MUTED, 22)
-	btn.custom_minimum_size = Vector2(0, 150)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.disabled = true
-	return btn
+	# Panel + Label，不用 disabled Button：引擎的 disabled 樣式是亮灰，
+	# 會蓋掉自訂色，讓六格未開墾比可用的空地更搶眼（實測）。
+	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
+	box.custom_minimum_size = Vector2(0, 150)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var label := UIStyle.label("未開墾\n第 %d 格" % (index + 1), 22, UIStyle.LOCKED)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	box.add_child(label)
+	return box
 
 
 ## 擴地列：顯示目前農地格數與下一塊價格。

@@ -187,6 +187,26 @@ func _rebuild_slots() -> void:
 		_slot_grid.add_child(cell["root"])
 		_slot_widgets.append(cell)
 
+	# 未購買的欄位也畫成灰格：只看得到 3 格時，玩家不會知道
+	# 「上限 9 格、擴充格往哪長」（農場頁同理，兩邊保持一致）。
+	var max_slots := int(_cooking.get("max_slot_count"))
+	for index in range(slots.size(), max_slots):
+		_slot_grid.add_child(_build_locked_slot(index))
+
+
+func _build_locked_slot(index: int) -> Control:
+	# 用 Panel + Label 而不是 disabled Button：Button 的 disabled 樣式是引擎
+	# 預設的亮灰，會蓋掉自訂色，六格擺起來反而比可用的空格更搶眼（實測）。
+	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
+	box.custom_minimum_size = Vector2(0, 150)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var label := UIStyle.label("未擴充\n第 %d 格" % (index + 1), 22, UIStyle.LOCKED)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	box.add_child(label)
+	return box
+
 
 ## 一格＝一顆大按鈕：只顯示菜名與倒數，其餘一律點開才看。
 ## 玩家掃一眼就知道哪格空著、哪格快好了，不必逐格讀小字。
