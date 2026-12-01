@@ -148,11 +148,20 @@ func _test_local_explore() -> void:
 	var r: Dictionary = mining.call("dig_cell", 3, 0)
 	check("挖 (3,0) 成功", bool(r.get("ok", false)), str(r.get("reason", "")))
 	check("(3,1) 變成可挖", bool(mining.call("can_dig", 3, 1)))
-	check("(3,2) 仍需上面的格", not bool(mining.call("can_dig", 3, 2)))
-	check("(0,1) 仍需上面的格", not bool(mining.call("can_dig", 0, 1)))
+	# v2.2：十字相鄰判定 —— (3,1) 與挖開的 (3,0) 上下相連，所以可挖；
+	# 但 (3,2) 與 (0,1) 四鄰都還沒通，仍然不行。
+	check("(3,2) 尚未連通", not bool(mining.call("can_dig", 3, 2)))
+	check("(0,1) 尚未連通", not bool(mining.call("can_dig", 0, 1)))
 	check("(2,0) 同排可直接挖（不用等旁邊）", bool(mining.call("can_dig", 2, 0)))
 	check("視窗沒有往下推（還沒碰推進列）", int(mining.get("map_top")) == 0,
 		str(mining.get("map_top")))
+
+	# 十字判定：挖開 (3,1) 後，(2,1) 的左鄰連通 → 可挖（舊版只能往下，這裡會是 false）
+	var side: Dictionary = mining.call("dig_cell", 3, 1)
+	check("挖 (3,1) 成功", bool(side.get("ok", false)), str(side.get("reason", "")))
+	check("(2,1) 側面連通可挖", bool(mining.call("can_dig", 2, 1)))
+	check("(4,1) 側面連通可挖", bool(mining.call("can_dig", 4, 1)))
+	check("(2,3) 四鄰未通不可挖", not bool(mining.call("can_dig", 2, 3)))
 
 	# 挖穿一整條到第 7 列（推進列）；遇到黑曜石就用炸彈破
 	for y in range(1, 8):

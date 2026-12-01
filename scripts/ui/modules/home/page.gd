@@ -64,12 +64,7 @@ func _build_slime_area() -> Control:
 	)
 	holder.add_child(btn)
 
-	_rank_label = UIStyle.label("排名 —", 30, UIStyle.TEXT_MUTED)
-	_rank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rank_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_rank_label.offset_top = -96.0
-	_rank_label.offset_bottom = -40.0
-	holder.add_child(_rank_label)
+	# 排名文字已移除：主頁只留史萊姆本體，數字資訊都收進「能力值」分頁。
 
 	return holder
 
@@ -129,7 +124,6 @@ func _build_level_card() -> Control:
 	_exp_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 13))
 	box.add_child(_exp_bar)
 
-	box.add_child(UIStyle.label("經驗只由戰鬥勝利提供，掃蕩給較少。", 24, UIStyle.TEXT_MUTED))
 	return card
 
 
@@ -236,21 +230,10 @@ func _refresh_carousel() -> void:
 
 
 func _refresh_offline_info() -> void:
-	if _offline_label == null or _gm == null:
+	if _offline_label == null:
 		return
-	var cap_seconds := 0.0
-	if _gm.has_method("get_offline_cap_seconds"):
-		cap_seconds = float(_gm.call("get_offline_cap_seconds"))
-	var cap_hours := cap_seconds / 3600.0
-
-	# 衰減規則也寫出來：玩家才不會以為「掛 12 小時就拿 12 小時」。
-	var decay_start := float(_gm.get("offline_decay_start_hours"))
-	var decay_end := float(_gm.get("offline_decay_end_hours"))
-
-	var text := "最多累積 %.0f 小時；戰鬥自動掃蕩、釣魚魚簍、農場與建築都會繼續運作。" % cap_hours
-	if decay_end > decay_start:
-		text += "　超過 %.0f 小時後收益遞減，%.0f 小時封頂。" % [decay_start, decay_end]
-	_offline_label.text = text
+	# 玩家不需要知道「上限幾小時」這種內部參數，只要知道離線時系統替他做了什麼。
+	_offline_label.text = "戰鬥自動掃蕩、魚簍自動捕魚、農場與建築持續生產、烹飪台繼續出菜。回來就能全部收下。"
 
 
 # ---------------------------------------------------------------------------

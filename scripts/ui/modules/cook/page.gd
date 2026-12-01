@@ -9,7 +9,7 @@ extends UIPage
 
 var _cooking: Node = null
 
-var _slot_box: VBoxContainer = null
+var _slot_grid: GridContainer = null
 var _recipe_box: VBoxContainer = null
 var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
@@ -37,9 +37,12 @@ func _build_body() -> void:
 	slot_stack.add_theme_constant_override("separation", 12)
 	slot_card.add_child(slot_stack)
 
-	_slot_box = VBoxContainer.new()
-	_slot_box.add_theme_constant_override("separation", 12)
-	slot_stack.add_child(_slot_box)
+	# 3 欄九宮格：跟農場用同一種框，玩家不必為了「第幾格」四處找按鈕。
+	_slot_grid = GridContainer.new()
+	_slot_grid.columns = 3
+	_slot_grid.add_theme_constant_override("h_separation", 10)
+	_slot_grid.add_theme_constant_override("v_separation", 10)
+	slot_stack.add_child(_slot_grid)
 
 	# 烹飪台格數：3 格免費，愛心幣擴到 9 格。
 	var expand_row := HBoxContainer.new()
@@ -169,42 +172,45 @@ func _on_rank_updated(_rank: int) -> void:
 # ============================================================================
 
 func _rebuild_slots() -> void:
-	for child in _slot_box.get_children():
+	for child in _slot_grid.get_children():
+		_slot_grid.remove_child(child)
 		child.queue_free()
 	_slot_widgets.clear()
 
 	if _cooking == null:
-		_slot_box.add_child(UIStyle.label("CookingSystem 未就緒", 28, UIStyle.CORAL))
+		_slot_grid.add_child(UIStyle.label("CookingSystem 未就緒", 28, UIStyle.CORAL))
 		return
 
 	var slots: Array = _cooking.get("slots")
 	for index in range(slots.size()):
-		_slot_widgets.append(_build_slot_row(index))
+		var cell := _build_slot_cell(index)
+		_slot_grid.add_child(cell["root"])
+		_slot_widgets.append(cell)
 
 
-func _build_slot_row(index: int) -> Dictionary:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+## 一格＝一張小卡：菜名／狀態／按鈕，高度固定，3 欄剛好塞滿 9 格。
+func _build_slot_cell(index: int) -> Dictionary:
+	var card := UIStyle.card_container(UIStyle.BG_DEEP, 12)
 
-	var label_box := VBoxContainer.new()
-	label_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label_box.add_theme_constant_override("separation", 2)
-	row.add_child(label_box)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	card.add_child(col)
 
-	var recipe_label := UIStyle.label("空閒", 30, UIStyle.TEXT_LIGHT)
-	label_box.add_child(recipe_label)
+	var recipe_label := UIStyle.label("空閒", 22, UIStyle.TEXT_MUTED)
+	recipe_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(recipe_label)
 
-	var time_label := UIStyle.label("點選下方配方開始烹飪", 22, UIStyle.TEXT_MUTED)
-	label_box.add_child(time_label)
+	var time_label := UIStyle.label("—", 18, UIStyle.TEXT_MUTED)
+	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(time_label)
 
-	var action_btn := UIStyle.button("—", UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, 28)
-	action_btn.custom_minimum_size = Vector2(200, 76)
-	action_btn.disabled = true
-	action_btn.pressed.connect(_on_slot_action.bind(index))
-	row.add_child(action_btn)
+	var btn := UIStyle.button("—", UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, 20)
+	btn.custom_minimum_size = Vector2(0, 66)
+	btn.disabled = true
+	btn.pressed.connect(_on_slot_action.bind(index))
+	col.add_child(btn)
 
-	_slot_box.add_child(row)
-	return {"root": row, "recipe_label": recipe_label, "time_label": time_label, "btn": action_btn}
+	return {"root": card, "recipe_label": recipe_label, "time_label": time_label, "btn": btn}
 
 
 func _on_slot_changed(_slot_index: int = -1, _recipe_id: String = "", _finish_at: float = 0.0) -> void:
@@ -216,7 +222,7 @@ func _on_slot_ready(slot_index: int, _recipe_id: String) -> void:
 	_update_slot_timers()
 	if slot_index >= 0 and slot_index < _slot_widgets.size():
 		var widget: Dictionary = _slot_widgets[slot_index]
-		(widget["time_label"] as Label).text = "完成！點擊收取"
+		(widget["time_label"] as Label).text = "完成"
 
 
 func _on_slot_collected(slot_index: int, report: Dictionary) -> void:
@@ -265,7 +271,8 @@ func _update_slot_timers() -> void:
 		if recipe_id.is_empty():
 			recipe_label.text = "空閒"
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			time_label.text = "點選下方配方開始烹飪"
+			time_label.text = "—"
+			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			btn.text = "—"
 			btn.disabled = true
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
@@ -277,7 +284,7 @@ func _update_slot_timers() -> void:
 
 		var ready := bool(_cooking.call("is_slot_ready", index))
 		if ready:
-			time_label.text = "完成！點擊收取"
+			time_label.text = "完成"
 			time_label.add_theme_color_override("font_color", UIStyle.MINT)
 			btn.text = "收取"
 			btn.disabled = false
@@ -285,10 +292,10 @@ func _update_slot_timers() -> void:
 			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
 		else:
 			var remaining := float(slot.get("finish_at", 0.0)) - now
-			time_label.text = "剩餘 " + UIStyle.fmt_clock(remaining)
+			time_label.text = UIStyle.fmt_clock(remaining)
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			var rush_cost := int(_cooking.call("get_rush_cost", index))
-			btn.text = ("加速 %d 心" % rush_cost) if rush_cost > 0 else "加速"
+			btn.text = ("%d 心" % rush_cost) if rush_cost > 0 else "加速"
 			btn.disabled = false
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI.lightened(0.10), UIStyle.TEXT_LIGHT)
 

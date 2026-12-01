@@ -301,6 +301,11 @@ func _on_claim_milestone(milestone_id: String) -> void:
 	_refresh()
 
 
+## 倍率顯示：2.0 印成 2、2.5 印成 2.5。
+func _fmt_mult(v: float) -> String:
+	return str(int(v)) if is_equal_approx(v, roundf(v)) else ("%.1f" % v)
+
+
 func _on_buy_card() -> void:
 	if _daily == null:
 		return
@@ -453,15 +458,15 @@ func _refresh() -> void:
 		var active := bool(card.get("active", false))
 		var price := int(card.get("price", 0))
 		var days := int(card.get("duration_days", 30))
-		var mult := int(card.get("multiplier", 2))
+		var mult := float(card.get("multiplier", 2.0))
 		var daily := int(card.get("daily_heart_coins", 0))
 		if active:
 			var left := int(card.get("days_left", 0))
-			_card_label.text = "月卡剩 %d 天　愛心幣 ×%d　每日再 +%d" % [left, mult, daily]
+			_card_label.text = "月卡剩 %d 天　愛心幣 ×%s　每日再 +%d" % [left, _fmt_mult(mult), daily]
 			_card_button.text = "延長 %d 天" % days
 		else:
-			_card_label.text = "月卡　%d 愛心幣 / %d 天　愛心幣 ×%d、每日 +%d" % [
-				price, days, mult, daily,
+			_card_label.text = "月卡　%d 愛心幣 / %d 天　愛心幣 ×%s、每日 +%d" % [
+				price, days, _fmt_mult(mult), daily,
 			]
 			_card_button.text = "買月卡"
 		var affordable := _db_has("heart_coins") and _gm_has("heart_coins", price)

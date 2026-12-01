@@ -1,10 +1,10 @@
 {
   "_comment": "離線掛機設定。GameManager 讀這份檔決定上限與各系統是否參與結算。",
-  "max_offline_hours": 12,
-  "hard_cap_hours": 12,
-  "_decay_comment": "離線收益衰減：decay_start_hours 內全額，之後每小時線性遞減，到 decay_end_hours 歸零。8→12 小時等於把 4 小時的收益攤掉，總量約等於 10 小時全額。",
+  "max_offline_hours": 8,
+  "hard_cap_hours": 8,
+  "_decay_comment": "上限 8 小時全額，超過就不再累積。玩家不需要知道數字，只在意『離開多久、系統做了什麼』。",
   "decay_start_hours": 8,
-  "decay_end_hours": 12,
+  "decay_end_hours": 8,
   "extensions": {
     "_comment": "領地/家園建築可延長離線上線。每個條目：來源系統 + 建築 id + 每級延長小時 + 最多延長小時。",
     "territory_core_per_core_hour": 0.25,

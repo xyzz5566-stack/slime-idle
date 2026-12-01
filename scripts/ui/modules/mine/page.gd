@@ -298,11 +298,11 @@ func _refresh_hint() -> void:
 		return
 	match _mode:
 		"dig":
-			_hint_label.text = "點亮的菱形是這一欄的下一格；只能往下，不能往回"
+			_hint_label.text = "亮的格子代表可以挖：上下左右任一面通了就能推進"
 		"bomb":
-			_hint_label.text = "炸彈可清掉黑曜石；點某一欄的下一格附近即可"
+			_hint_label.text = "炸彈清 3×3；移到格子上會先顯示會炸到哪裡"
 		"drill":
-			_hint_label.text = "點一欄，直接往下貫穿 8 層（含黑曜石）"
+			_hint_label.text = "點一欄直接往下貫穿；移到格子上會先顯示整條鑽孔"
 		_:
 			_hint_label.text = ""
 

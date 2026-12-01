@@ -293,9 +293,10 @@ func _ready() -> void:
 	cook_page.call("_update_slot_timers")
 	labels.clear()
 	collect_labels(cook_page, labels)
+	# v2.2 起九宮格只印時鐘（00:05:00），不再加「剩餘」兩字（格子太窄）。
 	var has_countdown := false
 	for l: Label in labels:
-		if l.text.begins_with("剩餘"):
+		if l.text.contains(":") and not l.text.contains("完成"):
 			has_countdown = true
 	check("countdown label shown", has_countdown)
 

@@ -1,8 +1,8 @@
 {
   "_comment": "釣魚 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時（兩者都是 8 小時）。",
-    "spear_max": 150,
+    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。",
+    "spear_max": 60,
     "spear_refill_hours": 8,
     "net_max": 12,
     "net_refill_hours": 8,
@@ -14,10 +14,34 @@
     "_comment": "距離權重：weight = lerp(near, far, d^curve)，d 是魚離槍口的正規化距離 0~1。near 是近距離權重、far 是遠距離權重。近距離仍有怪物級低機率（near 不為 0）。",
     "curve": 1.6,
     "tiers": [
-      { "id": "common", "name": "常見", "color": "#9fd6e8", "near": 62.0, "far": 9.0 },
-      { "id": "uncommon", "name": "少見", "color": "#7ee0b0", "near": 24.0, "far": 27.0 },
-      { "id": "rare", "name": "稀有", "color": "#a99cff", "near": 4.0, "far": 32.0 },
-      { "id": "legendary", "name": "傳說", "color": "#ffd166", "near": 0.4, "far": 16.0 }
+      {
+        "id": "common",
+        "name": "常見",
+        "color": "#9fd6e8",
+        "near": 62.0,
+        "far": 9.0
+      },
+      {
+        "id": "uncommon",
+        "name": "少見",
+        "color": "#7ee0b0",
+        "near": 24.0,
+        "far": 27.0
+      },
+      {
+        "id": "rare",
+        "name": "稀有",
+        "color": "#a99cff",
+        "near": 4.0,
+        "far": 32.0
+      },
+      {
+        "id": "legendary",
+        "name": "傳說",
+        "color": "#ffd166",
+        "near": 0.4,
+        "far": 16.0
+      }
     ]
   },
   "combo": {
@@ -36,8 +60,10 @@
       "size_class": "small",
       "speed": 78,
       "speed_class": "fast",
-      "base_score": 2,
-      "drop": { "fish": 1 },
+      "base_score": 5,
+      "drop": {
+        "fish": 2
+      },
       "weight": 34
     },
     {
@@ -48,8 +74,10 @@
       "size_class": "small",
       "speed": 38,
       "speed_class": "slow",
-      "base_score": 3,
-      "drop": { "fish": 1 },
+      "base_score": 8,
+      "drop": {
+        "fish": 2
+      },
       "weight": 26
     },
     {
@@ -60,8 +88,10 @@
       "size_class": "small",
       "speed": 82,
       "speed_class": "fast",
-      "base_score": 4,
-      "drop": { "fish": 2 },
+      "base_score": 10,
+      "drop": {
+        "fish": 4
+      },
       "weight": 20
     },
     {
@@ -72,8 +102,10 @@
       "size_class": "big",
       "speed": 40,
       "speed_class": "slow",
-      "base_score": 5,
-      "drop": { "fish": 3 },
+      "base_score": 12,
+      "drop": {
+        "fish": 6
+      },
       "weight": 14
     },
     {
@@ -84,8 +116,10 @@
       "size_class": "big",
       "speed": 76,
       "speed_class": "fast",
-      "base_score": 8,
-      "drop": { "fish": 4 },
+      "base_score": 20,
+      "drop": {
+        "fish": 8
+      },
       "weight": 8
     },
     {
@@ -96,8 +130,10 @@
       "size_class": "big",
       "speed": 88,
       "speed_class": "fast",
-      "base_score": 14,
-      "drop": { "fish": 7 },
+      "base_score": 35,
+      "drop": {
+        "fish": 14
+      },
       "weight": 4
     }
   ],
@@ -108,7 +144,9 @@
     "travel_speed": 620.0,
     "base_hit_radius": 26.0,
     "radius_per_level": 7.0,
-    "base_upgrade_cost": { "ore": 40 },
+    "base_upgrade_cost": {
+      "ore": 40
+    },
     "cost_growth": 1.55
   },
   "net": {
@@ -119,7 +157,10 @@
     "base_radius": 130.0,
     "radius_per_level": 18.0,
     "score_factor": 0.55,
-    "base_upgrade_cost": { "fish": 60, "gold": 400 },
+    "base_upgrade_cost": {
+      "fish": 60,
+      "gold": 400
+    },
     "cost_growth": 1.55
   },
   "auto": {
@@ -127,17 +168,24 @@
     "enabled": true,
     "base_fish_per_hour": 18,
     "cap_hours": 8,
-    "net_level_bonus": { "per_level": 0.15 },
+    "net_level_bonus": {
+      "per_level": 0.15
+    },
     "net": {
       "base_level": 1,
       "max_level": 15,
       "base_interval_seconds": 200,
       "interval_decay": 0.93,
       "min_interval_seconds": 45,
-      "base_upgrade_cost": { "gold": 260, "fish": 15 },
+      "base_upgrade_cost": {
+        "gold": 260,
+        "fish": 15
+      },
       "cost_growth": 1.55
     },
-    "byproducts": { "gold_per_hour": 0 }
+    "byproducts": {
+      "gold_per_hour": 0
+    }
   },
   "items": {
     "currency": "heart_coins",
@@ -148,7 +196,10 @@
         "desc": "魚叉命中半徑 +8 px",
         "price": 25,
         "max_stack": 5,
-        "effect": { "kind": "spear_radius", "value": 8 }
+        "effect": {
+          "kind": "spear_radius",
+          "value": 8
+        }
       },
       {
         "id": "wide_net",
@@ -156,7 +207,10 @@
         "desc": "撒網半徑 +25 px",
         "price": 40,
         "max_stack": 4,
-        "effect": { "kind": "net_radius", "value": 25 }
+        "effect": {
+          "kind": "net_radius",
+          "value": 25
+        }
       },
       {
         "id": "spare_spear",
@@ -164,7 +218,10 @@
         "desc": "魚叉上限 +20 支",
         "price": 60,
         "max_stack": 4,
-        "effect": { "kind": "spear_max", "value": 20 }
+        "effect": {
+          "kind": "spear_max",
+          "value": 20
+        }
       },
       {
         "id": "spare_net",
@@ -172,7 +229,10 @@
         "desc": "魚網上限 +1 張",
         "price": 70,
         "max_stack": 4,
-        "effect": { "kind": "net_max", "value": 1 }
+        "effect": {
+          "kind": "net_max",
+          "value": 1
+        }
       }
     ]
   }

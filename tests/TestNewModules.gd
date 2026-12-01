@@ -337,9 +337,9 @@ func _test_login_and_card() -> void:
 	check("月卡扣了愛心幣", int(gm.inventory.get("heart_coins", 0)) == 10, str(gm.inventory.get("heart_coins", 0)))
 
 	# 月卡加倍：同樣的獎勵經過 _apply_card 會 ×multiplier。
-	var mult := int(daily.get("card_multiplier"))
+	var mult := float(daily.get("card_multiplier"))
 	var boosted: Dictionary = daily.call("_apply_card", {"heart_coins": 3}) as Dictionary
-	check("月卡讓愛心幣加倍", int(boosted.get("heart_coins", 0)) == 3 * mult, str(boosted.get("heart_coins", 0)))
+	check("月卡讓愛心幣加倍", int(boosted.get("heart_coins", 0)) == int(round(3.0 * mult)), str(boosted.get("heart_coins", 0)))
 	check("月卡不影響其他資源", int((daily.call("_apply_card", {"ore": 5}) as Dictionary).get("ore", 0)) == 5)
 
 
@@ -516,12 +516,12 @@ func _test_fishing() -> void:
 	print("--- 釣魚 ---")
 	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
 		str((fish.get("fish_types") as Array).size()))
-	check("魚叉上限 150", int(fish.call("get_spear_max")) == 150,
+	check("魚叉上限 60", int(fish.call("get_spear_max")) == 60,
 		str(fish.call("get_spear_max")))
 	check("魚網上限 12", int(fish.call("get_net_max")) == 12,
 		str(fish.call("get_net_max")))
 	check("8 小時回滿魚叉",
-		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 150.0) < 0.01,
+		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 60.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
 	check("8 小時回滿魚網",
 		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 12.0) < 0.01,
@@ -531,7 +531,7 @@ func _test_fishing() -> void:
 	fish.set("field_size", Vector2(1000, 800))
 	(fish.get("alive") as Array).clear()
 	(fish.get("projectiles") as Array).clear()
-	fish.set("spear_count", 150.0)
+	fish.set("spear_count", 60.0)
 	fish.set("net_count", 12.0)
 	fish.set("score", 0)
 	fish.set("_next_id", 0)
@@ -572,7 +572,7 @@ func _test_fishing() -> void:
 	fish.set("spear_count", 0.0)
 	var dry: Dictionary = fish.call("fire_spear", muzzle, Vector2(500, 100)) as Dictionary
 	check("魚叉 0 支不能射", not bool(dry.get("ok", true)), str(dry.get("reason", "")))
-	fish.set("spear_count", 150.0)
+	fish.set("spear_count", 60.0)
 
 	# --- 撒網：飛出去 → 以第一隻魚為圓心整圈撈 ---
 	(fish.get("alive") as Array).clear()
@@ -910,18 +910,18 @@ func _test_territory() -> void:
 		"%d vs %d" % [int(terr.call("get_owned_count")), before_count])
 
 
-## 離線收益衰減：8 小時內全額、8→12 小時遞減、12 小時後歸零。
+## 離線收益：上限 8 小時，8 小時內全額，超過不再累積（v2.2 起取消梯形衰減）。
 func _test_offline_decay() -> void:
 	var h := func(hours: float) -> float:
 		return float(gm.call("offline_effective_seconds", hours * 3600.0)) / 3600.0
 
 	check("離線 4 小時全額", absf(h.call(4.0) - 4.0) < 0.01, "%.2f" % h.call(4.0))
 	check("離線 8 小時全額", absf(h.call(8.0) - 8.0) < 0.01, "%.2f" % h.call(8.0))
-	# 8→12 是梯形：8 + 4*0.5 = 10
-	check("離線 12 小時等效 10 小時", absf(h.call(12.0) - 10.0) < 0.05, "%.2f" % h.call(12.0))
-	check("離線超過 12 小時不再增加", absf(h.call(24.0) - 10.0) < 0.05, "%.2f" % h.call(24.0))
-	check("離線 10 小時落在全額與上限之間", h.call(10.0) > 9.0 and h.call(10.0) < 10.0, "%.2f" % h.call(10.0))
-	check("單調不遞減", h.call(9.0) >= h.call(8.0) and h.call(11.0) >= h.call(10.0))
+	# 上限 8 小時：8 小時以上一律當 8 小時。
+	check("離線 12 小時封頂 8 小時", absf(h.call(12.0) - 8.0) < 0.05, "%.2f" % h.call(12.0))
+	check("離線超過 12 小時不再增加", absf(h.call(24.0) - 8.0) < 0.05, "%.2f" % h.call(24.0))
+	check("離線 10 小時同樣封頂", absf(h.call(10.0) - 8.0) < 0.05, "%.2f" % h.call(10.0))
+	check("單調不遞減", h.call(6.0) <= h.call(8.0) and h.call(8.0) <= h.call(9.0))
 	check("衰減倍率 <= 1", float(gm.call("offline_effective_seconds", 12.0 * 3600.0)) / (12.0 * 3600.0) <= 1.0)
 
 

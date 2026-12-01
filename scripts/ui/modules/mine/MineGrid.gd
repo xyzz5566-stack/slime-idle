@@ -25,6 +25,11 @@ var mode: String = "dig"
 var _cell_size: float = 0.0
 var _origin: Vector2 = Vector2.ZERO
 
+## 炸彈／鑽頭的破壞範圍預覽：{cells: Array[Vector2i], color: Color}
+## 滑鼠移到格子上就顯示，玩家才知道按下去會打到哪裡。
+var _preview_cells: Array[Vector2i] = []
+var _preview_color: Color = Color("#ffd166")
+
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(0, 620)
@@ -59,6 +64,11 @@ func _recalc_layout() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and mode in ["bomb", "drill"]:
+		var hover := _cell_at((event as InputEventMouseMotion).position)
+		_update_preview(hover.x, hover.y)
+		queue_redraw()
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if not mb.pressed:
@@ -70,6 +80,38 @@ func _gui_input(event: InputEvent) -> void:
 				cell_pressed.emit(hit.x, hit.y)
 				queue_redraw()
 			accept_event()
+
+
+## 依目前模式算出「這次會破壞哪些格」，只做顯示，不動資料。
+func _update_preview(x: int, y: int) -> void:
+	_preview_cells.clear()
+	if system == null or x < 0:
+		return
+	if mode == "bomb":
+		_preview_color = Color("#ff8a4c")
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var tx := x + dx
+				var ty := y + dy
+				if tx < 0 or tx > 6 or ty < _top() or ty >= _top() + _rows():
+					continue
+				if bool(system.call("is_dug", tx, ty)):
+					continue
+				_preview_cells.append(Vector2i(tx, ty))
+	elif mode == "drill":
+		_preview_color = Color("#66d9ff")
+		# 鑽頭從這一欄最上面還沒挖開的列往下貫穿 drill_depth 層
+		var start_y := _top()
+		for yy in range(_top(), _top() + _rows()):
+			if not bool(system.call("is_dug", x, yy)):
+				start_y = yy
+				break
+		var depth := int(system.get("drill_depth")) if system.get("drill_depth") != null else 8
+		for i in range(depth):
+			var ty2 := start_y + i
+			if ty2 >= _top() + _rows():
+				break
+			_preview_cells.append(Vector2i(x, ty2))
 
 
 func _cell_at(pos: Vector2) -> Vector2i:
@@ -109,6 +151,7 @@ func _draw() -> void:
 			)
 			_draw_cell(rect, cx, y, y == bottom)
 
+	_draw_preview()
 	_draw_depth_marker(top, bottom)
 
 
@@ -153,6 +196,23 @@ func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 
 	if selected.x == x and selected.y == y:
 		draw_rect(inset, Color("#ffd166"), false, 3.0)
+
+
+## 破壞範圍預覽：疊在格子上方的半透明色塊 + 外框。
+func _draw_preview() -> void:
+	if _preview_cells.is_empty() or _cell_size <= 0.0:
+		return
+	var rows := _rows()
+	for cell in _preview_cells:
+		var cy := cell.y - _top()
+		if cy < 0 or cy >= rows:
+			continue
+		var rect := Rect2(
+			_origin + Vector2(cell.x * _cell_size, cy * _cell_size),
+			Vector2(_cell_size, _cell_size)
+		).grow(-1.5)
+		draw_rect(rect, Color(_preview_color.r, _preview_color.g, _preview_color.b, 0.30), true)
+		draw_rect(rect, _preview_color, false, 2.0)
 
 
 func _draw_cross(rect: Rect2, color: Color) -> void:

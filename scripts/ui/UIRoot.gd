@@ -39,10 +39,10 @@ var _page_host: Control = null
 var _nav_bar: Container = null
 var _nav_scroll: ScrollContainer = null
 var _nav_panel: PanelContainer = null
-## 右上角的圓形快速鍵（主頁／每日／地盤）。做成陣列是為了方便未來
+## 右上角的圓形快速鍵（主頁／每日／爭奪／市集）。做成陣列是為了方便未來
 ## 直接從 data 增減項目，而不是每次都要改版面程式。
 ## 三顆就好：市集已經在底部六格裡，再放一顆角落鍵會變成同一個頁面兩個入口。
-var _corner_keys: Array[String] = ["home", "daily", "territory"]
+var _corner_keys: Array[String] = ["home", "daily", "territory", "market"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
 var _corner_holder: Control = null
@@ -335,7 +335,7 @@ func _build_layout() -> void:
 	add_child(_toast)
 
 
-## 右上角：主頁 / 每日 / 地盤 三個圓形鍵，垂直排列。
+## 右上角：主頁 / 每日 / 爭奪 / 市集 四個圓形鍵，垂直排列。
 ##
 ## 為什麼要獨立於底部導覽：底部只留「玩法入口」（釣魚、戰鬥、挖礦、烹飪、
 ## 市集、家園），而主頁、每日、地盤是「隨時要能回去看一眼」的功能，
@@ -574,6 +574,11 @@ func _refresh_nav() -> void:
 
 
 func _on_nav_pressed(page_id: String) -> void:
+	# 已經在這一頁 → 再點一次回主頁（釣魚裡點釣魚、農場裡點農場都一樣）。
+	# 玩家不必先找右上角的圓形鍵，拇指留在下面就好。
+	if page_id == current_page:
+		_show_page("home")
+		return
 	_show_page(page_id)
 
 
@@ -624,6 +629,13 @@ func _on_offline_rewards(report: Dictionary) -> void:
 # ============================================================================
 # 全域服務（頁面透過 UIBridge 呼叫）
 # ============================================================================
+
+## 頁面要開自製彈窗時走這裡，統一掛在 ModalLayer（才會蓋住底部導覽列）。
+func show_modal(modal: Control) -> void:
+	if modal == null:
+		return
+	_modal_layer.add_child(modal)
+
 
 func show_offline_reward(report: Dictionary) -> void:
 	# 用新的結算彈窗：分系統列出收益、可雙倍領取、按下領取才真的入庫。

@@ -53,10 +53,10 @@ var login_cycle_days: int = 30
 var login_cycle_bonus: Dictionary = {}
 
 ## 月卡：用愛心幣買 30 天，期間內每日愛心幣獎勵加倍。
-var card_price: int = 250
+var card_price: int = 200
 var card_duration_days: int = 30
-var card_multiplier: int = 2
-var card_daily_heart: int = 2
+var card_multiplier: float = 2.5
+var card_daily_heart: int = 4
 ## 月卡到期時間（unix 秒）。0 = 沒買過。
 var card_expires_ts: float = 0.0
 
@@ -180,7 +180,7 @@ func _load_config() -> void:
 		var mc: Dictionary = card as Dictionary
 		card_price = maxi(1, int(mc.get("price", card_price)))
 		card_duration_days = maxi(1, int(mc.get("duration_days", card_duration_days)))
-		card_multiplier = maxi(1, int(mc.get("multiplier", card_multiplier)))
+		card_multiplier = maxf(1.0, float(mc.get("multiplier", card_multiplier)))
 		card_daily_heart = maxi(0, int(mc.get("daily_heart_coins", card_daily_heart)))
 
 
@@ -358,12 +358,12 @@ func buy_card() -> Dictionary:
 
 ## 把月卡倍率套在一批愛心幣獎勵上（只影響 heart_coins）。
 func _apply_card(reward: Dictionary) -> Dictionary:
-	if not is_card_active() or card_multiplier <= 1:
+	if not is_card_active() or card_multiplier <= 1.0:
 		return reward
 	var out := reward.duplicate(true)
 	for key: Variant in out.keys():
 		if str(key) == "heart_coins":
-			out[key] = int(out[key]) * card_multiplier
+			out[key] = int(round(float(out[key]) * card_multiplier))
 	return out
 
 

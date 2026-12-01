@@ -355,7 +355,10 @@ func current_tier() -> Dictionary:
 	return md.call("tier_for_depth", get_deepest_dug()) as Dictionary
 
 
-## 這一格可不可以挖：在視窗內、還沒挖過、而且上面那格已經挖開（或它在最上排）。
+## 這一格可不可以挖：在視窗內、還沒挖過，而且上下左右任一面已經挖開
+## （最上排視為已連通）。
+## 為什麼改成十字判定：舊規則只看「上面那格」，玩家挖出一條斜口後明明旁邊
+## 就是空的卻點不動，很像壞掉。現在只要有一面通就能繼續推進。
 func can_dig(x: int, y: int) -> bool:
 	if x < 0 or x >= width:
 		return false
@@ -363,9 +366,18 @@ func can_dig(x: int, y: int) -> bool:
 		return false
 	if is_dug(x, y):
 		return false
-	if in_bounds(x, y) and y > map_top and not is_dug(x, y - 1):
-		return false
-	return true
+	if y == map_top:
+		return true
+	return _has_dug_neighbor(x, y)
+
+
+## 四個正方向是否至少有一個已經挖開。
+func _has_dug_neighbor(x: int, y: int) -> bool:
+	if is_dug(x - 1, y) or is_dug(x + 1, y):
+		return true
+	if is_dug(x, y - 1) or is_dug(x, y + 1):
+		return true
+	return false
 
 
 func is_dug(x: int, y: int) -> bool:

@@ -16,14 +16,20 @@ var _score_label: Label = null
 var _net_btn: Button = null
 var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
-var _legend_box: VBoxContainer = null
 var _hint: Label = null
+var _help_btn: Button = null
 
 
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
 
-	build_header()
+	var header := build_header()
+	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
+	_help_btn.custom_minimum_size = Vector2(64, 64)
+	_help_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_help_btn.pressed.connect(_on_help_pressed)
+	header.add_child(_help_btn)
+
 	add_below_header(ResourceBar.new())
 
 	_build_hero()
@@ -31,7 +37,6 @@ func _build_body() -> void:
 	_build_action_row()
 	_build_upgrade_card()
 	_build_item_card()
-	_build_legend()
 	enable_scroll()
 
 
@@ -109,14 +114,6 @@ func _build_item_card() -> void:
 	box.add_child(_item_box)
 
 
-func _build_legend() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
-	content().add_child(card)
-	_legend_box = VBoxContainer.new()
-	_legend_box.add_theme_constant_override("separation", 6)
-	card.add_child(_legend_box)
-
-
 # ---------------------------------------------------------------------------
 # 生命週期
 # ---------------------------------------------------------------------------
@@ -157,7 +154,6 @@ func _refresh() -> void:
 	_refresh_net_button()
 	_refresh_upgrades()
 	_refresh_items()
-	_refresh_legend()
 	_refresh_hint()
 
 
@@ -165,14 +161,18 @@ func _refresh_status() -> void:
 	if _fishing == null:
 		return
 	if _spear_label != null:
-		_spear_label.text = "魚叉 %d/%d" % [
+		var spear_full := int(_fishing.call("seconds_to_spear_full"))
+		_spear_label.text = "魚叉 %d/%d　%s" % [
 			int(_fishing.call("get_spear_count")),
 			int(_fishing.call("get_spear_max")),
+			"已滿" if spear_full <= 0 else "回滿 %s" % UIStyle.fmt_clock(float(spear_full)),
 		]
 	if _net_label != null:
-		_net_label.text = "魚網 %d/%d" % [
+		var net_full := int(_fishing.call("seconds_to_net_full"))
+		_net_label.text = "魚網 %d/%d　%s" % [
 			int(_fishing.call("get_net_count")),
 			int(_fishing.call("get_net_max")),
+			"已滿" if net_full <= 0 else "回滿 %s" % UIStyle.fmt_clock(float(net_full)),
 		]
 	if _score_label != null:
 		_score_label.text = "得分 %d　·　累計魚獲 %d 條" % [
@@ -312,44 +312,6 @@ func _refresh_items() -> void:
 		_item_box.add_child(row)
 
 
-func _refresh_legend() -> void:
-	if _legend_box == null or _fishing == null:
-		return
-	for child in _legend_box.get_children():
-		_legend_box.remove_child(child)
-		child.queue_free()
-
-	_legend_box.add_child(UIStyle.label("距離槍口越遠，稀有度權重越高", 22, UIStyle.TEXT_MUTED))
-
-	for tier: Variant in (_fishing.get("rarity_tiers") as Array):
-		var t: Dictionary = tier as Dictionary
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		var tag := UIStyle.label(str(t.get("name", "")), 22, Color(str(t.get("color", "#9fd6e8"))))
-		tag.custom_minimum_size = Vector2(72, 0)
-		row.add_child(tag)
-		var bar := UIStyle.label("近 %d%%　→　遠 %d%%" % [
-			int(round(float(t.get("near", 0)))),
-			int(round(float(t.get("far", 0)))),
-		], 20, UIStyle.TEXT_MUTED)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(bar)
-		_legend_box.add_child(row)
-
-	for f: Variant in (_fishing.get("fish_types") as Array):
-		var fish: Dictionary = f as Dictionary
-		var combo := "%s_%s" % [str(fish.get("size_class", "")), str(fish.get("speed_class", ""))]
-		var mult := float((_fishing.get("combo_mult") as Dictionary).get(combo, 1.0))
-		_legend_box.add_child(UIStyle.label(
-			"　%s　%s×%s　%d 分" % [
-				str(fish.get("name", "")),
-				"大" if str(fish.get("size_class", "")) == "big" else "小",
-				"快" if str(fish.get("speed_class", "")) == "fast" else "慢",
-				int(round(float(fish.get("base_score", 0)) * mult)),
-			], 20, UIStyle.TEXT_LIGHT
-		))
-
-
 func _cost_text(cost: Dictionary) -> String:
 	var parts: Array[String] = []
 	for key: Variant in cost.keys():
@@ -390,6 +352,18 @@ func _on_item_changed(_id: String, _owned: int) -> void:
 # ---------------------------------------------------------------------------
 # 互動
 # ---------------------------------------------------------------------------
+
+func _on_help_pressed() -> void:
+	var modal := FishingHelpModal.new()
+	# 掛在 UIRoot 的 ModalLayer 上，才會蓋住底部導覽列。
+	var root := get_node_or_null("/root/UIRoot")
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
+	else:
+		var layer := get_tree().current_scene
+		if layer != null:
+			layer.add_child(modal)
+
 
 func _on_net_pressed() -> void:
 	if _fishing == null:

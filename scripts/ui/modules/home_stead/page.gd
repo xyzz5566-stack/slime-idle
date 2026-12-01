@@ -75,7 +75,7 @@ func _build_plots_card() -> void:
 
 	# 農地一多就放不下一排 → 改成自動換行的格狀排列。
 	_plot_grid = GridContainer.new()
-	_plot_grid.columns = 4
+	_plot_grid.columns = 3
 	_plot_grid.add_theme_constant_override("h_separation", 8)
 	_plot_grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(_plot_grid)
@@ -232,62 +232,53 @@ func _build_plot_cell(index: int) -> Dictionary:
 	var plot: Dictionary = _homestead.call("get_plot", index) as Dictionary
 	var crop_id := str(plot.get("crop_id", ""))
 
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
-
-	var title := UIStyle.label("", 22, UIStyle.TEXT_LIGHT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
-
-	var sub := UIStyle.label("", 18, UIStyle.TEXT_MUTED)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(sub)
-
-	var btn := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
-	btn.custom_minimum_size = Vector2(0, 72)
-	btn.pressed.connect(_on_plot_pressed.bind(index))
-	col.add_child(btn)
-
-	# match 的樣式不能放函式呼叫，改用常數比對。
 	var empty_state := int(_homestead.get("PLOT_EMPTY"))
-	var growing_state := int(_homestead.get("PLOT_GROWING"))
 	var crops_by_id: Dictionary = _homestead.get("crop_by_id") as Dictionary
+	var crop: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
+	var crop_name := str(crop.get("name", crop_id))
+
+	# 整格就是一顆大按鈕：色塊同時包住作物名、時間與動作，
+	# 不再分成「標題列 + 按鈕」兩塊（原本看起來像上下斷開的兩個元件）。
+	var btn := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	btn.custom_minimum_size = Vector2(0, 150)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.pressed.connect(_on_plot_pressed.bind(index))
 
 	if state == empty_state:
-		title.text = "空地"
-		sub.text = "第 %d 格" % (index + 1)
-		btn.text = "播種"
-		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
-	elif state == growing_state:
-		var crop: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
-		title.text = str(crop.get("name", crop_id))
-		sub.text = "生長中"
+		btn.text = "空地\n播種"
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+	elif state == int(_homestead.get("PLOT_GROWING")):
 		var rush_cost := int(_homestead.call("get_rush_cost", index))
-		btn.text = ("%d 心" % rush_cost) if rush_cost > 0 else "加速"
-		btn.disabled = false
-		UIStyle.apply_button_style(btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
+		var secs := int(_homestead.call("seconds_to_ready", index))
+		btn.text = "%s\n%s\n%d 心" % [crop_name, UIStyle.fmt_clock(float(secs)) if rush_cost > 0 else "生長中", rush_cost]
+		UIStyle.apply_button_style(btn, UIStyle.GOLD, UIStyle.TEXT_DARK)
 	else:
-		var crop2: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
-		title.text = str(crop2.get("name", crop_id))
-		sub.text = "可收成"
-		btn.text = "收成"
-		btn.disabled = false
-		UIStyle.apply_button_style(btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
+		btn.text = "%s\n收成" % crop_name
+		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
 
-	return {"root": col, "title": title, "sub": sub, "btn": btn, "index": index}
+	return {"root": btn, "title": null, "sub": null, "btn": btn, "index": index}
 
 
 func _update_plot_timers() -> void:
 	if _homestead == null or _plot_widgets.is_empty():
 		return
+	var empty_state := int(_homestead.get("PLOT_EMPTY"))
 	for widget: Dictionary in _plot_widgets:
 		var index := int(widget["index"])
-		if int(_homestead.call("get_plot_state", index)) != int(_homestead.get("PLOT_GROWING")):
+		var btn: Button = widget["btn"]
+		var state := int(_homestead.call("get_plot_state", index))
+		if state == empty_state:
 			continue
-		var secs := int(_homestead.call("seconds_to_ready", index))
-		var sub: Label = widget["sub"]
-		sub.text = UIStyle.fmt_clock(float(secs))
+		var plot: Dictionary = _homestead.call("get_plot", index) as Dictionary
+		var crop_id := str(plot.get("crop_id", ""))
+		var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(crop_id, {}) as Dictionary
+		var crop_name := str(crop.get("name", crop_id))
+		if state == int(_homestead.get("PLOT_GROWING")):
+			var rush_cost := int(_homestead.call("get_rush_cost", index))
+			var secs := int(_homestead.call("seconds_to_ready", index))
+			btn.text = "%s\n%s\n%d 心" % [
+				crop_name, UIStyle.fmt_clock(float(secs)) if rush_cost > 0 else "生長中", rush_cost,
+			]
 
 
 func _refresh_buildings() -> void:

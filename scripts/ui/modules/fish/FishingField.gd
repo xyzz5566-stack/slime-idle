@@ -203,11 +203,8 @@ func _draw_fish(fish: Dictionary) -> void:
 	draw_circle(eye, s * 0.16, Color(1, 1, 1, alpha))
 	draw_circle(eye + Vector2(dir * s * 0.05, 0), s * 0.08, Color(0.08, 0.1, 0.14, alpha))
 
-	# 大魚加光暈、稀有再加外環，讓「大又快」一眼認得出來
-	if str(fish.get("size_class", "small")) == "big":
-		draw_arc(pos, s * 1.9, 0.0, TAU, 28, Color(color.r, color.g, color.b, alpha * 0.30), 3.0)
-	if str(fish["rarity"]) in ["rare", "legendary"]:
-		draw_arc(pos, s * 2.3, 0.0, TAU, 30, Color(color.r, color.g, color.b, alpha * 0.45), 2.0)
+	# 不在魚身上畫外環：那圈會被誤認成「判定框壞掉」。
+	# 體型差異改由本體大小與尾鰭厚度呈現。
 
 
 func _draw_gun() -> void:
@@ -223,6 +220,10 @@ func _draw_projectiles() -> void:
 		var pos: Vector2 = proj["pos"]
 		var dir: Vector2 = proj["dir"]
 		if str(proj["kind"]) == "spear":
+			var hit := float(proj.get("radius", 26.0))
+			# 命中圈：打中「圈內第一隻魚」才算，畫出來玩家才知道判定在哪。
+			draw_circle(pos, hit, Color(1, 1, 1, 0.10))
+			draw_arc(pos, hit, 0.0, TAU, 32, Color(0.88, 0.97, 1.0, 0.65), 2.0)
 			var tail := pos - dir * 26.0
 			draw_line(tail, pos, Color("#e8fbff"), 4.0)
 			var side := Vector2(-dir.y, dir.x)
@@ -231,6 +232,10 @@ func _draw_projectiles() -> void:
 				Color("#ffffff")
 			)
 		else:
+			# 網子在飛行途中就是「會張開多大」的預告，圈圈＝實際捕獲半徑。
+			var radius := float(proj.get("radius", 130.0))
+			draw_circle(pos, radius, Color(0.62, 0.9, 0.78, 0.08))
+			draw_arc(pos, radius, 0.0, TAU, 48, Color(0.62, 0.9, 0.78, 0.55), 2.0)
 			draw_circle(pos, 9.0, Color(0.62, 0.9, 0.78, 0.9))
 			draw_arc(pos, 14.0 + sin(_time * 12.0) * 2.0, 0.0, TAU, 20, Color(0.62, 0.9, 0.78, 0.6), 2.0)
 
@@ -286,6 +291,11 @@ func _draw_aim() -> void:
 	draw_line(_aim + Vector2(0, -30), _aim + Vector2(0, -10), c, 2.0)
 	draw_line(_aim + Vector2(0, 10), _aim + Vector2(0, 30), c, 2.0)
 	draw_line(_muzzle, _aim, Color(1, 1, 1, 0.10), 2.0)
+
+	if not net_mode and system != null:
+		# 魚叉模式：準心外圈＝實際命中半徑
+		var hit_radius := float(system.call("get_spear_radius"))
+		draw_arc(_aim, hit_radius, 0.0, TAU, 40, Color(1, 1, 1, 0.45), 2.0)
 
 	if net_mode and system != null:
 		# 撒網模式：外圈就是實際張網半徑

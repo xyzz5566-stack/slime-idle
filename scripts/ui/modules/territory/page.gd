@@ -200,7 +200,7 @@ func _refresh_status() -> void:
 	var total := int(_territory.call("get_total_cells"))
 	var parcels := int(_territory.call("get_owned_parcel_count"))
 
-	_owned_label.text = "地盤 %d 塊 / %d 格" % [parcels, owned]
+	_owned_label.text = "爭奪 %d 塊 / %d 格" % [parcels, owned]
 	_core_label.text = "宮殿 3×3" if _owns_palace() else "" 
 
 	var hourly: Dictionary = _territory.call("get_hourly_output") as Dictionary
@@ -290,7 +290,7 @@ func _refresh_buttons() -> void:
 		return
 
 	if bool(_territory.call("is_owned", _selected.x, _selected.y)):
-		_action_btn.text = "這塊已經是你的地盤"
+		_action_btn.text = "這塊已經是你的"
 		_action_btn.disabled = true
 		UIStyle.apply_button_style(_action_btn, UIStyle.BG_PANEL, UIStyle.TEXT_MUTED, true)
 		return

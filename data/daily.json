@@ -113,9 +113,9 @@
   },
   "monthly_card": {
     "_comment": "月卡：用愛心幣買 30 天。期間內所有『每日愛心幣獎勵』（登入禮、滿分獎勵）乘以 multiplier，另外每天第一次登入再直接送 daily_heart_coins。不能疊加，重複購買只延長期限。",
-    "price": 250,
+    "price": 200,
     "duration_days": 30,
-    "multiplier": 2,
-    "daily_heart_coins": 2
+    "multiplier": 2.5,
+    "daily_heart_coins": 4
   }
 }
