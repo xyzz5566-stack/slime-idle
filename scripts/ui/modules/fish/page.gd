@@ -48,12 +48,14 @@ func _build_hero() -> void:
 	box.add_theme_constant_override("separation", 4)
 	card.add_child(box)
 
-	var title := UIStyle.title("點水面射魚，越遠越有機會出大物", 30, UIStyle.GOLD)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 標題同樣不用 autowrap（理由見下方 _hint）；縮短成一行一定塞得下的長度。
+	var title := UIStyle.title("點水面射魚，越遠越大物", 30, UIStyle.GOLD)
 	box.add_child(title)
 
 	_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 不用 autowrap：自動換行的 Label 在 VBox 裡常常只拿到一行的時間去算高度，
+	# 第二行就被卡片裁掉（實測「魚叉每 N 分回 1 支」整段消失）。
+	# 這裡改成手動斷行，兩行各自都遠短於可用寬度，不會再被切。
 	box.add_child(_hint)
 
 	_score_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
@@ -201,7 +203,7 @@ func _refresh_net_button() -> void:
 func _refresh_hint() -> void:
 	if _hint == null or _fishing == null:
 		return
-	_hint.text = "魚叉打中第一隻魚就收工　·　撒網以第一隻魚為圓心整圈撈　·　魚叉每 %d 分回 1 支、魚網每 %d 分回 1 張" % [
+	_hint.text = "魚叉打中第一隻魚就收工　·　撒網以第一隻魚為圓心整圈撈\n魚叉每 %d 分回 1 支、魚網每 %d 分回 1 張" % [
 		int(ceil(float(_fishing.call("_seconds_per_spear")) / 60.0)),
 		int(ceil(float(_fishing.call("_seconds_per_net")) / 60.0)),
 	]
