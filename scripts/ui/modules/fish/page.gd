@@ -33,8 +33,10 @@ func _build_body() -> void:
 	add_below_header(ResourceBar.new())
 
 	_build_hero()
-	_build_field_card()
+	# 次數列放在池塘「上面」：直屏放下面時，池塘一高就會把「還剩幾支／撒網」
+	# 擠到導覽列底下，玩家看不到自己還有沒有次數（實際截圖確認）。
 	_build_action_row()
+	_build_field_card()
 	_build_upgrade_card()
 	_build_item_card()
 	enable_scroll()
@@ -68,7 +70,7 @@ func _build_field_card() -> void:
 
 	_field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
 	_field.set("system", _fishing)
-	_field.custom_minimum_size = Vector2(0, 700)
+	_field.custom_minimum_size = Vector2(0, 620)
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_child(_field)
 
