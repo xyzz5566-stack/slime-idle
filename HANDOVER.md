@@ -19,9 +19,16 @@ DISPLAY=:99 $GODOT --path <tmp> --rendering-driver opengl3 --resolution 1080x192
 ```
 `Shot.gd` 必須載入 `res://scenes/Main.tscn`（直接 `Control.new()` + UIRoot 不會觸發 autoload 順序，資源列會空白）。截圖前先把 `_modal_layer` 子節點清掉，否則會被「歡迎回來」離線彈窗蓋住。
 
+## 本輪追加（第 4～6 批）
+- 等級節點：每 5 級小節點（只吃 meat/leather）＋每 10 級大突破（多一道料理），共 11 個節點，`kind` 欄位區分；`preview_from_level` 改 3。
+- 礦坑：稀有度圖例（六階色塊、目前階標亮）＋格子高度 560。
+- 釣魚：次數列移到池塘上方（原本被導覽列切掉）。
+- 農地與烹飪台：補未開墾／未擴充佔位格，3×3 九宮格完整可見（用 Panel 不是 disabled Button，否則引擎亮灰樣式會蓋掉自訂色）。
+- 每日寶箱階梯（20/40/60＋100 分 8 心）程式與 UI 已驗收，無需改動。
+
 ## 待辦（依 PLAN_v2）
-5. 每 5／10 級節點改耗戰鬥產出（`slime_level.json` 目前只有每 10 級，`SlimeLevelSystem.gd` 已讀 `breakthroughs`）。
-6. 每日寶箱階梯驗收（20/40/60 分給 1/2/3 箱、100 分 8 心，UI 已有）。
+5. ~~每 5／10 級節點~~ 已完成。
+6. ~~每日寶箱階梯~~ 已驗收。
 7. 主畫面第 7 批：市集移右上（已達成）、右上改首頁輪播、刪左上史萊姆（已達成）、資源列改圖示（已完成）。
 8. 待 owner：紅圈圖、綠圈內容、九圓鍵 PNG（`assets/ui/icons/<key>.png` 一丟進去自動換掉）。
 
