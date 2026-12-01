@@ -1,10 +1,10 @@
 {
   "_comment": "離線掛機設定。GameManager 讀這份檔決定上限與各系統是否參與結算。",
-  "max_offline_hours": 8,
-  "hard_cap_hours": 8,
-  "_decay_comment": "上限 8 小時全額，超過就不再累積。玩家不需要知道數字，只在意『離開多久、系統做了什麼』。",
-  "decay_start_hours": 8,
-  "decay_end_hours": 8,
+  "max_offline_hours": 12,
+  "hard_cap_hours": 12,
+  "_decay_comment": "上限 12 小時全額，超過就不再累積。玩家不需要知道數字，只在意『離開多久、系統做了什麼』。",
+  "decay_start_hours": 12,
+  "decay_end_hours": 12,
   "systems": {
     "_comment": "參與統一離線結算的系統。battle = 離線自動掃蕩（金幣的唯一來源）。enabled=false 可單獨關掉某系統不發獎勵。",
     "mining": true,

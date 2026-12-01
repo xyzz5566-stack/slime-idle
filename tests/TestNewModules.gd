@@ -984,17 +984,17 @@ func _test_territory() -> void:
 		"%d vs %d" % [int(terr.call("get_owned_count")), before_count])
 
 
-## 離線收益：上限 8 小時，8 小時內全額，超過不再累積（v2.2 起取消梯形衰減）。
+## 離線收益：上限 12 小時，12 小時內全額，超過不再累積（v2.2 起取消梯形衰減）。
 func _test_offline_decay() -> void:
 	var h := func(hours: float) -> float:
 		return float(gm.call("offline_effective_seconds", hours * 3600.0)) / 3600.0
 
 	check("離線 4 小時全額", absf(h.call(4.0) - 4.0) < 0.01, "%.2f" % h.call(4.0))
 	check("離線 8 小時全額", absf(h.call(8.0) - 8.0) < 0.01, "%.2f" % h.call(8.0))
-	# 上限 8 小時：8 小時以上一律當 8 小時。
-	check("離線 12 小時封頂 8 小時", absf(h.call(12.0) - 8.0) < 0.05, "%.2f" % h.call(12.0))
-	check("離線超過 12 小時不再增加", absf(h.call(24.0) - 8.0) < 0.05, "%.2f" % h.call(24.0))
-	check("離線 10 小時同樣封頂", absf(h.call(10.0) - 8.0) < 0.05, "%.2f" % h.call(10.0))
+	check("離線 12 小時全額", absf(h.call(12.0) - 12.0) < 0.05, "%.2f" % h.call(12.0))
+	# 上限 12 小時：12 小時以上一律當 12 小時。
+	check("離線超過 12 小時封頂", absf(h.call(24.0) - 12.0) < 0.05, "%.2f" % h.call(24.0))
+	check("離線 10 小時不封頂", absf(h.call(10.0) - 10.0) < 0.05, "%.2f" % h.call(10.0))
 	check("單調不遞減", h.call(6.0) <= h.call(8.0) and h.call(8.0) <= h.call(9.0))
 	check("衰減倍率 <= 1", float(gm.call("offline_effective_seconds", 12.0 * 3600.0)) / (12.0 * 3600.0) <= 1.0)
 

@@ -65,43 +65,18 @@ func _ready() -> void:
 	super._ready()
 
 
-func _decay_start_hours() -> float:
-	if _gm != null:
-		var v: Variant = _gm.get("offline_decay_start_hours")
-		if v != null:
-			return float(v)
-	return 8.0
-
-
 func _build_content(box: VBoxContainer) -> void:
-	var seconds := int(_bundle.get("seconds", 0))
-	var capped := bool(_bundle.get("capped", false))
 	var duration_text := str(_bundle.get("duration_text", ""))
 
 	var title := UIStyle.label("歡迎回來！", 52, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
+	# 只要「離開多久」與拿到的東西。上限是內部參數，不寫在畫面上讓玩家分心。
 	var sub_text := "離線 %s" % duration_text
-	if capped:
-		var cap_hours := int(round(float(_bundle.get("cap_seconds", 0.0)) / 3600.0))
-		sub_text += "（已達 %d 小時上限）" % cap_hours
 	var sub := UIStyle.label(sub_text, 30, UIStyle.TEXT_MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
-
-	# 超過全額時段後有衰減，必須講明白，否則玩家會以為掛越久賺越多。
-	var decay := float(_bundle.get("decay_factor", 1.0))
-	if decay < 0.995:
-		var eff_hours := float(_bundle.get("effective_seconds", 0.0)) / 3600.0
-		var note := UIStyle.label(
-			"超過 %d 小時後收益遞減，本次等效 %.1f 小時（%d%%）" % [
-				int(round(_decay_start_hours())), eff_hours, int(round(decay * 100.0))
-			],
-			24, UIStyle.TEXT_MUTED
-		)
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(note)
 
 	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.08)))
 

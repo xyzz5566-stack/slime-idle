@@ -267,11 +267,11 @@ func _resource_db() -> Node:
 ## 離線設定：上限時數、延長規則、哪些系統參與結算。
 func _load_offline_config() -> void:
 	offline_max_seconds = float(OFFLINE_MAX_SECONDS)
-	offline_hard_cap_seconds = 24.0 * 3600.0
+	offline_hard_cap_seconds = float(OFFLINE_MAX_SECONDS)
 	offline_min_seconds_to_show = 60
 	offline_systems_enabled = {}
 	offline_extensions = {}
-	offline_decay_start_hours = 8.0
+	offline_decay_start_hours = 12.0
 	offline_decay_end_hours = 12.0
 
 	var cfg := read_json_file(OFFLINE_CONFIG_PATH)
@@ -283,7 +283,7 @@ func _load_offline_config() -> void:
 		offline_max_seconds, _read_number(cfg, "hard_cap_hours", offline_hard_cap_seconds / 3600.0) * 3600.0
 	)
 	offline_min_seconds_to_show = maxi(0, int(_read_number(cfg, "min_seconds_to_show", 60.0)))
-	offline_decay_start_hours = maxf(0.0, _read_number(cfg, "decay_start_hours", 8.0))
+	offline_decay_start_hours = maxf(0.0, _read_number(cfg, "decay_start_hours", 12.0))
 	offline_decay_end_hours = maxf(
 		offline_decay_start_hours, _read_number(cfg, "decay_end_hours", 12.0)
 	)
@@ -305,7 +305,7 @@ func _load_offline_config() -> void:
 # ============================================================================
 #
 # 為什麼要有這東西：
-#   掛機遊戲的驗證成本幾乎都在「等」。等 8 小時看離線收益、等 30 分鐘看體力、
+#   掛機遊戲的驗證成本幾乎都在「等」。等 12 小時看離線收益、等 30 分鐘看體力、
 #   等作物成熟。開發時改成改一個純文字檔就能把時間往前推，
 #   而且所有系統仍然走同一個 now_unix()，不必為了測試改任何一行遊戲邏輯。
 #
@@ -666,14 +666,12 @@ func _expected_drops(stage: Dictionary, multiplier: float) -> Dictionary:
 ## 統一離線結算：依序問各系統 process_offline_time()，匯總成
 ## { "by_system": {system: {res: amt}}, "total": {res: amt} }。
 ## 只計算、不入庫——入庫由 UI 的「領取」按鈕呼叫 claim_offline_report()。
-## 離線「有效秒數」：前 decay_start_hours 全額，之後每小時線性遞減，
-## 到 decay_end_hours 完全歸零。回傳的是「等效全額秒數」。
+## 離線「有效秒數」：v2.2 起是硬上限，前 12 小時全額，之後不再累積。
+## 衰減公式還留著（decay_end > decay_start 就會生效），但資料檔把兩者設成相同，
+## 所以現在等於單純封頂，回傳值就是 min(經過秒數, 12 小時)。
 ##
-##   0 ──8h──▶ 全額        （8 小時 = 8 小時等效）
-##   8 ──12h─▶ 1 線性降到 0 （8~12 小時只再等效 2 小時）
-##   12h+   ▶ 0（硬上限）
-##
-## 這樣「掛一整晚」跟「掛 8 小時」差別不大，就不會逼玩家把離線時間無限期拉長。
+##   0 ──12h──▶ 全額（12 小時 = 12 小時等效）
+##   12h+    ▶ 12 小時（硬上限）
 func offline_effective_seconds(elapsed_seconds: float) -> float:
 	var capped := get_offline_cap_seconds()
 	var t := clampf(elapsed_seconds, 0.0, capped)
