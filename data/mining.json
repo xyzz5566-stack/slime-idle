@@ -10,9 +10,9 @@
     "_prune_comment": "視窗上移後，保留視窗上方幾列的已挖紀錄（維持可達性計算），更上面的 forget 掉讓存檔不會無限膨脹。"
   },
   "energy": {
-    "_comment": "鎬子＝挖掘能量條。max 點數，12 小時由 0 回滿；每挖一格扣 cost_per_dig。",
-    "max": 60,
-    "refill_hours": 12,
+    "_comment": "備援值。實際讀 data/mine_cells.json 的 energy（滿池 150、8 小時回滿）；這裡只在該檔缺 energy 區塊時才會用到，兩邊請保持一致。",
+    "max": 150,
+    "refill_hours": 8,
     "cost_per_dig": 1
   },
   "tools": {

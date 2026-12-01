@@ -44,7 +44,7 @@
     }
   ],
   "energy": {
-    "_comment": "鎬子＝挖掘能量。滿池 150，8 小時由 0 回滿（≈19 格/小時）。",
+    "_comment": "鎬子＝挖掘能量（唯一真相）。滿池 150，8 小時由 0 回滿（≈19 格/小時）。data/mining.json 的 energy 只是備援，兩邊數值要一致。",
     "max": 150,
     "refill_hours": 8,
     "cost_per_dig": 1

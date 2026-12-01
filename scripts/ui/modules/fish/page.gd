@@ -219,7 +219,7 @@ func _refresh_net_button() -> void:
 func _refresh_hint() -> void:
 	if _hint == null or _fishing == null:
 		return
-	_hint.text = "魚叉打中第一隻魚就收工　·　撒網以第一隻魚為圓心整圈撈\n魚叉每 %d 分回 1 支、魚網每 %d 分回 1 張" % [
+	_hint.text = "魚叉打中第一隻魚就收工　·　撒網以第一隻魚為圓心整圈撈\n每 %d 分回 1 支魚叉、每 %d 分回 1 張魚網" % [
 		int(ceil(float(_fishing.call("_seconds_per_spear")) / 60.0)),
 		int(ceil(float(_fishing.call("_seconds_per_net")) / 60.0)),
 	]

@@ -594,12 +594,44 @@ func _test_fishing() -> void:
 		str(fish.call("get_spear_max")))
 	check("魚網上限 8", int(fish.call("get_net_max")) == 8,
 		str(fish.call("get_net_max")))
-	check("8 小時回滿魚叉",
-		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 40.0) < 0.01,
+	check("4 小時回滿魚叉",
+		absf(float(fish.call("_spear_per_second")) * 3600.0 * 4.0 - 40.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
 	check("8 小時回滿魚網",
 		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 8.0) < 0.01,
 		"%.6f/s" % float(fish.call("_net_per_second")))
+	# 回滿倒數：玩家在意「下一支還差幾秒」，不是整池回滿要多久。
+	fish.set("spear_count", 39.0)
+	var next_spear := int(fish.call("seconds_to_next_spear"))
+	var full_spear := int(fish.call("seconds_to_spear_full"))
+	check("缺 1 支時下一支很快到", next_spear > 0 and next_spear <= 400,
+		"%d / 滿 %d" % [next_spear, full_spear])
+	check("下一支一定快於回滿", next_spear <= full_spear,
+		"%d vs %d" % [next_spear, full_spear])
+	fish.set("spear_count", 40.0)
+	check("滿池時下一支為 0", int(fish.call("seconds_to_next_spear")) == 0,
+		str(fish.call("seconds_to_next_spear")))
+
+	# 撒網合計：一網多條要有一個「總共賺多少」的訊號，UI 才飄得出合計。
+	var got_net: Array = []
+	fish.connect("net_resolved", func(c: Vector2, r: float, n: int, sc: int) -> void:
+		got_net.append({"caught": n, "score": sc})
+	)
+	(fish.get("alive") as Array).clear()
+	(fish.get("projectiles") as Array).clear()
+	fish.set("net_count", 8.0)
+	fish.call("_spawn_one")
+	fish.call("_spawn_one")
+	var spot: Vector2 = fish.call("fish_position", (fish.get("alive") as Array)[0])
+	fish.call("throw_net", Vector2(500, 780), spot)
+	var guard := 0
+	while not (fish.get("projectiles") as Array).is_empty() and guard < 200:
+		fish.call("_move_projectiles", 0.02)
+		guard += 1
+	check("撒網有回報合計", got_net.size() == 1, str(got_net))
+	if got_net.size() == 1:
+		check("撒網合計分數 > 0", int((got_net[0] as Dictionary).get("score", 0)) > 0, str(got_net[0]))
+
 	# 命名：每 2 級換一把，滿級用最後一個名字。
 	check("魚叉低級叫木魚叉", str(fish.call("get_spear_name")) == "木魚叉",
 		str(fish.call("get_spear_name")))

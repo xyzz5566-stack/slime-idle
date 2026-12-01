@@ -1,9 +1,9 @@
 {
   "_comment": "釣魚 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。次數刻意少，每一發都要瞄準。",
+    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。魚叉池小所以回得快（每 6 分 1 支），魚網少但一次撈一圈（每 60 分 1 張）。",
     "spear_max": 40,
-    "spear_refill_hours": 8,
+    "spear_refill_hours": 4,
     "net_max": 8,
     "net_refill_hours": 8,
     "max_alive": 9,
