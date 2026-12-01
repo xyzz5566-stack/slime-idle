@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <ellipse cx="26" cy="24" rx="17" ry="14" fill="#ff8a7a" transform="rotate(-25 26 24)"/>
+  <ellipse cx="23" cy="21" rx="8" ry="6" fill="#ffb3a6" transform="rotate(-25 23 21)"/>
+  <path d="M37 35 53 51" stroke="#f6f1e7" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="55" cy="53" r="5" fill="#f6f1e7"/>
+</svg>
