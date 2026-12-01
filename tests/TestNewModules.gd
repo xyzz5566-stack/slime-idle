@@ -590,23 +590,36 @@ func _test_fishing() -> void:
 	print("--- 釣魚 ---")
 	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
 		str((fish.get("fish_types") as Array).size()))
-	check("魚叉上限 60", int(fish.call("get_spear_max")) == 60,
+	check("魚叉上限 40", int(fish.call("get_spear_max")) == 40,
 		str(fish.call("get_spear_max")))
-	check("魚網上限 12", int(fish.call("get_net_max")) == 12,
+	check("魚網上限 8", int(fish.call("get_net_max")) == 8,
 		str(fish.call("get_net_max")))
 	check("8 小時回滿魚叉",
-		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 60.0) < 0.01,
+		absf(float(fish.call("_spear_per_second")) * 3600.0 * 8.0 - 40.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
 	check("8 小時回滿魚網",
-		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 12.0) < 0.01,
+		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 8.0) < 0.01,
 		"%.6f/s" % float(fish.call("_net_per_second")))
+	# 命名：每 2 級換一把，滿級用最後一個名字。
+	check("魚叉低級叫木魚叉", str(fish.call("get_spear_name")) == "木魚叉",
+		str(fish.call("get_spear_name")))
+	fish.set("spear_level", 12)
+	check("魚叉滿級叫星塵魚叉", str(fish.call("get_spear_name")) == "星塵魚叉",
+		str(fish.call("get_spear_name")))
+	fish.set("spear_level", 1)
+	fish.set("net_level", 8)
+	check("魚網滿級叫鋼絲網", str(fish.call("get_net_name")) == "鋼絲網",
+		str(fish.call("get_net_name")))
+	fish.set("net_level", 1)
+	check("魚網低級叫麻網", str(fish.call("get_net_name")) == "麻網",
+		str(fish.call("get_net_name")))
 	check("沒有單局倒數（已移除 duration_seconds）", not fish.has_method("start_session"))
 
 	fish.set("field_size", Vector2(1000, 800))
 	(fish.get("alive") as Array).clear()
 	(fish.get("projectiles") as Array).clear()
-	fish.set("spear_count", 60.0)
-	fish.set("net_count", 12.0)
+	fish.set("spear_count", 40.0)
+	fish.set("net_count", 8.0)
 	fish.set("score", 0)
 	fish.set("_next_id", 0)
 
@@ -773,7 +786,7 @@ func _test_fishing() -> void:
 	check("魚網也只回到滿池", int(fish.call("get_net_count")) == int(fish.call("get_net_max")))
 
 	# --- 存檔往返 ---
-	fish.set("spear_count", 42.0)
+	fish.set("spear_count", 35.0)
 	fish.set("net_count", 3.0)
 	fish.set("spear_level", 4)
 	fish.set("net_level", 3)
@@ -787,7 +800,7 @@ func _test_fishing() -> void:
 	fish.set("total_fish_caught", 0)
 	fish.set("total_score_earned", 0)
 	fish.call("_restore_from_save")
-	check("還原魚叉數量", float(fish.get("spear_count")) >= 42.0,
+	check("還原魚叉數量", float(fish.get("spear_count")) >= 35.0,
 		"%.1f" % float(fish.get("spear_count")))
 	check("還原魚網數量", float(fish.get("net_count")) >= 3.0,
 		"%.1f" % float(fish.get("net_count")))

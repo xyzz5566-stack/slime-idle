@@ -81,12 +81,18 @@ func _build_action_row() -> void:
 	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 
-	_spear_label = UIStyle.label("", 28, UIStyle.TEXT_LIGHT)
-	_spear_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_spear_label)
+	# 兩行直排：魚叉與魚網各自一行。
+	# 併成一行的話「祕銀魚叉 40/40　下支 00:20（滿 08:00）」在 1080 寬會被按鈕擠掉尾巴。
+	var counts := VBoxContainer.new()
+	counts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	counts.add_theme_constant_override("separation", 2)
+	row.add_child(counts)
 
-	_net_label = UIStyle.label("", 28, UIStyle.TEXT_LIGHT)
-	row.add_child(_net_label)
+	_spear_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
+	counts.add_child(_spear_label)
+
+	_net_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
+	counts.add_child(_net_label)
 
 	_net_btn = UIStyle.button("撒網", Color("#7ee0b0"), UIStyle.TEXT_DARK, 28)
 	_net_btn.custom_minimum_size = Vector2(180, 84)
@@ -141,6 +147,8 @@ func _connect_signals() -> void:
 		_fishing.connect("net_changed", _on_upgrade_changed)
 	if _fishing.has_signal("item_changed"):
 		_fishing.connect("item_changed", _on_item_changed)
+	if _fishing.has_signal("net_resolved"):
+		_fishing.connect("net_resolved", _on_net_resolved)
 
 
 func _process(_delta: float) -> void:
@@ -164,17 +172,25 @@ func _refresh_status() -> void:
 		return
 	if _spear_label != null:
 		var spear_full := int(_fishing.call("seconds_to_spear_full"))
-		_spear_label.text = "魚叉 %d/%d　%s" % [
+		var next_spear := int(_fishing.call("seconds_to_next_spear"))
+		_spear_label.text = "%s %d/%d　%s" % [
+			str(_fishing.call("get_spear_name")),
 			int(_fishing.call("get_spear_count")),
 			int(_fishing.call("get_spear_max")),
-			"已滿" if spear_full <= 0 else "回滿 %s" % UIStyle.fmt_clock(float(spear_full)),
+			"已滿" if spear_full <= 0 else "下支 %s／滿 %s" % [
+				UIStyle.fmt_clock(float(next_spear)), UIStyle.fmt_clock(float(spear_full))
+			],
 		]
 	if _net_label != null:
 		var net_full := int(_fishing.call("seconds_to_net_full"))
-		_net_label.text = "魚網 %d/%d　%s" % [
+		var next_net := int(_fishing.call("seconds_to_next_net"))
+		_net_label.text = "%s %d/%d　%s" % [
+			str(_fishing.call("get_net_name")),
 			int(_fishing.call("get_net_count")),
 			int(_fishing.call("get_net_max")),
-			"已滿" if net_full <= 0 else "回滿 %s" % UIStyle.fmt_clock(float(net_full)),
+			"已滿" if net_full <= 0 else "下張 %s／滿 %s" % [
+				UIStyle.fmt_clock(float(next_net)), UIStyle.fmt_clock(float(net_full))
+			],
 		]
 	if _score_label != null:
 		_score_label.text = "得分 %d　·　累計魚獲 %d 條" % [
@@ -219,7 +235,7 @@ func _refresh_upgrades() -> void:
 	var spear_level := int(_fishing.get("spear_level"))
 	var spear_max := int(_fishing.get("spear_max_level"))
 	_upgrade_box.add_child(_upgrade_row(
-		"魚叉 Lv.%d / %d" % [spear_level, spear_max],
+		"%s Lv.%d / %d" % [str(_fishing.call("get_spear_name")), spear_level, spear_max],
 		"命中半徑 %d px（升級只加大小）" % int(round(float(_fishing.call("get_spear_radius")))),
 		_fishing.call("get_spear_upgrade_cost") as Dictionary,
 		spear_level >= spear_max, _on_upgrade_spear
@@ -228,7 +244,7 @@ func _refresh_upgrades() -> void:
 	var net_level := int(_fishing.get("net_level"))
 	var net_max := int(_fishing.get("net_max_level"))
 	_upgrade_box.add_child(_upgrade_row(
-		"魚網 Lv.%d / %d" % [net_level, net_max],
+		"%s Lv.%d / %d" % [str(_fishing.call("get_net_name")), net_level, net_max],
 		"張網半徑 %d px（升級只加大小）" % int(round(float(_fishing.call("get_net_radius")))),
 		_fishing.call("get_net_upgrade_cost") as Dictionary,
 		net_level >= net_max, _on_upgrade_net
@@ -333,6 +349,16 @@ func _on_fish_shot(fish: Dictionary, _gained: Dictionary) -> void:
 	_refresh_status()
 
 
+## 撒網結算：畫網花 + 在網心飄「撈到 N 條  +合計」。
+func _on_net_resolved(center: Vector2, radius: float, caught: int, score: int) -> void:
+	if _field == null:
+		return
+	if _field.has_method("add_net_burst"):
+		_field.call("add_net_burst", center, radius)
+	if caught > 0 and _field.has_method("add_pop"):
+		_field.call("add_pop", center, score, Color("#7ee0b0"), "撈到 %d 條  +%d" % [caught, score])
+
+
 func _on_pool_changed(_cur: int, _max: int) -> void:
 	_refresh_status()
 	_refresh_net_button()
@@ -381,13 +407,13 @@ func _on_net_pressed() -> void:
 
 func _on_upgrade_spear() -> void:
 	var result: Dictionary = _fishing.call("upgrade_spear") as Dictionary
-	toast("魚叉 Lv.%d" % int(result.get("level", 0)) if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
+	toast("%s Lv.%d" % [str(_fishing.call("get_spear_name")), int(result.get("level", 0))] if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
 	_refresh()
 
 
 func _on_upgrade_net() -> void:
 	var result: Dictionary = _fishing.call("upgrade_net") as Dictionary
-	toast("魚網 Lv.%d" % int(result.get("level", 0)) if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
+	toast("%s Lv.%d" % [str(_fishing.call("get_net_name")), int(result.get("level", 0))] if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
 	_refresh()
 
 

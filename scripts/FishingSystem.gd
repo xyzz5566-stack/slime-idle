@@ -5,7 +5,7 @@ extends Node
 ##
 ## v2 玩法（owner 定案）：
 ##   - 沒有「一局 45 秒」，進去就是一座一直在游魚的池塘
-##   - 魚叉 150 支 / 魚網 12 張，各自 8 小時回滿 → 這是唯一的節流
+##   - 魚叉 40 支 / 魚網 8 張，各自 8 小時回滿 → 這是唯一的節流
 ##   - 魚叉從槍口飛出去，碰到第一隻魚結算
 ##   - 撒網也是飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓
 ##   - 離槍口越遠 → 稀有度權重越高（近距離仍有極低機率出大物）
@@ -27,6 +27,8 @@ signal net_changed(level: int, radius: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
 signal item_changed(item_id: String, owned: int)
 signal total_changed(total_fish: int, total_score: int)
+## 撒網結算：UI 用 center/radius 畫網花、用 caught/score 顯示「撈到 N 條 +X」。
+signal net_resolved(center: Vector2, radius: float, caught: int, score: int)
 
 const CONFIG_PATH: String = "res://data/fishing.json"
 const SAVE_SECTION_ID: String = "fishing"
@@ -36,13 +38,13 @@ var max_alive: int = 9
 var spawn_interval: float = 0.65
 
 # --- 次數池（唯一節流）------------------------------------------------------
-var spear_max: int = 150
-var net_max: int = 12
+var spear_max: int = 40
+var net_max: int = 8
 var spear_refill_hours: float = 8.0
 var net_refill_hours: float = 8.0
 
-var spear_count: float = 150.0
-var net_count: float = 12.0
+var spear_count: float = 40.0
+var net_count: float = 8.0
 
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
@@ -62,6 +64,8 @@ var spear_base_radius: float = 26.0
 var spear_radius_per_level: float = 7.0
 var spear_base_cost: Dictionary = {"ore": 40}
 var spear_cost_growth: float = 1.55
+## 依等級換名字（純顯示）。空陣列就退回「魚叉 Lv.N」。
+var spear_names: Array[String] = []
 
 # --- 魚網（撒網）------------------------------------------------------------
 var net_level: int = 1
@@ -72,6 +76,7 @@ var net_radius_per_level: float = 18.0
 var net_score_factor: float = 0.55
 var net_base_cost: Dictionary = {"fish": 60, "gold": 400}
 var net_cost_growth: float = 1.55
+var net_names: Array[String] = []
 
 # --- 魚簍（離線自動捕魚）----------------------------------------------------
 var auto_enabled: bool = true
@@ -233,6 +238,7 @@ func _load_spear_config(cfg: Dictionary) -> void:
 	spear_base_radius = maxf(4.0, _num(sp, "base_hit_radius", spear_base_radius))
 	spear_radius_per_level = maxf(0.0, _num(sp, "radius_per_level", spear_radius_per_level))
 	spear_cost_growth = maxf(1.01, _num(sp, "cost_growth", spear_cost_growth))
+	spear_names = _read_names(sp)
 	var cost: Variant = sp.get("base_upgrade_cost", {})
 	if typeof(cost) == TYPE_DICTIONARY:
 		spear_base_cost = (cost as Dictionary).duplicate(true)
@@ -248,6 +254,7 @@ func _load_net_config(cfg: Dictionary) -> void:
 	net_radius_per_level = maxf(0.0, _num(nt, "radius_per_level", net_radius_per_level))
 	net_score_factor = clampf(_num(nt, "score_factor", net_score_factor), 0.0, 1.0)
 	net_cost_growth = maxf(1.01, _num(nt, "cost_growth", net_cost_growth))
+	net_names = _read_names(nt)
 	var cost: Variant = nt.get("base_upgrade_cost", {})
 	if typeof(cost) == TYPE_DICTIONARY:
 		net_base_cost = (cost as Dictionary).duplicate(true)
@@ -431,6 +438,24 @@ func seconds_to_net_full() -> int:
 	if net_count >= cap:
 		return 0
 	return int(ceil((cap - net_count) / maxf(0.0001, _net_per_second())))
+
+
+## 距離「下一支／下一張」還有多久。玩家真正在意的是這個：
+## 等整池回滿要好幾小時，但再等 20 秒就能再射一發。
+func seconds_to_next_spear() -> int:
+	var cap := float(get_spear_max())
+	if spear_count >= cap:
+		return 0
+	var frac := spear_count - floorf(spear_count)
+	return int(ceil((1.0 - frac) / maxf(0.0001, _spear_per_second())))
+
+
+func seconds_to_next_net() -> int:
+	var cap := float(get_net_max())
+	if net_count >= cap:
+		return 0
+	var frac := net_count - floorf(net_count)
+	return int(ceil((1.0 - frac) / maxf(0.0001, _net_per_second())))
 
 
 func _tick_pools() -> void:
@@ -772,6 +797,9 @@ func _explode_net(center: Vector2, radius: float) -> Dictionary:
 		var g: Dictionary = r.get("gained", {}) as Dictionary
 		for key: Variant in g.keys():
 			gained_total[str(key)] = int(gained_total.get(str(key), 0)) + int(g[key])
+	# 每條魚各自飄一個小分數，再加一個「整網合計」；只飄單魚的話，
+	# 一網八條會疊在同一點看不出總共賺多少。
+	net_resolved.emit(center, radius, caught.size(), total)
 	return {"caught": caught.size(), "gained": gained_total, "score": total}
 
 
@@ -830,6 +858,36 @@ func _apply_gain(gained: Dictionary) -> void:
 # ============================================================================
 # 升級（只改子彈大小）
 # ============================================================================
+
+## names 是 JSON 陣列；型別不對就當作沒有（UI 會退回等級文字）。
+func _read_names(cfg: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var raw: Variant = cfg.get("names", [])
+	if typeof(raw) != TYPE_ARRAY:
+		return out
+	for item: Variant in (raw as Array):
+		var text := str(item).strip_edges()
+		if not text.is_empty():
+			out.append(text)
+	return out
+
+
+## 第 level 級該叫什麼。名稱數量少於等級時，最後一個名字一路用到滿級。
+func _name_for_level(names: Array[String], level: int, max_level: int, fallback: String) -> String:
+	if names.is_empty():
+		return "%s Lv.%d" % [fallback, level]
+	var span := maxf(1.0, float(max_level) / float(names.size()))
+	var idx := int(floor(float(maxi(1, level) - 1) / span))
+	return names[clampi(idx, 0, names.size() - 1)]
+
+
+func get_spear_name() -> String:
+	return _name_for_level(spear_names, spear_level, spear_max_level, "魚叉")
+
+
+func get_net_name() -> String:
+	return _name_for_level(net_names, net_level, net_max_level, "魚網")
+
 
 func get_spear_upgrade_cost() -> Dictionary:
 	var cost: Dictionary = {}

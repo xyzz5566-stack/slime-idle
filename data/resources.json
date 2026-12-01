@@ -29,8 +29,8 @@
       "domain": "fishing",
       "color": "#8fd8e8",
       "show_in_bar": true,
-      "_comment": "只有釣魚產出（手動射魚 + 魚網掛機）；多餘的可在市集賣掉。",
-      "sell_price": 3
+      "_comment": "只有釣魚產出（手動射魚 + 魚網掛機）；多餘的可在市集賣掉。魚價刻意高於礦石，釣魚才有『賣錢』的動機。",
+      "sell_price": 5
     },
     {
       "id": "crops",

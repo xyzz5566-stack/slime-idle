@@ -1,10 +1,10 @@
 {
   "_comment": "釣魚 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。",
-    "spear_max": 60,
+    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。次數刻意少，每一發都要瞄準。",
+    "spear_max": 40,
     "spear_refill_hours": 8,
-    "net_max": 12,
+    "net_max": 8,
     "net_refill_hours": 8,
     "max_alive": 9,
     "spawn_interval": 0.65,
@@ -147,7 +147,16 @@
     "base_upgrade_cost": {
       "ore": 40
     },
-    "cost_growth": 1.55
+    "cost_growth": 1.55,
+    "names": [
+      "木魚叉",
+      "銅魚叉",
+      "鐵魚叉",
+      "鋼魚叉",
+      "祕銀魚叉",
+      "星塵魚叉"
+    ],
+    "_names_comment": "依等級區間給名字（每 2 級換一把）。純顯示用，不影響數值。"
   },
   "net": {
     "_comment": "撒網：從槍口飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓。沒打到魚就在落點張網。升級只改半徑。",
@@ -161,13 +170,20 @@
       "fish": 60,
       "gold": 400
     },
-    "cost_growth": 1.55
+    "cost_growth": 1.55,
+    "names": [
+      "麻網",
+      "棉網",
+      "尼龍網",
+      "鋼絲網"
+    ],
+    "_names_comment": "同上；魚網 8 級、每 2 級換一張。"
   },
   "auto": {
     "_comment": "魚簍：離線／掛機自動捕魚，不消耗魚叉或魚網，也不影響手動分數。",
     "enabled": true,
     "base_fish_per_hour": 18,
-    "cap_hours": 8,
+    "cap_hours": 12,
     "net_level_bonus": {
       "per_level": 0.15
     },
@@ -215,12 +231,12 @@
       {
         "id": "spare_spear",
         "name": "備用魚叉",
-        "desc": "魚叉上限 +20 支",
-        "price": 60,
+        "desc": "魚叉上限 +8 支",
+        "price": 50,
         "max_stack": 4,
         "effect": {
           "kind": "spear_max",
-          "value": 20
+          "value": 8
         }
       },
       {

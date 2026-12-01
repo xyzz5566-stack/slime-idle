@@ -185,8 +185,8 @@ func _forward_wheel(mb: InputEventMouseButton) -> void:
 
 
 ## 由頁面在 fish_shot 時呼叫：在死亡點飄分數。
-func add_pop(pos: Vector2, score: int, color: Color) -> void:
-	_pops.append({"pos": pos, "score": score, "text": "", "life": 0.0, "color": color})
+func add_pop(pos: Vector2, score: int, color: Color, text: String = "") -> void:
+	_pops.append({"pos": pos, "score": score, "text": text, "life": 0.0, "color": color})
 
 
 func add_net_burst(pos: Vector2, radius: float) -> void:
