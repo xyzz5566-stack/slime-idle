@@ -35,6 +35,15 @@ var _time: float = 0.0
 ## 目前為「撒網模式」：下一次點擊是丟網而非射魚叉
 var net_mode: bool = false
 
+## 拖曳判定：手指按住水面往下滑是「捲頁」，不是「射魚」。
+## 為什麼要分：這一格是 MOUSE_FILTER_STOP，手機上按住滑動會被吃掉，
+## 頁面完全捲不動，下面那張「道具」卡就永遠看不到。
+const DRAG_THRESHOLD: float = 14.0
+var _pressed: bool = false
+var _dragged: bool = false
+var _press_pos: Vector2 = Vector2.ZERO
+var _last_drag_pos: Vector2 = Vector2.ZERO
+
 
 func _ready() -> void:
 	# STOP 才能穩定接到「點水面射魚」；滾輪另外手動轉發給外層捲動區
@@ -87,7 +96,17 @@ func _process(delta: float) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		_aim = (event as InputEventMouseMotion).position
+		var mm := event as InputEventMouseMotion
+		if _pressed:
+			# 按住拖曳 → 捲動頁面（不是瞄準）。
+			if mm.position.distance_to(_press_pos) > DRAG_THRESHOLD:
+				_dragged = true
+			if _dragged:
+				_scroll_by(_last_drag_pos.y - mm.position.y)
+				_last_drag_pos = mm.position
+				accept_event()
+			return
+		_aim = mm.position
 		_show_aim = true
 		return
 
@@ -97,9 +116,22 @@ func _gui_input(event: InputEvent) -> void:
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_forward_wheel(mb)
 			return
-		if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		if system == null:
+		if mb.pressed:
+			# 先只記錄按下位置；真正射擊等放開時再判斷（拖曳就不射）。
+			_pressed = true
+			_dragged = false
+			_press_pos = mb.position
+			_last_drag_pos = mb.position
+			accept_event()
+			return
+		# 放開：只有「沒拖曳」才算點擊射魚。
+		var was_drag := _dragged
+		_pressed = false
+		_dragged = false
+		if was_drag or system == null:
+			accept_event()
 			return
 		var pos := mb.position
 		_ripples.append({"pos": pos, "life": 0.0})
@@ -122,6 +154,17 @@ func _gui_input(event: InputEvent) -> void:
 			_pops.append({"pos": pos, "score": 0, "text": str(fired.get("reason", "")),
 				"life": 0.0, "color": Color("#ff9a9a")})
 		accept_event()
+
+
+## 把垂直位移套到最近的外層 ScrollContainer（拖曳捲頁）。
+func _scroll_by(dy: float) -> void:
+	var node: Node = get_parent()
+	while node != null:
+		if node is ScrollContainer:
+			var sc := node as ScrollContainer
+			sc.scroll_vertical = int(round(float(sc.scroll_vertical) + dy))
+			return
+		node = node.get_parent()
 
 
 ## 把滾輪事件送給最近的外層 ScrollContainer（整頁捲動）。
