@@ -1,0 +1,170 @@
+name: Android Release
+
+# 建置在 GitHub Actions 的 7 GB RAM runner 上進行，不佔用開發容器記憶體。
+# 觸發方式：
+#   1. Actions 頁面手動按「Run workflow」
+#   2. push 形如 v0.3.1 的 tag（會自動建 Release 並附上 AAB）
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-aab:
+    name: Build signed AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      GODOT_BIN: ${{ github.workspace }}/.ci/godot/Godot_v4.5-stable_linux.x86_64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Godot binary and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/.ci/godot
+            ~/.local/share/godot/export_templates
+          key: godot-4.5-stable-${{ runner.os }}-v2
+
+      - name: Install Godot 4.5 and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.ci/godot" "$HOME/.local/share/godot/export_templates"
+          cd "$GITHUB_WORKSPACE/.ci/godot"
+          curl -fsSL -o godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.5-stable_linux.x86_64
+          curl -fsSL -o templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_export_templates.tpz
+          rm -rf /tmp/tpl && mkdir -p /tmp/tpl
+          unzip -q templates.tpz -d /tmp/tpl
+          rm -rf "$HOME/.local/share/godot/export_templates/4.5.stable"
+          mv /tmp/tpl/templates "$HOME/.local/share/godot/export_templates/4.5.stable"
+          rm -f godot.zip templates.tpz
+
+      - name: Verify Godot version
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --version
+          ls "$HOME/.local/share/godot/export_templates/4.5.stable/" | head -5
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required SDK packages
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools" "build-tools;35.0.0" "platforms;android-35" "cmake;3.22.1" "ndk;23.2.8568313"
+          yes | sdkmanager --licenses >/dev/null
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Generate debug keystore (Godot requires it even for release export)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/share/godot/keystores"
+          keytool -keyalg RSA -genkeypair \
+            -alias androiddebugkey \
+            -keypass android \
+            -keystore "$HOME/.local/share/godot/keystores/debug.keystore" \
+            -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -validity 9999 -deststoretype pkcs12
+
+      - name: Restore Android build template
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, zipfile
+          src = os.path.join(os.path.expanduser('~'), '.local/share/godot/export_templates/4.5.stable/android_source.zip')
+          zipfile.ZipFile(src).extractall('android/build')
+          print('extracted to android/build')
+          PY
+          printf '4.5.stable' > android/.build_version
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "::error::secret ANDROID_KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          mkdir -p dist/keys
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > dist/keys/release.keystore
+          ls -l dist/keys/release.keystore
+
+      - name: Import project (build class_name cache)
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path . --import || true
+
+      - name: Export AAB
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/dist/keys/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.local/share/godot/keystores/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+          mkdir -p build/android
+          "$GODOT_BIN" --headless --path . \
+            --export-release "Android" "build/android/slime-idle-release.aab"
+          ls -l build/android/
+
+      - name: Verify artifact
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          p = 'build/android/slime-idle-release.aab'
+          z = zipfile.ZipFile(p)
+          assert z.testzip() is None, 'zip corrupt'
+          names = z.namelist()
+          assert 'BundleConfig.pb' in names, 'BundleConfig.pb missing'
+          assert any(n.startswith('META-INF/') and n.endswith('.RSA') for n in names), 'bundle not signed'
+          print('entries:', len(names), 'signed: ok')
+          PY
+          sha256sum build/android/slime-idle-release.aab | tee build/android/SHA256.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slime-idle-release-aab
+          path: |
+            build/android/slime-idle-release.aab
+            build/android/SHA256.txt
+          retention-days: 30
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/android/slime-idle-release.aab
+            build/android/SHA256.txt
+          generate_release_notes: true
