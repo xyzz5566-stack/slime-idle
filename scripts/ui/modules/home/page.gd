@@ -127,7 +127,7 @@ func _build_level_card() -> Control:
 	return card
 
 
-## 突破卡：Lv.8 起顯示下一次突破的清單與目前持有量。
+## 節點卡：Lv.3 起顯示下一個節點（每 5 級小節點／每 10 級大突破）的清單與持有量。
 func _build_breakthrough_card() -> PanelContainer:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 22)
 	# PanelContainer 只能有一個子節點，所以先建 VBox 再往裡面塞。
@@ -283,7 +283,7 @@ func _refresh_breakthrough() -> void:
 
 	var info: Dictionary = slime.call("get_preview") as Dictionary
 	if info.is_empty():
-		# 預告只在 Lv.8 後出現；這裡再分兩種情況：還有節點但等級未到，
+		# 預告從 Lv.3 起出現；這裡再分兩種情況：還有節點但等級未到，
 		# 以及全部突破都已完成（後者要講清楚，不然玩家以為壞了）。
 		var any_left := not (slime.call("next_breakthrough") as Dictionary).is_empty()
 		if any_left:
@@ -299,14 +299,21 @@ func _refresh_breakthrough() -> void:
 	var need_level := int(info.get("level", 0))
 	var current := int(info.get("current_level", 1))
 	var can_break := bool(info.get("can_break", false))
+	# 每 5 級是小節點（只吃戰鬥素材）、10 的倍數是大突破（多一道料理）。
+	# 不區分的話玩家會以為每個節點都要煮菜，看到「材料都有卻不能突破」時一頭霧水。
+	var is_major := need_level % 10 == 0
 
 	_clear_children(_break_box)
 
 	var items: Array = info.get("items", [])
+	var node_text := "突破" if is_major else "節點"
 	if not can_break:
-		_break_title.text = "Lv.%d 突破　·　還差 %d 級" % [need_level, need_level - current]
+		_break_title.text = "Lv.%d %s　·　還差 %d 級" % [need_level, node_text, need_level - current]
 	else:
-		_break_title.text = "Lv.%d 突破　·　餵史萊姆吃飯" % need_level
+		_break_title.text = "Lv.%d %s　·　%s" % [
+			need_level, node_text,
+			"餵史萊姆吃飯" if is_major else "餵史萊姆素材",
+		]
 
 	for raw: Variant in items:
 		if typeof(raw) != TYPE_DICTIONARY:
@@ -323,7 +330,7 @@ func _refresh_breakthrough() -> void:
 		_break_box.add_child(line)
 
 	_break_btn.visible = true
-	_break_btn.text = "突破 Lv.%d" % need_level
+	_break_btn.text = "%s Lv.%d" % ["突破" if is_major else "強化", need_level]
 	var ready := bool(info.get("ready", false))
 	_break_btn.disabled = not ready
 	UIStyle.apply_button_style(_break_btn, UIStyle.MINT if ready else UIStyle.LOCKED, UIStyle.TEXT_DARK)

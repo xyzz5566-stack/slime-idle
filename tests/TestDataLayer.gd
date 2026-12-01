@@ -195,16 +195,21 @@ func _test_slime_level_data() -> void:
 	if sl == null:
 		return
 	_ok(sl.max_level == 60, "最高 60 級")
-	_ok(sl.preview_from_level == 8, "Lv.8 起顯示預告")
+	_ok(sl.preview_from_level == 3, "Lv.3 起顯示預告")
 	_ok(sl.per_battle_win == 16, "戰鬥勝利 16 經驗")
-	_ok(sl.breakthroughs.size() == 5, "5 個突破節點（10/20/30/40/50）")
+	# 每 5 級一個節點：奇數 5 級是小節點（只吃素材），10 的倍數是大突��（多一道料理）。
+	_ok(sl.breakthroughs.size() == 11, "11 個節點（5/10/15/…/55）")
 	for i: int in range(sl.breakthroughs.size()):
 		var b: Dictionary = sl.breakthroughs[i]
-		var expect_lv := 10 * (i + 1)
-		_ok(int(b["level"]) == expect_lv, "第 %d 個突破在 Lv.%d" % [i + 1, expect_lv])
+		var expect_lv := 5 * (i + 1)
+		_ok(int(b["level"]) == expect_lv, "第 %d 個節點在 Lv.%d" % [i + 1, expect_lv])
 		_ok(not (b["require"] as Dictionary).is_empty(), "Lv.%d 有素材需求" % expect_lv)
-		_ok(not (b["dish"] as Dictionary).is_empty(), "Lv.%d 有料理需求" % expect_lv)
 		_ok(not (b["reward"] as Dictionary).is_empty(), "Lv.%d 有獎勵" % expect_lv)
+		var is_major := expect_lv % 10 == 0
+		_ok(str(b.get("kind", "")) == ("major" if is_major else "minor"),
+			"Lv.%d 節點類型正確（%s）" % [expect_lv, str(b.get("kind", ""))])
+		if is_major:
+			_ok(not (b["dish"] as Dictionary).is_empty(), "Lv.%d 有料理需求" % expect_lv)
 
 	# 經驗曲線：Lv1→2 需要 12*2^1.35
 	var need: int = int(sl.exp_to_next())
@@ -233,19 +238,27 @@ func _test_slime_level_runtime() -> void:
 	_ok(bool(r2.get("ok", false)), "掃蕩獲得經驗")
 	_ok(sl.exp == 20, "掃蕩 +4 → 共 20（實際 %d）" % sl.exp)
 
-	# Lv.7 時不顯示預告（preview_from_level=8）
-	sl.level = 7
-	_ok(sl.get_preview().is_empty(), "Lv.7 不顯示突破預告")
-	# Lv.8 顯示 Lv.10 預告
-	sl.level = 8
+	# Lv.2 時不顯示預告（preview_from_level=3）
+	sl.level = 2
+	_ok(sl.get_preview().is_empty(), "Lv.2 不顯示突破預告")
+	# Lv.3 顯示 Lv.5 小節點預告
+	sl.level = 3
 	var pv: Dictionary = sl.get_preview()
-	_ok(not pv.is_empty(), "Lv.8 顯示突破預告")
-	_ok(int(pv.get("level", 0)) == 10, "預告的是 Lv.10")
+	_ok(not pv.is_empty(), "Lv.3 顯示突破預告")
+	_ok(int(pv.get("level", 0)) == 5, "預告的是 Lv.5 小節點")
 	_ok(not (pv.get("items", []) as Array).is_empty(), "預告含材料清單")
 
 	# 等級不足時不能突破
 	var fail: Dictionary = sl.do_breakthrough()
-	_ok(not bool(fail.get("ok", true)), "Lv.8 不能直接突破 Lv.10")
+	_ok(not bool(fail.get("ok", true)), "Lv.3 不能直接突破 Lv.5")
+
+	# 小節點：只吃素材，先過關才輪到大突破
+	sl.level = 5
+	gm.set("inventory", {"meat": 100, "leather": 50})
+	var minor_ok: Dictionary = sl.do_breakthrough()
+	_ok(bool(minor_ok.get("ok", false)), "Lv.5 小節點只吃素材即可突破（%s）" % str(minor_ok.get("reason", "")))
+	_ok(sl.claimed.has(5), "Lv.5 已記錄")
+	_ok(int((gm.get("inventory") as Dictionary).get("leather", 0)) == 46, "皮革扣 4 → 剩 46")
 
 	# Lv.10 但材料不足
 	sl.level = 10

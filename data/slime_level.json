@@ -1,5 +1,5 @@
 {
-  "_comment": "史萊姆全域等級。經驗只由戰鬥勝利提供，烹飪／挖礦／釣魚都不給經驗 —— 戰鬥是唯一推進軸。每 10 級一次『突破』，要吃戰鬥素材（肉／皮革）＋一道指定料理，把六個系統串起來。",
+  "_comment": "史萊姆全域等級。經驗只由戰鬥勝利提供，烹飪／挖礦／釣魚都不給經驗 —— 戰鬥是唯一推進軸。每 5 級一個小節點（只吃戰鬥素材），每 10 級一次大突破（戰鬥素材＋指定料理），把六個系統串起來。",
   "exp": {
     "_comment": "升到 level N 需要 curve_base * N^curve_pow 經驗。",
     "curve_base": 12,
@@ -8,11 +8,24 @@
     "per_battle_sweep": 4
   },
   "max_level": 60,
-  "preview_from_level": 8,
-  "_preview_comment": "從這個等級開始就顯示下一道突破的預告清單（材料＋目前持有量），避免 Lv.10 突然卡關。",
+  "preview_from_level": 3,
+  "_preview_comment": "從這個等級開始就顯示下一個節點的預告清單（材料＋目前持有量）。Lv.3 起預告 Lv.5 的小節點，避免突然卡關。",
   "breakthroughs": [
     {
+      "level": 5,
+      "kind": "minor",
+      "require": {
+        "meat": 12,
+        "leather": 4
+      },
+      "reward": {
+        "max_hp": 12,
+        "attack": 1
+      }
+    },
+    {
       "level": 10,
+      "kind": "major",
       "require": {
         "meat": 40,
         "leather": 15
@@ -27,7 +40,20 @@
       }
     },
     {
+      "level": 15,
+      "kind": "minor",
+      "require": {
+        "meat": 70,
+        "leather": 28
+      },
+      "reward": {
+        "max_hp": 30,
+        "attack": 3
+      }
+    },
+    {
       "level": 20,
+      "kind": "major",
       "require": {
         "meat": 120,
         "leather": 50
@@ -42,7 +68,20 @@
       }
     },
     {
+      "level": 25,
+      "kind": "minor",
+      "require": {
+        "meat": 200,
+        "leather": 80
+      },
+      "reward": {
+        "max_hp": 65,
+        "attack": 6
+      }
+    },
+    {
       "level": 30,
+      "kind": "major",
       "require": {
         "meat": 300,
         "leather": 120
@@ -58,7 +97,20 @@
       }
     },
     {
+      "level": 35,
+      "kind": "minor",
+      "require": {
+        "meat": 480,
+        "leather": 190
+      },
+      "reward": {
+        "max_hp": 120,
+        "attack": 12
+      }
+    },
+    {
       "level": 40,
+      "kind": "major",
       "require": {
         "meat": 700,
         "leather": 280
@@ -74,7 +126,20 @@
       }
     },
     {
+      "level": 45,
+      "kind": "minor",
+      "require": {
+        "meat": 1000,
+        "leather": 400
+      },
+      "reward": {
+        "max_hp": 200,
+        "attack": 20
+      }
+    },
+    {
       "level": 50,
+      "kind": "major",
       "require": {
         "meat": 1500,
         "leather": 600
@@ -88,7 +153,20 @@
         "attack": 52,
         "crit_rate": 0.02
       }
+    },
+    {
+      "level": 55,
+      "kind": "minor",
+      "require": {
+        "meat": 2200,
+        "leather": 900
+      },
+      "reward": {
+        "max_hp": 320,
+        "attack": 30
+      }
     }
   ],
-  "_breakthrough_comment": "reward 是永久屬性加成，套用後寫進 GameManager 的突破加成總表，跟圖鑑／鍛造一起進戰鬥屬性。"
+  "_breakthrough_comment": "reward 是永久屬性加成，套用後寫進 GameManager 的突破加成總表，跟圖鑑／鍛造一起進戰鬥屬性。",
+  "_node_comment": "kind=minor 是小節點（奇數 5 級），kind=major 是大突破（10 的倍數，額外要吃料理）。兩者都用同一條 do_breakthrough 流程。"
 }

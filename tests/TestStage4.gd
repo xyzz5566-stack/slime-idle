@@ -431,8 +431,12 @@ func _ready() -> void:
 	var market_texts: Array[String] = []
 	for l: Label in market_labels:
 		market_texts.append(l.text)
-	check("market shows gold row", market_texts.has("金幣"), str(market_texts.slice(0, 6)))
-	check("market shows ore row", market_texts.has("礦石"), str(market_texts.slice(0, 8)))
+	# 資源列改圖示後就沒有「金幣／礦石」這些文字標籤了，
+	# 改成看市集列自己的文字（「礦石　·　每單位 N 金幣」）。
+	check("market shows ore row", market_texts.any(func(t: String) -> bool: return t.contains("礦石") and t.contains("每單位")),
+		str(market_texts.slice(0, 8)))
+	check("market shows fish row", market_texts.any(func(t: String) -> bool: return t.contains("魚獲") and t.contains("每單位")),
+		str(market_texts.slice(0, 12)))
 	check("market explains the rule", market_texts.any(func(t: String) -> bool: return t.contains("金幣只能靠戰鬥")),
 		"沒有說明就換玩家一頭霧水")
 

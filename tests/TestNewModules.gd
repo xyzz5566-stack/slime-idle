@@ -103,13 +103,17 @@ func _test_slime_level() -> void:
 	var sweep := float(slime.get("per_battle_sweep"))
 	check("手動戰鬥經驗 > 掃蕩經驗", win > sweep)
 
-	# 預告：Lv.8 起要出現下一次突破
-	slime.set("level", 8)
+	# 預告：Lv.3 起要出現下一個節點（每 5 級一個）
+	slime.set("level", 3)
 	slime.set("exp", 0)
 	var preview: Dictionary = slime.call("get_preview") as Dictionary
-	check("Lv.8 會顯示突破預告", not preview.is_empty(), str(preview))
-	check("預告等級是 10", int(preview.get("level", 0)) == 10, str(preview))
+	check("Lv.3 會顯示突破預告", not preview.is_empty(), str(preview))
+	check("預告等級是 5（小節點）", int(preview.get("level", 0)) == 5, str(preview))
 	check("預告有材料清單", (preview.get("items", []) as Array).size() > 0)
+
+	# 小節點不含料理需求
+	check("小節點不吃料理", (preview.get("items", []) as Array).all(
+		func(it: Dictionary) -> bool: return str(it.get("kind", "")) == "resource"), str(preview))
 
 	# 未到等級不能突破
 	slime.set("level", 8)

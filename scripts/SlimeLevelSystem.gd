@@ -11,8 +11,9 @@ extends Node
 ##
 ## 設計重點：
 ##   1. 經驗只由戰鬥給（per_battle_win / per_battle_sweep），不吃其他系統。
-##   2. 每 10 級一次突破，需求來自 data/slime_level.json（資料驅動）。
-##   3. Lv.8 起就顯示下一次突破的預告清單，避免 Lv.10 突然卡關。
+##   2. 每 5 級一個節點：奇數 5 級是小節點（只吃戰鬥素材），10 的倍數是大突破
+##      （多一道指定料理），需求全來自 data/slime_level.json（資料驅動）。
+##   3. Lv.3 起就顯示下一個節點的預告清單，避免突然卡關。
 ##   4. 突破獎勵是永久屬性，透過 get_breakthrough_bonus() 給 GameManager 疊加。
 ## ============================================================================
 
@@ -101,8 +102,14 @@ func _load_config() -> void:
 			if typeof(raw_reward) == TYPE_DICTIONARY:
 				for k: Variant in (raw_reward as Dictionary).keys():
 					reward[str(k)] = _num(raw_reward, k, 0.0)
+			# kind：minor（每 5 級的小節點，只吃戰鬥素材）／major（10 的倍數，多一道料理）。
+			# 舊存檔只有 major，沒寫 kind 時用「有沒有料理需求」回推，不必改存檔。
+			var kind := str(row.get("kind", ""))
+			if kind.is_empty():
+				kind = "major" if not dish.is_empty() and int(dish.get("count", 0)) > 0 else "minor"
 			breakthroughs.append({
 				"level": maxi(1, int(_num(row, "level", 10.0))),
+				"kind": kind,
 				"require": req,
 				"dish": dish,
 				"reward": reward,
