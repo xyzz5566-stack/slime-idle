@@ -188,7 +188,22 @@ func _refresh_plots() -> void:
 		_plot_grid.add_child(cell["root"])
 		_plot_widgets.append(cell)
 
+	# 沒買的地也畫出來（灰框、不可點）：只看得到 3 格時玩家不會知道
+	# 「上限是 9 格、擴地是往哪長」，補上佔位格才看得出 3×3 的目標。
+	var max_plots := int(_homestead.get("plot_max"))
+	for i in range(count, max_plots):
+		_plot_grid.add_child(_build_locked_plot_cell(i))
+
 	_refresh_plot_expand()
+
+
+## 尚未開墾的農地佔位格。
+func _build_locked_plot_cell(index: int) -> Control:
+	var btn := UIStyle.button("未開墾\n第 %d 格" % (index + 1), UIStyle.LOCKED, UIStyle.TEXT_MUTED, 22)
+	btn.custom_minimum_size = Vector2(0, 150)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.disabled = true
+	return btn
 
 
 ## 擴地列：顯示目前農地格數與下一塊價格。
