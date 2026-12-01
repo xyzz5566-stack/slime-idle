@@ -323,6 +323,21 @@ func _test_stats() -> void:
 	mining.set("max_depth_reached", 345)
 	check("最深紀錄可讀", int(mining.call("get_max_depth_reached")) == 345)
 
+	# 鎬子命名跟著最深深度走（0→木鎬、50→銅鎬、150→鐵鎬…）。
+	mining.set("max_depth_reached", 0)
+	mining.call("_restore_from_save")
+	check("深度 0 叫木鎬", str(mining.call("get_pickaxe_name")) == "木鎬",
+		str(mining.call("get_pickaxe_name")))
+	mining.set("max_depth_reached", 60)
+	check("深度 60 叫銅鎬", str(mining.call("get_pickaxe_name")) == "銅鎬",
+		str(mining.call("get_pickaxe_name")))
+	mining.set("max_depth_reached", 160)
+	check("深度 160 叫鐵鎬", str(mining.call("get_pickaxe_name")) == "鐵鎬",
+		str(mining.call("get_pickaxe_name")))
+	mining.set("max_depth_reached", 820)
+	check("深度 820 叫星塵鎬", str(mining.call("get_pickaxe_name")) == "星塵鎬",
+		str(mining.call("get_pickaxe_name")))
+
 
 func _test_save_roundtrip() -> void:
 	mining.set("mine_seed", 424242)

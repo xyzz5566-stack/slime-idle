@@ -262,11 +262,12 @@ func _refresh_energy() -> void:
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
 	if _energy_title != null:
-		_energy_title.text = "鎬子 %d/%d" % [cur, mx]
+		# 鎬子會隨最深深度換名字（木鎬→銅鎬→…），玩家看得出自己往下推進了。
+		_energy_title.text = "%s %d/%d" % [str(_mining.call("get_pickaxe_name")), cur, mx]
 
 	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:
-		_energy_hint.text = "鎬子已滿"
+		_energy_hint.text = "已滿"
 	else:
 		_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
 
@@ -369,8 +370,8 @@ func _process(_delta: float) -> void:
 		return
 	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:
-		if _energy_hint.text != "鎬子已滿":
-			_energy_hint.text = "鎬子已滿"
+		if _energy_hint.text != "已滿":
+			_energy_hint.text = "已滿"
 		return
 	_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
 	_energy_bar.value = float(int(_mining.call("get_energy")))

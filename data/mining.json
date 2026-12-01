@@ -175,5 +175,34 @@
     "every_digs": 25,
     "every_rows": 12,
     "bomb_weight": 0.6
+  },
+  "pickaxe_names": {
+    "_comment": "鎬子命名：依『已到達的最深深度』換名字，純顯示，不影響能量或掉落。深度門檻對齊 ore_tiers 的起始深度，玩家挖到新礦脈時工具也跟著升級。",
+    "tiers": [
+      {
+        "min_depth": 0,
+        "name": "木鎬"
+      },
+      {
+        "min_depth": 50,
+        "name": "銅鎬"
+      },
+      {
+        "min_depth": 150,
+        "name": "鐵鎬"
+      },
+      {
+        "min_depth": 300,
+        "name": "鋼鎬"
+      },
+      {
+        "min_depth": 500,
+        "name": "祕銀鎬"
+      },
+      {
+        "min_depth": 800,
+        "name": "星塵鎬"
+      }
+    ]
   }
 }

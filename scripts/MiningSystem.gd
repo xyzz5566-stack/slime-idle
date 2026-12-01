@@ -58,6 +58,8 @@ var dug: Dictionary = {}
 var mine_seed: int = 0
 ## 歷史最深（給成就系統用）。
 var max_depth_reached: int = 0
+## 鎬子命名表：[{min_depth, name}]，依最深深度換名字（純顯示）。
+var pickaxe_tiers: Array[Dictionary] = []
 ## 歷史累計挖到的礦石（掛機頁顯示）。
 var total_ore_mined: int = 0
 
@@ -207,9 +209,47 @@ func _load_config() -> void:
 	drop_chance = clampf(_num(sd, "chance", drop_chance), 0.0, 1.0)
 	drop_daily_cap = maxi(0, int(_num(sd, "daily_cap", float(drop_daily_cap))))
 
+	_load_pickaxe_names(cfg)
 	_load_miner(cfg)
 	_load_forge(cfg)
 	_load_auto(cfg)
+
+
+func _load_pickaxe_names(cfg: Dictionary) -> void:
+	var pn: Dictionary = _dict(cfg, "pickaxe_names")
+	if pn.is_empty():
+		return
+	var list: Variant = pn.get("tiers", [])
+	if typeof(list) != TYPE_ARRAY:
+		return
+	pickaxe_tiers.clear()
+	for item: Variant in (list as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = item as Dictionary
+		var name := str(row.get("name", "")).strip_edges()
+		if name.is_empty():
+			continue
+		pickaxe_tiers.append({
+			"min_depth": maxi(0, int(_num(row, "min_depth", 0.0))),
+			"name": name,
+		})
+	pickaxe_tiers.sort_custom(func(a, b): return int(a["min_depth"]) < int(b["min_depth"]))
+
+
+## 目前該用哪一把鎬。看的是「已到達的最深深度」，不是能量條。
+## 挖到新礦脈層的同時工具也換名字，玩家會覺得自己真的往下推進了。
+func get_pickaxe_name() -> String:
+	if pickaxe_tiers.is_empty():
+		return "鎬子"
+	var depth := maxi(get_deepest_dug(), max_depth_reached)
+	var name := str(pickaxe_tiers[0]["name"]) if not pickaxe_tiers.is_empty() else "鎬子"
+	for row: Dictionary in pickaxe_tiers:
+		if depth >= int(row["min_depth"]):
+			name = str(row["name"])
+		else:
+			break
+	return name
 
 
 func _load_miner(cfg: Dictionary) -> void:
