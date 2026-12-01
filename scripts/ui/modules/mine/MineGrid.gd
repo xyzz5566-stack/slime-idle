@@ -32,7 +32,9 @@ var _preview_color: Color = Color("#ffd166")
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(0, 620)
+	# 560：上方多了稀有度圖例後，620 會把工具列推到導覽列底下。
+	# 格子大小是 min(寬/7, 高/列數)，560 仍然算得出夠大的格子。
+	custom_minimum_size = Vector2(0, 560)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = true
 	resized.connect(_recalc_layout)
