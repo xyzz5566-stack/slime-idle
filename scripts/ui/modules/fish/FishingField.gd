@@ -37,10 +37,10 @@ var net_mode: bool = false
 
 
 func _ready() -> void:
-	# 用 PASS 而不是 STOP：這裡要接點擊射魚，但滾輪必須傳給外層
-	# ScrollContainer，否則游標停在池塘上就捲不動頁面，下面那張「道具」卡
-	# 永遠看不到（實測網頁版）。真的射出去時才 accept_event()。
-	mouse_filter = Control.MOUSE_FILTER_PASS
+	# STOP 才能穩定接到「點水面射魚」；滾輪另外手動轉發給外層捲動區
+	# （見 _gui_input），不然游標停在池塘上就捲不動頁面，下面那張「道具」卡
+	# 永遠看不到（實測網頁版）。
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	custom_minimum_size = Vector2(0, 640)
 	resized.connect(_on_resized)
@@ -93,8 +93,9 @@ func _gui_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		# 滾輪不處理也不 accept，讓它冒泡到外層 ScrollContainer 去捲頁。
+		# 滾輪：手動轉發給外層 ScrollContainer（STOP 不會冒泡，只能自己送）。
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_forward_wheel(mb)
 			return
 		if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
 			return
@@ -121,6 +122,23 @@ func _gui_input(event: InputEvent) -> void:
 			_pops.append({"pos": pos, "score": 0, "text": str(fired.get("reason", "")),
 				"life": 0.0, "color": Color("#ff9a9a")})
 		accept_event()
+
+
+## 把滾輪事件送給最近的外層 ScrollContainer（整頁捲動）。
+func _forward_wheel(mb: InputEventMouseButton) -> void:
+	var node: Node = get_parent()
+	while node != null:
+		if node is ScrollContainer:
+			var sc := node as ScrollContainer
+			var bar := sc.get_v_scroll_bar()
+			var step := float(bar.page) * 0.35
+			if step <= 0.0:
+				step = 180.0
+			var dir := -1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			sc.scroll_vertical = int(round(float(sc.scroll_vertical) + dir * step))
+			accept_event()
+			return
+		node = node.get_parent()
 
 
 ## 由頁面在 fish_shot 時呼叫：在死亡點飄分數。
