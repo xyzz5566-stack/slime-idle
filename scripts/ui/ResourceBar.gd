@@ -26,10 +26,21 @@ var _gm: Node = null
 var _db: Node = null
 var _labels: Dictionary = {}   ## resource_key -> Label
 var _chips: Dictionary = {}    ## resource_key -> Control
+var _grid: GridContainer = null
+
+## 每一列的資源之間、每一列之間的間距（與 GridContainer 的 override 一致）。
+const H_SEP: int = 16
+const V_SEP: int = 8
 
 
 func _init() -> void:
-	add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL, 18))
+	# 面板要留內距：先前用零內距，文字會貼著卡片邊緣（看起來像被裁掉）。
+	var box := UIStyle.panel(UIStyle.BG_PANEL, 18)
+	box.content_margin_left = 18
+	box.content_margin_right = 18
+	box.content_margin_top = 10
+	box.content_margin_bottom = 10
+	add_theme_stylebox_override("panel", box)
 
 
 func filter_domains(list: Array[String]) -> ResourceBar:
@@ -41,10 +52,16 @@ func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
 	_db = get_node_or_null("/root/ResourceDB")
 
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 16)
-	flow.add_theme_constant_override("v_separation", 8)
-	add_child(flow)
+	# 為什麼不用 HFlowContainer：FlowContainer 的最小高度只算「一行」，
+	# 父層 VBox 就只配置一行的高度，實際換行後第二行會被裁掉（實測 1080 寬
+	# 也會，因為右上圓形鍵保留區讓可用寬度只剩 840）。
+	# 改用 GridContainer：欄數自己算，最小高度就是「行數 × 列高」，不會被切。
+	_grid = GridContainer.new()
+	_grid.add_theme_constant_override("h_separation", H_SEP)
+	_grid.add_theme_constant_override("v_separation", V_SEP)
+	_grid.columns = 4
+	add_child(_grid)
+	resized.connect(_update_columns)
 
 	for key: String in _visible_keys():
 		var chip := HBoxContainer.new()
@@ -72,12 +89,35 @@ func _ready() -> void:
 
 		_labels[key] = value_label
 		_chips[key] = chip
-		flow.add_child(chip)
+		_grid.add_child(chip)
 
 	if _gm != null and _gm.has_signal("inventory_changed"):
 		_gm.connect("inventory_changed", _on_inventory_changed)
 
+	_update_columns()
 	_refresh()
+
+
+## 依目前寬度與每一項的實際寬度決定欄數：能塞一列就一列，塞不下才換行。
+## 這樣 1080 的正式版仍是一列，窄螢幕自動變兩列以上，而且高度都算得準。
+func _update_columns() -> void:
+	if _grid == null:
+		return
+	var total := _grid.get_child_count()
+	if total <= 0:
+		return
+	var usable := size.x - 36.0   # 扣掉左右內距
+	if usable <= 0.0:
+		return
+	var cols := 1
+	var acc := (_grid.get_child(0) as Control).get_combined_minimum_size().x
+	for i in range(1, total):
+		var w := (_grid.get_child(i) as Control).get_combined_minimum_size().x
+		if acc + H_SEP + w > usable:
+			break
+		acc += H_SEP + w
+		cols += 1
+	_grid.columns = clampi(cols, 1, total)
 
 
 func _visible_keys() -> Array[String]:
@@ -93,7 +133,12 @@ func _visible_keys() -> Array[String]:
 ## 資源代表色（來自 resources.json，找不到時用中性灰）。
 func _color_of(key: String) -> Color:
 	if _db != null and _db.has_method("color_of"):
-		return Color(str(_db.call("color_of", key)))
+		# color_of 回傳的是 Color，不要再 str() 後重組——那會變成
+		# "(1.0, 0.82, ...)" 餵給 Color() 而報 Invalid color name，
+		# 顏色就永遠掉回預設色。
+		var c: Variant = _db.call("color_of", key)
+		if c is Color:
+			return c as Color
 	return UIStyle.TEXT_LIGHT
 
 
@@ -129,3 +174,6 @@ func _refresh(inventory: Variant = null) -> void:
 
 		var chip: Control = _chips[key]
 		chip.visible = show_zero or amount > 0
+
+	# 數字變長（例如 999 → 1.2K）會讓每一項變寬，欄數要跟著重算。
+	_update_columns()
