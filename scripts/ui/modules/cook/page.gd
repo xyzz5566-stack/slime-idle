@@ -188,29 +188,31 @@ func _rebuild_slots() -> void:
 		_slot_widgets.append(cell)
 
 
-## 一格＝一張小卡：菜名／狀態／按鈕，高度固定，3 欄剛好塞滿 9 格。
+## 一格＝一顆大按鈕：只顯示菜名與倒數，其餘一律點開才看。
+## 玩家掃一眼就知道哪格空著、哪格快好了，不必逐格讀小字。
 func _build_slot_cell(index: int) -> Dictionary:
-	var card := UIStyle.card_container(UIStyle.BG_DEEP, 12)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
-	card.add_child(col)
+	var btn := UIStyle.button("", UIStyle.BG_DEEP, UIStyle.TEXT_MUTED, 24)
+	btn.custom_minimum_size = Vector2(0, 150)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.pressed.connect(_on_slot_action.bind(index))
 
 	var recipe_label := UIStyle.label("空閒", 22, UIStyle.TEXT_MUTED)
 	recipe_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(recipe_label)
+	recipe_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	recipe_label.offset_top = 60.0
+	recipe_label.offset_bottom = 100.0
+	recipe_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(recipe_label)
 
-	var time_label := UIStyle.label("—", 18, UIStyle.TEXT_MUTED)
+	var time_label := UIStyle.label("—", 26, UIStyle.TEXT_MUTED)
 	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(time_label)
+	time_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	time_label.offset_top = 24.0
+	time_label.offset_bottom = 60.0
+	time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(time_label)
 
-	var btn := UIStyle.button("—", UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, 20)
-	btn.custom_minimum_size = Vector2(0, 66)
-	btn.disabled = true
-	btn.pressed.connect(_on_slot_action.bind(index))
-	col.add_child(btn)
-
-	return {"root": card, "recipe_label": recipe_label, "time_label": time_label, "btn": btn}
+	return {"root": btn, "recipe_label": recipe_label, "time_label": time_label, "btn": btn}
 
 
 func _on_slot_changed(_slot_index: int = -1, _recipe_id: String = "", _finish_at: float = 0.0) -> void:
@@ -254,7 +256,6 @@ func _update_slot_timers() -> void:
 		return
 
 	var slots: Array = _cooking.get("slots")
-	# 用 GameManager 的虛擬時鐘，時間加速時倒數才會一起走。
 	var now := Time.get_unix_time_from_system()
 	var gm := get_node_or_null("/root/GameManager")
 	if gm != null and gm.has_method("now_unix"):
@@ -265,6 +266,7 @@ func _update_slot_timers() -> void:
 		var widget: Dictionary = _slot_widgets[index]
 		var recipe_label: Label = widget["recipe_label"]
 		var time_label: Label = widget["time_label"]
+
 		var btn: Button = widget["btn"]
 
 		var recipe_id := str(slot.get("recipe_id", ""))
@@ -273,51 +275,40 @@ func _update_slot_timers() -> void:
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			time_label.text = "—"
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			btn.text = "—"
-			btn.disabled = true
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+			UIStyle.apply_button_style(btn, UIStyle.BG_DEEP, UIStyle.TEXT_MUTED)
 			continue
 
 		var recipe: Dictionary = _cooking.call("get_recipe", recipe_id) as Dictionary
 		recipe_label.text = str(recipe.get("name", recipe_id))
 		recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 
-		var ready := bool(_cooking.call("is_slot_ready", index))
-		if ready:
+		if bool(_cooking.call("is_slot_ready", index)):
 			time_label.text = "完成"
-			time_label.add_theme_color_override("font_color", UIStyle.MINT)
-			btn.text = "收取"
-			btn.disabled = false
-			# 需重新上色：建立時用的是灰燼配色，只改 text 會看起來像禁用。
+			time_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
+			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
 			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
 		else:
 			var remaining := float(slot.get("finish_at", 0.0)) - now
 			time_label.text = UIStyle.fmt_clock(remaining)
-			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			var rush_cost := int(_cooking.call("get_rush_cost", index))
-			btn.text = ("%d 心" % rush_cost) if rush_cost > 0 else "加速"
-			btn.disabled = false
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI.lightened(0.10), UIStyle.TEXT_LIGHT)
+			time_label.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
+			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 
 
 func _on_slot_action(slot_index: int) -> void:
 	if _cooking == null:
 		return
-
 	if bool(_cooking.call("is_slot_ready", slot_index)):
 		var report: Dictionary = _cooking.call("collect_slot", slot_index) as Dictionary
 		if not bool(report.get("ok", false)):
 			toast(str(report.get("reason", "收取失敗")))
 		return
 
-	# 未完成 → 花愛心幣加速完成
-	var rush: Dictionary = _cooking.call("rush_slot", slot_index) as Dictionary
-	if not bool(rush.get("ok", false)):
-		toast(str(rush.get("reason", "無法加速")))
-		return
-	var spent := int(rush.get("spent", 0))
-	toast("已加速完成（%d 心）" % spent if spent > 0 else "已加速完成")
-	_update_slot_timers()
+	var modal := CookingSlotModal.new()
+	modal.setup(_cooking, slot_index)
+	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
 
 
 # ============================================================================

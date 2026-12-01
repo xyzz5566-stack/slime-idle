@@ -29,38 +29,23 @@ func _build_content(box: VBoxContainer) -> void:
 	inner.add_child(UIStyle.label(
 		"點水面射魚叉，打中第一隻魚就收工。按「撒網」再點水面，網子飛出去碰到第一隻魚後以牠為圓心整圈撈。",
 		24, UIStyle.TEXT_DARK))
-	inner.add_child(UIStyle.label("距離槍口越遠，稀有度權重越高。", 24, UIStyle.TEXT_DARK))
+	inner.add_child(UIStyle.label("魚名顏色代表稀有度。越遠越容易遇到高稀有度。", 24, UIStyle.TEXT_DARK))
 	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 
 	var fishing := get_node_or_null("/root/FishingSystem")
 	if fishing != null:
 		_build_legend(inner, fishing)
-		inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
-		inner.add_child(UIStyle.label(
-			"體型與速度一起決定分數：小快 ×1.0、小慢 ×0.8、大慢 ×1.6、大快 ×2.5。分數越高，帶回來的魚獲越多。",
-			22, UIStyle.TEXT_MUTED))
 
 	add_primary_button(box, "知道了", UIStyle.MINT)
 
 
-## 稀有度與魚種清單，數字全部取自 FishingSystem（不寫死）。
+## 魚種清單：名稱用稀有度顏色、後面接分數，其餘全刪。
+## 玩家只需要「這隻魚值多少」，顏色本身就代表稀有度，不必再寫百分比。
 func _build_legend(box: VBoxContainer, fishing: Node) -> void:
+	var tiers: Dictionary = {}
 	for tier: Variant in (fishing.get("rarity_tiers") as Array):
 		var t: Dictionary = tier as Dictionary
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-
-		var tag := UIStyle.label(str(t.get("name", "")), 24, Color(str(t.get("color", "#9fd6e8"))))
-		tag.custom_minimum_size = Vector2(80, 0)
-		row.add_child(tag)
-
-		var bar := UIStyle.label("近 %d%%　→　遠 %d%%" % [
-			int(round(float(t.get("near", 0)))),
-			int(round(float(t.get("far", 0)))),
-		], 22, UIStyle.TEXT_DARK)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(bar)
-		box.add_child(row)
+		tiers[str(t.get("id", ""))] = Color(str(t.get("color", "#9fd6e8")))
 
 	var combo_table: Dictionary = fishing.get("combo_mult") as Dictionary
 	for f: Variant in (fishing.get("fish_types") as Array):
@@ -70,10 +55,10 @@ func _build_legend(box: VBoxContainer, fishing: Node) -> void:
 			str(fish.get("speed_class", "slow")),
 		]
 		var mult := float(combo_table.get(combo, 1.0))
-		var text := "　%s　%s×%s　%d 分" % [
-			str(fish.get("name", "")),
-			"大" if str(fish.get("size_class", "small")) == "big" else "小",
-			"快" if str(fish.get("speed_class", "slow")) == "fast" else "慢",
-			int(round(float(fish.get("base_score", 0)) * mult)),
-		]
-		box.add_child(UIStyle.label(text, 22, Color(str(fish.get("color", "#9fd6e8")))))
+		var color: Color = tiers.get(str(fish.get("rarity", "common")), Color("#9fd6e8"))
+		box.add_child(UIStyle.label(
+			"%s　%d 分" % [
+				str(fish.get("name", "")),
+				int(round(float(fish.get("base_score", 0)) * mult)),
+			], 26, color
+		))

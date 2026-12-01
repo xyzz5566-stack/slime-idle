@@ -558,30 +558,13 @@ func calculate_offline_rewards(seconds: int) -> Dictionary:
 # 跨系統離線結算（統一派發）
 # ============================================================================
 
-## 目前可用的離線上線（秒）。基礎上限 + 各建築/領地延長。
+## 目前可用的離線上線（秒）。
+##
+## v2.2 起是硬上限：不做任何建築／領地延長，玩家看到的就是同一個數字，
+## 不必猜「我這棟蓋到幾級可以掛多久」。要延長再開 offline_config.json 的
+## extensions，程式路徑還在。
 func get_offline_cap_seconds() -> float:
-	var cap := offline_max_seconds
-	var ext_hours := 0.0
-
-	var territory := get_node_or_null("/root/TerritorySystem")
-	if territory != null and territory.has_method("get_core_count"):
-		var per_core := _read_number(offline_extensions, "territory_core_per_core_hour", 0.0)
-		ext_hours += float(int(territory.call("get_core_count"))) * per_core
-
-	var homestead := get_node_or_null("/root/HomesteadSystem")
-	var building_ext: Variant = offline_extensions.get("homestead_building", {})
-	if homestead != null and typeof(building_ext) == TYPE_DICTIONARY:
-		var bed: Dictionary = building_ext as Dictionary
-		var building_id := str(bed.get("building_id", ""))
-		if not building_id.is_empty() and homestead.has_method("get_building_level"):
-			var level := int(homestead.call("get_building_level", building_id))
-			ext_hours += float(level) * _read_number(bed, "hours_per_level", 0.0)
-
-	var max_ext := _read_number(offline_extensions, "max_extension_hours", 0.0)
-	ext_hours = minf(maxf(0.0, ext_hours), maxf(0.0, max_ext))
-
-	cap += ext_hours * 3600.0
-	return clampf(cap, 60.0, offline_hard_cap_seconds)
+	return clampf(offline_max_seconds, 60.0, offline_hard_cap_seconds)
 
 
 ## 離線戰鬥產出：不再「掃蕩某一關」，改成每個已解鎖關卡各自提供基礎產出。

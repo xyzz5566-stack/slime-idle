@@ -5,15 +5,6 @@
   "_decay_comment": "上限 8 小時全額，超過就不再累積。玩家不需要知道數字，只在意『離開多久、系統做了什麼』。",
   "decay_start_hours": 8,
   "decay_end_hours": 8,
-  "extensions": {
-    "_comment": "領地/家園建築可延長離線上線。每個條目：來源系統 + 建築 id + 每級延長小時 + 最多延長小時。",
-    "territory_core_per_core_hour": 0.25,
-    "max_extension_hours": 8,
-    "homestead_building": {
-      "building_id": "market",
-      "hours_per_level": 0.2
-    }
-  },
   "systems": {
     "_comment": "參與統一離線結算的系統。battle = 離線自動掃蕩（金幣的唯一來源）。enabled=false 可單獨關掉某系統不發獎勵。",
     "mining": true,
@@ -24,5 +15,6 @@
     "battle": true
   },
   "min_seconds_to_show": 60,
-  "_min_seconds_comment": "離線低於這個秒數就不跳彈窗，避免切個分頁就彈一次。"
+  "_min_seconds_comment": "離線低於這個秒數就不跳彈窗，避免切個分頁就彈一次。",
+  "_extension_comment": "v2.2 起離線是硬上限，不做任何延長。要恢復延長機制再補 extensions 區塊（GameManager 仍有讀取路徑）。"
 }

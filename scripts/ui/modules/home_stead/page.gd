@@ -244,14 +244,14 @@ func _build_plot_cell(index: int) -> Dictionary:
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.pressed.connect(_on_plot_pressed.bind(index))
 
+	# 一眼乾淨：空地就寫「空地」，其餘只寫作物名 + 倒數，加速價格點開才看。
 	if state == empty_state:
 		btn.text = "空地\n播種"
 		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
 	elif state == int(_homestead.get("PLOT_GROWING")):
-		var rush_cost := int(_homestead.call("get_rush_cost", index))
 		var secs := int(_homestead.call("seconds_to_ready", index))
-		btn.text = "%s\n%s\n%d 心" % [crop_name, UIStyle.fmt_clock(float(secs)) if rush_cost > 0 else "生長中", rush_cost]
-		UIStyle.apply_button_style(btn, UIStyle.GOLD, UIStyle.TEXT_DARK)
+		btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 	else:
 		btn.text = "%s\n收成" % crop_name
 		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
@@ -274,11 +274,8 @@ func _update_plot_timers() -> void:
 		var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(crop_id, {}) as Dictionary
 		var crop_name := str(crop.get("name", crop_id))
 		if state == int(_homestead.get("PLOT_GROWING")):
-			var rush_cost := int(_homestead.call("get_rush_cost", index))
 			var secs := int(_homestead.call("seconds_to_ready", index))
-			btn.text = "%s\n%s\n%d 心" % [
-				crop_name, UIStyle.fmt_clock(float(secs)) if rush_cost > 0 else "生長中", rush_cost,
-			]
+			btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
 
 
 func _refresh_buildings() -> void:
@@ -383,73 +380,13 @@ func _on_collect_pressed() -> void:
 func _on_plot_pressed(index: int) -> void:
 	if _homestead == null:
 		return
-
-	var state := int(_homestead.call("get_plot_state", index))
-
-	if state == int(_homestead.get("PLOT_READY")):
-		var result: Dictionary = _homestead.call("harvest", index) as Dictionary
-		if not bool(result.get("ok", false)):
-			toast(str(result.get("reason", "無法收成")))
-			return
-		var gained: Dictionary = result.get("gained", {}) as Dictionary
-		var parts: Array[String] = []
-		for key: Variant in gained.keys():
-			parts.append("%s +%d" % [resource_name(str(key)), int(gained[key])])
-		toast("收成　" + "　".join(parts))
-		return
-
-	if state == int(_homestead.get("PLOT_GROWING")):
-		var rush: Dictionary = _homestead.call("rush_plot", index) as Dictionary
-		if not bool(rush.get("ok", false)):
-			toast(str(rush.get("reason", "無法加速")))
-			return
-		var spent := int(rush.get("spent", 0))
-		toast("已加速成熟（%d 心）" % spent if spent > 0 else "已加速成熟")
-		_refresh()
-		return
-
-	if state == int(_homestead.get("PLOT_EMPTY")):
-		_open_crop_picker(index)
-
-
-func _open_crop_picker(index: int) -> void:
-	if _homestead == null:
-		return
-	var lv := int(_homestead.call("get_level"))
-	var crops: Array = _homestead.get("crops") as Array
-
-	# 用 toast 之外的簡單清單：直接種第一個可種的，並提示其他選項
-	var available: Array[String] = []
-	for c: Dictionary in crops:
-		if lv < int(c["unlock_level"]):
-			continue
-		var check: Dictionary = _homestead.call("can_plant", index, str(c["id"])) as Dictionary
-		available.append("%s%s" % [str(c["name"]), "" if bool(check.get("ok", false)) else "（資源不足）"])
-
-	if available.is_empty():
-		toast("目前沒有可種的作物")
-		return
-
-	# 依序嘗試：先種玩家選定的，再依序找可種的
-	var order: Array[String] = []
-	if not _selected_crop.is_empty():
-		order.append(_selected_crop)
-	for c: Dictionary in crops:
-		var cid := str(c["id"])
-		if cid != _selected_crop:
-			order.append(cid)
-
-	for cid: String in order:
-		var check: Dictionary = _homestead.call("can_plant", index, cid) as Dictionary
-		if not bool(check.get("ok", false)):
-			continue
-		var result: Dictionary = _homestead.call("plant", index, cid) as Dictionary
-		if bool(result.get("ok", false)):
-			var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(cid, {}) as Dictionary
-			toast("種下 %s，%d 分鐘後成熟" % [str(crop.get("name", cid)), int(crop.get("grow_minutes", 0))])
-			return
-
-	toast("種子資源不足")
+	# 格子只顯示狀態；材料、成本、加速價全部在彈窗裡，畫面才乾淨。
+	var modal := FarmPlotModal.new()
+	modal.setup(_homestead, index)
+	modal.closed.connect(_refresh)
+	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
 
 
 func _on_building_pressed(building_id: String) -> void:
