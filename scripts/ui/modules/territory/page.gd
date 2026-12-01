@@ -21,6 +21,7 @@ var _pending_label: Label = null
 var _action_btn: Button = null
 var _collect_btn: Button = null
 var _ranking_box: VBoxContainer = null
+var _activities_box: VBoxContainer = null
 
 var _selected: Vector2i = Vector2i(-1, -1)
 
@@ -35,6 +36,7 @@ func _build_body() -> void:
 	add_below_header(bar)
 
 	_build_status_card()
+	_build_activities_card()
 	_build_grid_card()
 	_build_action_row()
 	_build_ranking_card()
@@ -95,6 +97,29 @@ func _build_status_card() -> void:
 
 	_pending_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
 	box.add_child(_pending_label)
+
+
+## 每日活動：今天開放的活動與剩餘次數。
+## 放在地圖上面，因為「今天不想打架」時玩家會直接在這裡點完就走。
+func _build_activities_card() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	card.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var title := UIStyle.label("今日活動", 26, UIStyle.TEXT_LIGHT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(UIStyle.label("每天 00:00 換一批", 20, UIStyle.TEXT_MUTED))
+
+	_activities_box = VBoxContainer.new()
+	_activities_box.add_theme_constant_override("separation", 8)
+	box.add_child(_activities_box)
 
 
 func _build_grid_card() -> void:
@@ -189,6 +214,7 @@ func _process(_delta: float) -> void:
 func _refresh() -> void:
 	_refresh_status()
 	_refresh_season()
+	_refresh_activities()
 	_refresh_ranking()
 	_refresh_buttons()
 
@@ -251,6 +277,85 @@ func _refresh_pending() -> void:
 		if _collect_btn != null:
 			_collect_btn.disabled = false
 			UIStyle.apply_button_style(_collect_btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
+
+
+## 每日活動列：名字、報酬、剩餘次數、成本。按鈕直接執行一次。
+func _refresh_activities() -> void:
+	if _territory == null or _activities_box == null:
+		return
+	for child in _activities_box.get_children():
+		_activities_box.remove_child(child)
+		child.queue_free()
+
+	var rows: Array = []
+	if _territory.has_method("get_daily_activities"):
+		rows = _territory.call("get_daily_activities") as Array
+
+	if rows.is_empty():
+		_activities_box.add_child(UIStyle.label("今天沒有排活動", 22, UIStyle.TEXT_MUTED))
+		return
+
+	for item: Variant in rows:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var act: Dictionary = item as Dictionary
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		_activities_box.add_child(line)
+
+		var info := VBoxContainer.new()
+		info.add_theme_constant_override("separation", 2)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(info)
+
+		var name_text := "%s　+%d 榮譽" % [str(act.get("name", "")), int(act.get("honor", 0))]
+		info.add_child(UIStyle.label(name_text, 24, UIStyle.TEXT_LIGHT))
+
+		var left := int(act.get("left", 0))
+		var attempts := int(act.get("attempts", 0))
+		var cost: Dictionary = act.get("cost", {}) as Dictionary
+		var cost_text := _cost_text(cost)
+		var sub := "剩 %d / %d 次" % [left, attempts]
+		if not cost_text.is_empty():
+			sub += "　每次 " + cost_text
+
+		# 資源不夠時先講清楚，不要讓玩家按下去才彈「資源不足」。
+		var affordable := left > 0
+		if affordable and not cost.is_empty():
+			var check: Dictionary = _territory.call("can_do_activity", str(act.get("id", ""))) as Dictionary
+			affordable = bool(check.get("ok", false))
+			if not affordable:
+				sub += "　（資源不足）"
+		info.add_child(UIStyle.label(sub, 20, UIStyle.TEXT_MUTED if affordable else UIStyle.CORAL))
+
+		var btn := UIStyle.button("執行" if affordable else ("已用完" if left <= 0 else "資源不足"),
+			UIStyle.MINT, UIStyle.TEXT_DARK, 22)
+		btn.custom_minimum_size = Vector2(150, 72)
+		btn.disabled = not affordable
+		if affordable:
+			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
+		else:
+			UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, false)
+		btn.pressed.connect(_on_activity_pressed.bind(str(act.get("id", ""))))
+		line.add_child(btn)
+
+
+func _cost_text(cost: Dictionary) -> String:
+	var parts: Array[String] = []
+	for key: Variant in cost.keys():
+		parts.append("%s %d" % [ResourceNames.short(str(key)), int(cost[key])])
+	return "　".join(parts)
+
+
+func _on_activity_pressed(activity_id: String) -> void:
+	if _territory == null or activity_id.is_empty():
+		return
+	var result: Dictionary = _territory.call("do_activity", activity_id) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法執行")))
+		return
+	toast("完成　榮譽 +%d" % int(result.get("honor", 0)))
+	_refresh()
 
 
 func _refresh_ranking() -> void:

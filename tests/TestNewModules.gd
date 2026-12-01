@@ -55,6 +55,7 @@ func _ready() -> void:
 		check("TerritorySystem 存在", false)
 
 	_test_territory_backlash()
+	_test_territory_activities()
 	_test_daily()
 	_test_login_and_card()
 	_test_cooking_v2()
@@ -153,15 +154,20 @@ func _test_slime_level() -> void:
 	check("滿級需求為 0", int(slime.call("exp_to_next")) == 0)
 
 
-## 對手反擊：玩家地盤貼到對手旁邊時，離線會被搶，且有硬上限。
+## 對手反擊：預設關閉（領地改成每日活動輪替後，打架是選項不是義務）。
+## 這裡驗兩件事：預設真的關著；手動打開後邏輯仍然正確（不會變成死碼）。
 func _test_territory_backlash() -> void:
 	print("--- 領地反擊 ---")
 	if terr == null:
 		check("TerritorySystem 存在（反擊）", false)
 		return
 
-	check("反擊預設開啟", bool(terr.get("backlash_enabled")))
+	check("反擊預設關閉", not bool(terr.get("backlash_enabled")))
 	check("每格榮譽損失 > 0", int(terr.get("backlash_honor_loss")) > 0)
+
+	# 打開反擊，驗證原本的邏輯還活著。
+	var was_enabled := bool(terr.get("backlash_enabled"))
+	terr.set("backlash_enabled", true)
 
 	# 鋪一條貼著左上角對手 (0,0) 的玩家領地。
 	# 注意 (0,0) 本身要保持是對手的，否則就沒有「相鄰的敵人」可反擊。
@@ -188,6 +194,74 @@ func _test_territory_backlash() -> void:
 	# 時間不到一個 interval 不該發生任何事。
 	var rep2: Dictionary = terr.call("_apply_backlash", 60.0) as Dictionary
 	check("時間不足不結算", rep2.is_empty(), str(rep2))
+
+	# 關掉後再試一次：應該完全不動作（預設狀態下離線不會被搶）。
+	terr.set("backlash_enabled", false)
+	var rep3: Dictionary = terr.call("_apply_backlash", 10800.0 * 3.0) as Dictionary
+	check("關閉後不再反擊", rep3.is_empty(), str(rep3))
+
+	terr.set("backlash_enabled", was_enabled)
+
+
+## 每日活動：每天抽固定數量、同一批、次數用完就不能再做、成本不夠不能做。
+func _test_territory_activities() -> void:
+	print("--- 領地每日活動 ---")
+	if terr == null:
+		check("TerritorySystem 存在（活動）", false)
+		return
+
+	check("活動池不為空", (terr.get("activities_pool") as Array).size() > 0,
+		str((terr.get("activities_pool") as Array).size()))
+	check("每天開放數 >= 1", int(terr.get("activities_per_day")) >= 1,
+		str(terr.get("activities_per_day")))
+
+	terr.call("_ensure_activity_day")
+	var rows: Array = terr.call("get_daily_activities") as Array
+	check("今天有活動", rows.size() == int(terr.get("activities_per_day")), str(rows.size()))
+	check("活動都有名字與報酬", rows.size() > 0
+		and not str((rows[0] as Dictionary).get("name", "")).is_empty()
+		and int((rows[0] as Dictionary).get("honor", 0)) > 0, str(rows[0]))
+
+	# 同一天重抽必須抽到同一批（不能靠重登刷活動）。
+	var first_ids: Array[String] = []
+	for r: Dictionary in rows:
+		first_ids.append(str(r.get("id", "")))
+	terr.call("_ensure_activity_day")
+	var again: Array = terr.call("get_daily_activities") as Array
+	var same := again.size() == first_ids.size()
+	if same:
+		for i in range(again.size()):
+			if str((again[i] as Dictionary).get("id", "")) != first_ids[i]:
+				same = false
+				break
+	check("同一天抽到同一批", same, str(first_ids))
+
+	# 選一個活動做完一次：次數 -1、榮譽增加。
+	var pick: Dictionary = rows[0] as Dictionary
+	var aid := str(pick.get("id", ""))
+	var cost: Dictionary = pick.get("cost", {})
+	for key: Variant in cost.keys():
+		gm.call("add_resource", str(key), int(cost[key]) * 5)
+
+	var honor_before := int((gm.get("inventory") as Dictionary).get("honor", 0))
+	var can: Dictionary = terr.call("can_do_activity", aid) as Dictionary
+	check("活動可執行", bool(can.get("ok", false)), str(can.get("reason", "")))
+
+	var done: Dictionary = terr.call("do_activity", aid) as Dictionary
+	check("執行成功", bool(done.get("ok", false)), str(done.get("reason", "")))
+	check("榮譽增加", int((gm.get("inventory") as Dictionary).get("honor", 0)) > honor_before,
+		"%d -> %d" % [honor_before, int((gm.get("inventory") as Dictionary).get("honor", 0))])
+
+	# 把次數用完，之後不能再做。
+	var attempts := int(pick.get("attempts", 1))
+	for _i in range(attempts * 2):
+		terr.call("do_activity", aid)
+	var after: Dictionary = terr.call("can_do_activity", aid) as Dictionary
+	check("次數用完後不能再做", not bool(after.get("ok", false)), str(after.get("reason", "")))
+
+	# 不存在的活動要拒絕。
+	var bogus: Dictionary = terr.call("can_do_activity", "no_such_activity") as Dictionary
+	check("未知活動被拒", not bool(bogus.get("ok", false)))
 
 
 ## 每日任務：分數制（各 25 分、滿分 100）、里程碑 20/40/60 給自選材料寶箱、100 給愛心幣。

@@ -460,14 +460,22 @@ func _refresh() -> void:
 		var days := int(card.get("duration_days", 30))
 		var mult := float(card.get("multiplier", 2.0))
 		var daily := int(card.get("daily_heart_coins", 0))
+		var twd := int(card.get("price_twd", 0))
 		if active:
 			var left := int(card.get("days_left", 0))
 			_card_label.text = "月卡剩 %d 天　愛心幣 ×%s　每日再 +%d" % [left, _fmt_mult(mult), daily]
 			_card_button.text = "延長 %d 天" % days
 		else:
-			_card_label.text = "月卡　%d 愛心幣 / %d 天　愛心幣 ×%s、每日 +%d" % [
-				price, days, _fmt_mult(mult), daily,
-			]
+			# 標價以新台幣為主（商店售價）；下方括號才是遊戲內愛心幣價，
+			# 讓不想花錢的玩家知道「不付錢也買得到」。
+			if twd > 0:
+				_card_label.text = "月卡　NT$%d / %d 天（或 %d 愛心幣）　愛心幣 ×%s、每日 +%d" % [
+					twd, days, price, _fmt_mult(mult), daily,
+				]
+			else:
+				_card_label.text = "月卡　%d 愛心幣 / %d 天　愛心幣 ×%s、每日 +%d" % [
+					price, days, _fmt_mult(mult), daily,
+				]
 			_card_button.text = "買月卡"
 		var affordable := _db_has("heart_coins") and _gm_has("heart_coins", price)
 		UIStyle.apply_button_style(

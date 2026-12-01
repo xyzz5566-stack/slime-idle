@@ -116,6 +116,8 @@
     "price": 200,
     "duration_days": 30,
     "multiplier": 2.5,
-    "daily_heart_coins": 4
+    "daily_heart_coins": 4,
+    "price_twd": 199,
+    "_price_comment": "兩種價格並存：price 是遊戲內愛心幣價（給免費玩家用愛心幣買），price_twd 是新台幣售價（199 = NT$199）。上架接金流前，UI 先顯示 TWD 標價。"
   }
 }

@@ -128,6 +128,18 @@ var backlash_last_ts: float = 0.0
 ## 上次結算時「被搶了哪幾格」，給 UI 顯示（不寫進存檔，屬於提示用）。
 var last_backlash_report: Dictionary = {}
 
+## --- 每日活動輪替 ---
+## 領地不只是打架：每天從 pool 抽幾個活動，用有限次數換榮譽。
+## 不想打架的日子靠活動也能累積賽季榮譽，地圖爭奪變成選項。
+var activities_pool: Array[Dictionary] = []
+var activities_per_day: int = 2
+var activities_salt: String = "territory-activities"
+## 今天開放的活動（由 _ensure_activity_day 產生，不寫存檔，日期變了就重抽）。
+var today_activities: Array[Dictionary] = []
+var activity_day: String = ""
+## 活動 id -> 今天已做次數
+var activity_runs: Dictionary = {}
+
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
 var _initialized: bool = false
@@ -226,6 +238,43 @@ func _load_config() -> void:
 
 	_load_parcels(cfg)
 	_load_bases(cfg)
+	_load_activities(cfg)
+
+
+## 每日活動輪替：pool 是所有可抽的活動，每天固定抽 activities_per_day 個。
+## 為什麼放資料層：輪替規則是「玩法」，不是畫面；測試要能直接驗今天抽到什麼。
+func _load_activities(cfg: Dictionary) -> void:
+	var act: Dictionary = _dict(cfg, "activities")
+	if act.is_empty():
+		return
+	var rot: Dictionary = _dict(act, "rotation")
+	activities_per_day = maxi(1, int(_num(rot, "activities_per_day", float(activities_per_day))))
+	var salt := str(rot.get("salt", activities_salt))
+	if not salt.is_empty():
+		activities_salt = salt
+	activities_pool.clear()
+	var pool: Variant = act.get("pool", [])
+	if typeof(pool) != TYPE_ARRAY:
+		return
+	for item: Variant in (pool as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var raw: Dictionary = item as Dictionary
+		var cost: Dictionary = {}
+		var raw_cost: Variant = raw.get("cost", {})
+		if typeof(raw_cost) == TYPE_DICTIONARY:
+			for key: Variant in (raw_cost as Dictionary).keys():
+				var amount := int((raw_cost as Dictionary)[key])
+				if amount > 0:
+					cost[str(key)] = amount
+		activities_pool.append({
+			"id": str(raw.get("id", "")),
+			"name": str(raw.get("name", "")),
+			"desc": str(raw.get("desc", "")),
+			"honor": maxi(0, int(_num(raw, "honor", 0.0))),
+			"attempts": maxi(1, int(_num(raw, "attempts_per_day", 1.0))),
+			"cost": cost,
+		})
 
 
 ## 地盤塊尺寸表：1×1 常見、2×1 少見、2×2 稀有（權重決定出現比例）。
@@ -1259,6 +1308,120 @@ func _day_id() -> String:
 	return ""
 
 
+# ============================================================================
+# 每日活動輪替（低強度玩法）
+# ============================================================================
+
+## 換日就把「今天抽到哪幾個活動」與「各做了幾次」重設。
+## 抽選用「日期 + salt」當種子，同一天不論重開幾次都會抽到同一批，
+## 玩家不會靠重登刷活動。
+func _ensure_activity_day() -> void:
+	var today := _day_id()
+	if activity_day == today and not today_activities.is_empty():
+		return
+	activity_day = today
+	activity_runs.clear()
+	today_activities.clear()
+	if activities_pool.is_empty():
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s|%s" % [activities_salt, today])
+	var indices: Array[int] = []
+	for i in range(activities_pool.size()):
+		indices.append(i)
+	# Fisher–Yates：抽幾個就洗幾個，避免「永遠只抽到前兩個」。
+	for i in range(indices.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := indices[i]
+		indices[i] = indices[j]
+		indices[j] = tmp
+
+	var count := mini(activities_per_day, activities_pool.size())
+	for k in range(count):
+		today_activities.append(activities_pool[indices[k]].duplicate(true))
+
+
+## 今天開放的活動清單（含已做次數、是否還能做、成本）。
+func get_daily_activities() -> Array[Dictionary]:
+	_ensure_activity_day()
+	var rows: Array[Dictionary] = []
+	for act: Dictionary in today_activities:
+		var id := str(act.get("id", ""))
+		var done := int(activity_runs.get(id, 0))
+		var max_attempts := int(act.get("attempts", 1))
+		rows.append({
+			"id": id,
+			"name": str(act.get("name", id)),
+			"desc": str(act.get("desc", "")),
+			"honor": int(act.get("honor", 0)),
+			"cost": (act.get("cost", {}) as Dictionary).duplicate(true),
+			"done": done,
+			"attempts": max_attempts,
+			"left": maxi(0, max_attempts - done),
+			"available": done < max_attempts,
+		})
+	return rows
+
+
+## 能不能做這個活動：今天有開、次數還沒用完、資源夠。
+func can_do_activity(activity_id: String) -> Dictionary:
+	_ensure_activity_day()
+	var act := _find_activity(activity_id)
+	if act.is_empty():
+		return {"ok": false, "reason": "今天沒有這個活動"}
+
+	var done := int(activity_runs.get(activity_id, 0))
+	var max_attempts := int(act.get("attempts", 1))
+	if done >= max_attempts:
+		return {"ok": false, "reason": "今天的次數用完了"}
+
+	var cost: Dictionary = act.get("cost", {})
+	if _gm != null and not cost.is_empty() and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+
+	return {
+		"ok": true,
+		"honor": int(act.get("honor", 0)),
+		"cost": cost.duplicate(true),
+		"left": max_attempts - done,
+	}
+
+
+## 執行一次活動：扣成本、發榮譽、次數 +1。
+func do_activity(activity_id: String) -> Dictionary:
+	var check := can_do_activity(activity_id)
+	if not bool(check.get("ok", false)):
+		return check
+
+	var cost: Dictionary = check.get("cost", {})
+	if _gm != null:
+		for key: Variant in cost.keys():
+			if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+				return {"ok": false, "reason": "資源不足"}
+
+	var honor := int(check.get("honor", 0))
+	if honor > 0 and _gm != null:
+		_gm.call("add_resource_from", "territory", "honor", honor)
+
+	activity_runs[activity_id] = int(activity_runs.get(activity_id, 0)) + 1
+	territory_changed.emit()
+	return {
+		"ok": true,
+		"honor": honor,
+		"cost": cost,
+		"done": int(activity_runs.get(activity_id, 0)),
+		"left": int(check.get("left", 0)) - 1,
+	}
+
+
+func _find_activity(activity_id: String) -> Dictionary:
+	for act: Dictionary in today_activities:
+		if str(act.get("id", "")) == activity_id:
+			return act
+	return {}
+
+
 ## parcels 是唯一真相；owners 是給舊 UI／舊存檔用的投影。
 func _sync_owners_from_parcels() -> void:
 	owners.clear()
@@ -1529,6 +1692,17 @@ func _restore_from_save() -> void:
 	base_day = str(section.get("base_day", ""))
 	base_runs_today = maxi(0, int(_num(section, "base_runs_today", 0.0)))
 
+	# 活動次數：只有「同一天」的紀錄才有意義，跨日一律重來。
+	activity_day = str(section.get("activity_day", ""))
+	activity_runs.clear()
+	if activity_day == _day_id():
+		var saved_runs: Variant = section.get("activity_runs", {})
+		if typeof(saved_runs) == TYPE_DICTIONARY:
+			for key: Variant in (saved_runs as Dictionary).keys():
+				activity_runs[str(key)] = maxi(0, int((saved_runs as Dictionary)[key]))
+	else:
+		activity_day = ""
+
 	last_collect_ts = _num(section, "collect_ts", _now())
 
 	# 賽季換了就把地圖重開（避免玩家繼承上一季的地盤）。
@@ -1610,6 +1784,8 @@ func _push_save_section() -> void:
 		"parcels": parcel_rows,
 		"base_day": base_day,
 		"base_runs_today": base_runs_today,
+		"activity_day": activity_day,
+		"activity_runs": activity_runs.duplicate(),
 		"owners": owners.duplicate(),
 		"rivals": rivals.duplicate(true),
 		"season_index": season_index,

@@ -57,6 +57,8 @@ var card_price: int = 200
 var card_duration_days: int = 30
 var card_multiplier: float = 2.5
 var card_daily_heart: int = 4
+## 新台幣售價（0 = 未定價）。遊戲內仍可用愛心幣買，這個數字是給商店頁顯示的。
+var card_price_twd: int = 0
 ## 月卡到期時間（unix 秒）。0 = 沒買過。
 var card_expires_ts: float = 0.0
 
@@ -182,6 +184,7 @@ func _load_config() -> void:
 		card_duration_days = maxi(1, int(mc.get("duration_days", card_duration_days)))
 		card_multiplier = maxf(1.0, float(mc.get("multiplier", card_multiplier)))
 		card_daily_heart = maxi(0, int(mc.get("daily_heart_coins", card_daily_heart)))
+		card_price_twd = maxi(0, int(mc.get("price_twd", card_price_twd)))
 
 
 ## 訂閱各子系統的訊號。用 has_signal 檢查，缺系統時安靜跳過（單頁測試常見）。
@@ -337,6 +340,7 @@ func get_card_state() -> Dictionary:
 		"duration_days": card_duration_days,
 		"multiplier": card_multiplier,
 		"daily_heart_coins": card_daily_heart,
+		"price_twd": card_price_twd,
 	}
 
 

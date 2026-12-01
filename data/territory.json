@@ -62,8 +62,8 @@
   "rivals": {
     "_comment": "AI 對手：每 season 依 seed 生成，會隨時間往外擴張。expansion_seconds 是每次擴張的間隔。",
     "count": 4,
-    "expansion_seconds": 1800,
-    "max_cells": 16,
+    "expansion_seconds": 3600,
+    "max_cells": 10,
     "defense_power_base": 28,
     "defense_power_per_cell": 1.0,
     "_power_comment": "對手防禦力 = base + per_cell × 它擁有的格數。刻意壓低：玩家戰力要能慢慢追上，否則進攻永遠是自殺。",
@@ -73,7 +73,7 @@
       "泥沼幫",
       "遠方旅團"
     ],
-    "_max_cells_comment": "每個對手最多 16 格（4 個對手共 64 格），留 36 格給玩家，不會整張地圖被 AI 佔滿。"
+    "_max_cells_comment": "每個對手最多 10 格，地圖留大量空間給玩家慢慢佔，不會被 AI 逼著打。"
   },
   "income": {
     "_comment": "每小時積分改由每塊地盤的 honor_per_hour 決定（見 parcels）；核心加成保留給「四鄰皆我方」的地盤。",
@@ -115,8 +115,8 @@
     "_participation_comment": "沒進前四但有佔到格子的參加獎。"
   },
   "backlash": {
-    "_comment": "對手反擊：每隔 interval_seconds 每個對手會嘗試搶一格「與它相鄰的玩家領地」。這是領地唯一的防守壓力——沒有它，佔完地就再也沒有張力。",
-    "enabled": true,
+    "_comment": "對手反擊：預設關閉。領地改成『每日活動輪替』後，打架變成選項而不是義務；想恢復壓力時把 enabled 改 true 即可，程式邏輯不變。",
+    "enabled": false,
     "interval_seconds": 10800,
     "chance_per_attempt": 0.35,
     "_chance_comment": "每次嘗試的成敗機率，不是必搶。太低玩家無感，太高會讓離線變成懲罰。",
@@ -198,5 +198,63 @@
       "hard_factor": 0.25,
       "min_honor": 1
     }
+  },
+  "activities": {
+    "_comment": "每日活動：每天從 pool 抽出 activities_per_day 個，玩家用有限次數執行換榮譽。地圖爭奪仍在，但只是其中一種玩法——不想打架的日子靠活動也能累積賽季榮譽。",
+    "rotation": {
+      "activities_per_day": 2,
+      "salt": "territory-activities",
+      "_comment": "activities_per_day 是每天開放的活動數；salt 進種子，改它就會換一批（不要隨便改）。"
+    },
+    "pool": [
+      {
+        "id": "patrol",
+        "name": "邊境巡邏",
+        "desc": "沿著領地走一圈，確認界線。",
+        "honor": 60,
+        "attempts_per_day": 3,
+        "cost": {}
+      },
+      {
+        "id": "gather",
+        "name": "資源清點",
+        "desc": "把倉庫存貨重新盤點，順手清出可用的物資。",
+        "honor": 90,
+        "attempts_per_day": 2,
+        "cost": {
+          "gold": 120
+        }
+      },
+      {
+        "id": "escort",
+        "name": "商隊護送",
+        "desc": "護送商隊穿過邊界，換取酬謝。",
+        "honor": 150,
+        "attempts_per_day": 2,
+        "cost": {
+          "gold": 220
+        }
+      },
+      {
+        "id": "spar",
+        "name": "演武切磋",
+        "desc": "與部下對練，點到為止，不必真的搶地。",
+        "honor": 110,
+        "attempts_per_day": 2,
+        "cost": {
+          "war_token": 1
+        }
+      },
+      {
+        "id": "drill",
+        "name": "守軍操練",
+        "desc": "帶隊操練陣型，提振士氣。",
+        "honor": 80,
+        "attempts_per_day": 3,
+        "cost": {
+          "gold": 60
+        }
+      }
+    ]
   }
 }
