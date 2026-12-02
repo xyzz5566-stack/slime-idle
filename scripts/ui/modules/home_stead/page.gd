@@ -190,16 +190,16 @@ func _build_locked_plot_cell(index: int) -> Control:
 	box.add_child(label)
 
 	if is_next and cost >= 0:
+		# 買得起才標金色；買不起也照樣可點，點了直接說「還差多少」，
+		# 比做成死格子好——玩家會一直戳它，沒反應會以為壞了。
 		label.text = "未開墾\n消耗 %d 愛心幣" % cost
 		if affordable:
 			label.add_theme_color_override("font_color", UIStyle.GOLD)
-			var btn := Button.new()
-			btn.flat = true
-			btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			btn.pressed.connect(_on_expand_plots)
-			box.add_child(btn)
-		else:
-			label.text = "未開墾\n消耗 %d 愛心幣" % cost
+		var btn := Button.new()
+		btn.flat = true
+		btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn.pressed.connect(_on_expand_plots)
+		box.add_child(btn)
 	else:
 		# 後面的格子還沒輪到，價格還不確定（每格不同），只寫「未開墾」。
 		label.text = "未開墾"
@@ -229,8 +229,11 @@ func _on_expand_plots() -> void:
 	if cost < 0:
 		toast("農地已經全開了")
 		return
-	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": cost})):
-		toast("愛心幣不足（需要 %d）" % cost)
+	if gm() == null:
+		return
+	if not bool(gm().call("has_resources", {"heart_coins": cost})):
+		var have := int((gm().get("inventory") as Dictionary).get("heart_coins", 0))
+		toast("愛心幣不足：需要 %d，目前 %d" % [cost, have])
 		return
 	var next_index := int(_homestead.call("get_plot_count")) + 1
 	confirm_hearts(
