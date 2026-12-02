@@ -183,3 +183,15 @@
 - 最終部署：main `ecad217`、gh-pages `4f08eff`，`index.pck` 10034872 bytes、
   sha256 `5db80aee8e37ddb1252a241854e753e8c6c2e9ba6cb6029371cb766a3fcdbc93`，線上 MATCH。
 - 全套件重跑：t1/t2/t3/t4/t7/t8/r2 0 失敗、t5 76、t6 247、t9 178、b10 56，皆 0 fail。
+
+### 商店頁驗收（2026-12-02）
+
+- 錢包列在測試模式改顯示「愛心 ∞」（原本 999999 會被 `fmt_num` 縮成 `1000.0K`，
+  看起來像真的只有一千）。
+- 商品列價格原本塞在左側文字欄，會浮在說明與按鈕中間；改成與按鈕同一個
+  VBox（`buy_col`），「即將開放」的價格就貼在按鈕正下方、置中。已肉眼截圖確認
+  上下兩段（愛心幣包／金幣與愛心換素材）版面。
+- 「愛心換素材」區塊的按鈕在愛心無限時正常可點（金色），證明 `has_resources`
+  在 `unlimited_hearts` 下放行。
+- 部署：main `fad8a07`、gh-pages `6402d94`，`index.pck` 10035080 bytes、
+  sha256 `a7b7a774ad4f2a70a82593d53adf706e22cc4b616e3ff1a5e282b54af8ef2577`，線上 MATCH。
