@@ -121,16 +121,24 @@ func _build_item_row(item: Dictionary) -> Control:
 	var price := int(item.get("price", 0))
 	var soon := str(item.get("status", "live")) != "live"
 
+	# 按鈕與價格放在同一欄，價格才會貼在按鈕下緣；丟進 info 會落在文字塊中間，
+	# 看起來像孤零零的浮字（實際截圖踩到）。
+	var buy_col := VBoxContainer.new()
+	buy_col.add_theme_constant_override("separation", 4)
+	buy_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(buy_col)
+
 	var btn := UIStyle.button(_price_text(currency, price), UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
 	btn.custom_minimum_size = Vector2(190, 78)
+	buy_col.add_child(btn)
 	if soon:
 		btn.text = "即將開放"
 		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL, UIStyle.TEXT_MUTED, false)
 		btn.disabled = true
 		# 價格照列在按鈕下方，玩家才知道未來多少錢。
 		var price_hint := UIStyle.label(_price_text(currency, price), 20, UIStyle.TEXT_MUTED)
-		price_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		info.add_child(price_hint)
+		price_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		buy_col.add_child(price_hint)
 	else:
 		var affordable := _can_afford(currency, price)
 		UIStyle.apply_button_style(
@@ -143,7 +151,6 @@ func _build_item_row(item: Dictionary) -> Control:
 		var item_id := str(item.get("id", ""))
 		btn.pressed.connect(_on_buy.bind(item_id))
 
-	row.add_child(btn)
 	return row
 
 
@@ -174,7 +181,11 @@ func _refresh() -> void:
 	if _gold_label != null:
 		_gold_label.text = "金幣 %s" % UIStyle.fmt_num(int(inv.get("gold", 0)))
 	if _heart_label != null:
-		_heart_label.text = "愛心 %s" % UIStyle.fmt_num(int(inv.get("heart_coins", 0)))
+		# 測試模式愛心幣無限時寫 ∞，否則 999999 會被縮成 1000.0K 看起來像真有上限。
+		if bool(gm().get("unlimited_hearts")):
+			_heart_label.text = "愛心 ∞"
+		else:
+			_heart_label.text = "愛心 %s" % UIStyle.fmt_num(int(inv.get("heart_coins", 0)))
 
 
 func _connect_signals() -> void:
