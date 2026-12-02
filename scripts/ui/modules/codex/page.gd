@@ -239,7 +239,9 @@ func _refresh_fish() -> void:
 ## 看起來像四個項目，玩家分不出哪個稀有度屬於哪個名字。
 func _build_fish_cell(fish: Dictionary, found: bool) -> Control:
 	var rarity := str(fish.get("rarity", "common"))
-	var name_color: Color = UIStyle.TEXT_DARK if found else Color(UIStyle.TEXT_MUTED, 0.5)
+	# 未發現的名字用「半透明 TEXT_MUTED」在奶油底上幾乎看不到（實測整片空白），
+	# 改成不透明的暖灰：一眼看得出是「還沒拿到」，但字仍然讀得到。
+	var name_color: Color = UIStyle.TEXT_DARK if found else UIStyle.CARD_TEXT_MUTED
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
@@ -249,7 +251,7 @@ func _build_fish_cell(fish: Dictionary, found: bool) -> Control:
 	var name_text := str(fish.get("name", fish.get("id", "?"))) if found else "？？？"
 	box.add_child(UIStyle.label(name_text, 24, name_color))
 
-	var tag_color: Color = RARITY_COLORS.get(rarity, UIStyle.TEXT_MUTED) if found else UIStyle.LOCKED
+	var tag_color: Color = RARITY_COLORS.get(rarity, UIStyle.CARD_TEXT_MUTED) if found else UIStyle.CARD_TEXT_MUTED
 	box.add_child(UIStyle.label("　" + str(RARITY_NAMES.get(rarity, rarity)), 18, tag_color))
 
 	return box
@@ -305,7 +307,8 @@ func _refresh_recipe() -> void:
 
 
 func _build_recipe_row(recipe: Dictionary, found: bool) -> Control:
-	var color: Color = UIStyle.TEXT_DARK if found else Color(UIStyle.TEXT_MUTED, 0.55)
+	# 同 _build_fish_cell：半透明文字在奶油底上等於看不見，改不透明暖灰。
+	var color: Color = UIStyle.TEXT_DARK if found else UIStyle.CARD_TEXT_MUTED
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
 
@@ -325,7 +328,7 @@ func _build_recipe_row(recipe: Dictionary, found: bool) -> Control:
 	elif not found:
 		var unlock := int(_num(recipe, "unlock_stage", 0.0))
 		box.add_child(UIStyle.label(
-			"　通關第 %d 關解鎖" % (unlock + 1), 20, UIStyle.TEXT_MUTED
+			"　通關第 %d 關解鎖" % (unlock + 1), 20, UIStyle.CARD_TEXT_MUTED
 		))
 
 	return box

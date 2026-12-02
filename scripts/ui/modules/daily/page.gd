@@ -153,7 +153,9 @@ func _rebuild_milestones() -> void:
 		var sub := str(ms.get("desc", ""))
 		if is_box:
 			var boxes := maxi(1, int(ms.get("boxes", 1)))
-			sub += "　（%d 個 × %d 箱 = %d）" % [amount, boxes, amount * boxes]
+			# 第三個數字是「總共拿幾個」，原本誤用了單箱數量 amount，
+			# 40 分那列會顯示成「10 個 × 2 箱 = 10」，跟實際入袋的 20 不符。
+			sub += "　（每箱 %d 個 × %d 箱 = 共 %d）" % [amount, boxes, amount * boxes]
 		info.add_child(UIStyle.label(sub, 20, UIStyle.TEXT_MUTED))
 
 		var entry: Dictionary = {}

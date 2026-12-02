@@ -41,6 +41,10 @@ const CARD := Color("#f6f1e7")
 const CARD_DIM := Color("#d9d2c4")
 const TEXT_DARK := Color("#1f2d3a")
 const TEXT_MUTED := Color("#7c8b99")
+## 奶油底卡片（CARD）上的次要文字。
+## TEXT_MUTED 在 #f6f1e7 上對比只有 2.8:1，整排「？？？」會糊成一片（實測），
+## 所以卡片內一律改用這組深一階的顏色。
+const CARD_TEXT_MUTED := Color("#6b6155")
 const TEXT_LIGHT := Color("#eaf2f8")
 const MINT := Color("#6ee7b7")
 const MINT_DARK := Color("#2fa87c")
