@@ -70,3 +70,23 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
 2. 綠圈的釣魚稀有度表要不要併進「?」說明彈窗。
 3. 九圓鍵 PNG（`assets/ui/icons/<key>.png` 丟進去自動換）。
 4. 上架前 `dev_config.json` 的 `enabled` 改 false，再做 APK/AAB（目前 owner 明確說先不做）。
+
+## 第 10 批追加（2026-12-02）：無限愛心／戰鬥體力／掃蕩退回／礦坑保底／種子
+
+- 測試模式：`data/dev_config.json` `unlimited_hearts: true` → 愛心幣固定 999999，
+  扣款不減、讀檔也不會被舊存檔蓋回去。上架前記得與 `enabled` 一起關掉。
+- 種子：`homestead.json` 八種作物各一顆 `seed_id`；種植先扣種子、沒種子才扣金幣；
+  `plant_all()` 一鍵種滿；種子商店（買／3 換 1）在農場玩法頁底部；種子不能賣錢。
+- 農場作物���擇器改 4 欄 GridContainer（一列八顆會爆版）。
+- 戰鬥體力 30 點／8 小時，戰鬥頁最上方獨立體力卡；體力不足時出戰鍵直接寫明。
+- 掃蕩中途戰敗 → 退回 N-1 並停止；手動挑戰失敗 → 留在原關卡可重試。
+- 礦坑：`mine_cells.json` vein 0.70／hard 0.19／obsidian 0.11；`ore_tiers.json`
+  每階 `pity_depth`（1/15/40/80/320/520），`MiningSystem._pity_due` ＋ `pity_hit`。
+- 新測試 `tests/TestBatch10.gd`（56 pass），全套件 0 失敗。
+- 部署：main `efcd12b`、gh-pages `f13461d`。
+
+## 匯出注意（本次踩到）
+
+`~/.local/share/godot/export_templates/4.5.stable/` 在 Gateway 重啟後會消失。
+`tools/et/t.tpz` 內的 zip 解出來是 `templates/` 子目錄，要再往上一層才是 Godot 認得的
+路徑；沒有 `unzip`，用 `python3 -c "import zipfile; zipfile.ZipFile(...).extractall('.')"` 解。

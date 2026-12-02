@@ -136,3 +136,31 @@
 - 測試：t6 newmods 247 pass、round2 0 failures（改動僅 UI，重跑抽樣確認）。
 - 部署：main `fcb1e90`、gh-pages `c6ecaf7`，`index.pck` 10005592 bytes、
   sha256 `27b009c8f39e66f081bdf033e831d576d880043074c0aef31587fd20df5dc18f`，線上 MATCH。
+
+### 第 10 批：無限愛心／戰鬥體力／掃蕩退回／礦坑保底／種子
+
+- **測試模式**：`data/dev_config.json` 的 `unlimited_hearts: true`。啟動印
+  `[DEV] 測試模式：愛心幣無限（999999）`；`GameManager` 在扣款、`has_resources`、
+  以及讀檔 `_apply_save_data` 收尾都會把 `heart_coins` 拉回 `HEART_COINS_TEST_CAP`，
+  存檔不會把愛心幣蓋回舊值（否則重新進遊戲開墾又點不動）。
+- **種子系統**：`data/homestead.json` 八種作物各有 `seed_id`（`seed_wheat` …）。
+  種植優先扣種子、沒有種子才回退金幣成本；`HomesteadSystem.plant_all()` 一鍵種滿。
+  種子商店（`buy_seed` / `exchange_seeds` 3 換 1）在農場「玩法」頁底部；種子
+  `sell_price` 為 0（不能賣錢套利）。戰鬥掉落 `data/rare_drops.json` 的 `battle.seeds`。
+- **農場版面**：作物選擇器八顆塞一列會爆版（第 5 顆後被切、壓到右側圓鍵），
+  改成 4 欄 `GridContainer`；「一鍵種滿」用整寬綠色大鍵。
+- **戰鬥體力**：獨立 30 點、8 小時回滿（`data/stages.json` / `BattleSystem`
+  `get_battle_energy`、`get_battle_energy_max`、`seconds_to_next_fight`）。
+  戰鬥頁最上方新增體力卡（目前/上限 + 進度條 + 下次回復倒數），體力不足時
+  出戰鍵直接顯示「戰鬥體力不足」，不必按了才知道。
+- **失敗分流**：`grind_stage` 回傳 `lost`；掃蕩中途戰敗 → 退到 N-1 關並停止，
+  托斯特提示「掃蕩第 N 場戰敗，已退回第 NN 關」。手動挑戰失敗 → 停在原關卡。
+- **礦坑**：`mine_cells.json` 把 vein 機率 0.62→0.70、硬岩 0.23→0.19、
+  黑曜石 0.15→0.11（前段更容易出礦）；`ore_tiers.json` 每階新增 `pity_depth`
+  （煤 1／藍晶 15／紫晶 40／金 80／祕銀 320／星塵 520），`MiningSystem._pity_due`
+  跨過深度時強制掉落一次、`pity_hit` 記錄避免重複。
+- **測試**：新增 `tests/TestBatch10.gd`（56 pass / 0 fail）＋ `tests/MainBatch10.tscn`
+  ＋ `tests/project_batch10.godot`。全套 t1~t9、round2、batch10 皆 0 失敗
+  （t5 mining 76、t6 newmods 247、t9 datalayer 178、r2 108、b10 56）。
+- **部署**：main `efcd12b`、gh-pages `f13461d`，`index.pck` 10034760 bytes、
+  sha256 `8961503ce6ed7586f6d2adc174e56446f45c27f2cf0b6a2a8326b209f24a940b`，線上 MATCH。
