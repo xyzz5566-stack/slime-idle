@@ -26,6 +26,19 @@ DISPLAY=:99 $GODOT --path <tmp> --rendering-driver opengl3 --resolution 1080x192
 - 農地與烹飪台：補未開墾／未擴充佔位格，3×3 九宮格完整可見（用 Panel 不是 disabled Button，否則引擎亮灰樣式會蓋掉自訂色）。
 - 每日寶箱階梯（20/40/60＋100 分 8 心）程式與 UI 已驗收，無需改動。
 
+## 第 8 批追加（2026-12-02）：等級／掉落／體型
+
+- 跨系統稀有掉落：`data/rare_drops.json` ＋ Autoload `RareDropTable`（roll / ids_for / special_cells）。
+  八種稀有物在 `resources.json`（`show_in_bar:false`、`sell_price:0`），`resource_rules.json` producers 已開放。
+- 作物等級（`homestead.json` → `crop_levels`）：只吃 crops＋gold，每級 +10% 產量，每 5 級 +5% 稀有伴生。
+- 配方等級（`recipes.json` → `recipe_levels`）：masteries 陣列自動升級，breakthroughs 每 5 級吃稀有物＋金幣；
+  每級屬性／體型經驗 +6%（`get_recipe_mult`）。
+- 體型成長：`SlimeLevelSystem.get_body_scale()` = 1.0 + 0.6×等級進度 + 0.2×餵食進度（上限 1.8）；
+  `SlimeView.set_body_scale()` 只放大身體半徑。外觀 look（aura / crown）名稱讀 `slime_level.json` 的 `looks`。
+- ��試：新增 `tests/TestRound2.gd`（108 pass）與 `tests/project_round2.godot`；`tools/run_all_tests.sh` 的 9 套仍 0 failing。
+- 截圖工具新參數：`--feed=N`、`--recipe-level=N`、`--cooked=id:count`。
+- 注意：`tests/project_shot.godot` 必須有 `RareDropTable` autoload，否則稀有物不會註冊、商店與資源查詢會缺。
+
 ## 待辦（依 PLAN_v2）
 5. ~~每 5／10 級節點~~ 已完成。
 6. ~~每日寶箱階梯~~ 已驗收。
