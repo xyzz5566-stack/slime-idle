@@ -118,3 +118,9 @@
   t8 economy、t9 datalayer 174、round2 108）。
 - **截圖工具**：新增 `--feed=N`、`--recipe-level=N`、`--cooked=id:count`；
   `project_shot.godot` 補 RareDropTable autoload（不然稀有物沒註冊，商店／資源列會缺）。
+
+### 部署（第 8 批）
+- `main` `49f059d`（內容 `63621c2`）、`gh-pages` `d744614`
+- `index.pck` 10002724 bytes、sha256 `a8c31c6a78c0c2cd6f5666d4f1a2099b10abaa8580f8c4931542c2de5473aee7`
+- 線上 `index.pck` 抓兩次都 MATCH（含 `RareDropTable` / `rare_drops.json` / `crop_levels` 字串）
+- 本輪瀏覽器實機檢查未跑（Chromium 一開就撞 pod 記憶體上限 1 GiB），改以 pck 內容比對為準
