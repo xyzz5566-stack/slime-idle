@@ -13,10 +13,8 @@ var _level_label: Label = null
 var _pending_label: Label = null
 var _collect_btn: Button = null
 
-var _building_box: VBoxContainer = null
 var _plot_grid: GridContainer = null
 var _plot_info: Label = null
-var _plot_expand_btn: Button = null
 var _plot_widgets: Array[Dictionary] = []   ## {root, title, sub, btn}
 
 var _selected_crop: String = ""
@@ -26,13 +24,11 @@ func _build_body() -> void:
 	_homestead = get_node_or_null("/root/HomesteadSystem")
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	_build_status_card()
 	_build_plots_card()
-	_build_buildings_card()
-	# 建築清單（5 棟）在 1080×1920 會超出可視高度，
-	# 沒有捲動就永遠看不到最後一棟，也按不到它的建造鈕。
+	# 建築升級搬到「掛機」子分頁：玩法頁只留需要手動操作的農地，
+	# 同一份升級清單在兩個分頁各畫一次，玩家會不知道哪個才是最新的。
 	enable_scroll()
 
 
@@ -80,36 +76,8 @@ func _build_plots_card() -> void:
 	_plot_grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(_plot_grid)
 
-	var expand_row := HBoxContainer.new()
-	expand_row.add_theme_constant_override("separation", 12)
-	box.add_child(expand_row)
-
 	_plot_info = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	_plot_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	expand_row.add_child(_plot_info)
-
-	_plot_expand_btn = UIStyle.button("擴地", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
-	_plot_expand_btn.custom_minimum_size = Vector2(170, 72)
-	_plot_expand_btn.pressed.connect(_on_expand_plots)
-	expand_row.add_child(_plot_expand_btn)
-
-
-func _build_buildings_card() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
-	content().add_child(card)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	card.add_child(box)
-
-	box.add_child(UIStyle.label("建築（每小時產出）", 26, UIStyle.TEXT_MUTED))
-
-	# 不要在這裡再塞一層固定高度的 ScrollContainer：外層已經整頁捲動，
-	# 內層固定 480px 只會把第 4、5 棟建築關在自己的小框裡看不到。
-	_building_box = VBoxContainer.new()
-	_building_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_building_box.add_theme_constant_override("separation", 10)
-	box.add_child(_building_box)
+	box.add_child(_plot_info)
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +115,6 @@ func _process(_delta: float) -> void:
 func _refresh() -> void:
 	_refresh_status()
 	_refresh_plots()
-	_refresh_buildings()
 
 
 func _refresh_status() -> void:
@@ -197,49 +164,84 @@ func _refresh_plots() -> void:
 	_refresh_plot_expand()
 
 
-## 尚未開墾的農地佔位格。
+## 尚未開墾的農地格子：直接寫出開墾價，點一下就能買。
+##
+## 原本是「未開墾 + 第 X 格」的灰格子 + 下面一顆共用的「擴地」鈕。
+## 但玩家看著第 7 格時，心裡問的是「這格多少錢」，不是「第幾格」；
+## 而且擴地鈕永遠只買得到下一格，看不出哪格對應哪個價格。
+## 所以改成每格自己帶價錢、自己可點。
 func _build_locked_plot_cell(index: int) -> Control:
-	# Panel + Label，不用 disabled Button：引擎的 disabled 樣式是亮灰，
-	# 會蓋掉自訂色，讓六格未開墾比可用的空地更搶眼（實測）。
+	# Panel + Button 疊在同一個容器：Panel 負責底色（禁用 Button 的灰底
+	# 會蓋掉自訂色），Button 透明蓋在上面負責點擊。
 	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
 	box.custom_minimum_size = Vector2(0, 150)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var label := UIStyle.label("未開墾\n第 %d 格" % (index + 1), 22, UIStyle.LOCKED)
+	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	var next_index := int(_homestead.call("get_plot_count"))
+	var is_next := index == next_index
+	var affordable := is_next and cost >= 0 and gm() != null \
+		and bool(gm().call("has_resources", {"heart_coins": cost}))
+
+	var label := UIStyle.label("", 22, UIStyle.LOCKED)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.add_child(label)
+
+	if is_next and cost >= 0:
+		label.text = "未開墾\n消耗 %d 愛心幣" % cost
+		if affordable:
+			label.add_theme_color_override("font_color", UIStyle.GOLD)
+			var btn := Button.new()
+			btn.flat = true
+			btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			btn.pressed.connect(_on_expand_plots)
+			box.add_child(btn)
+		else:
+			label.text = "未開墾\n消耗 %d 愛心幣" % cost
+	else:
+		# 後面的格子還沒輪到，價格還不確定（每格不同），只寫「未開墾」。
+		label.text = "未開墾"
 	return box
 
 
-## 擴地列：顯示目前農地格數與下一塊價格。
+## 擴地列：只顯示目前農地格數（價格已經寫在每一格上）。
 func _refresh_plot_expand() -> void:
-	if _plot_info == null or _plot_expand_btn == null or _homestead == null:
+	if _plot_info == null or _homestead == null:
 		return
 	var cur := int(_homestead.call("get_plot_count"))
 	var max_plots := int(_homestead.get("plot_max"))
-	_plot_info.text = "農地 %d / %d 格" % [cur, max_plots]
-
-	var cost := int(_homestead.call("get_plot_upgrade_cost"))
-	if cost < 0:
-		_plot_expand_btn.text = "已滿"
-		_plot_expand_btn.disabled = true
-		UIStyle.apply_button_style(_plot_expand_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, false)
+	if cur >= max_plots:
+		_plot_info.text = "農地 %d / %d 格（已全開）" % [cur, max_plots]
 		return
-	var affordable := _gm != null and bool(_gm.call("has_resources", {"heart_coins": cost}))
-	_plot_expand_btn.text = "%d 心擴地" % cost
-	_plot_expand_btn.disabled = not affordable
-	UIStyle.apply_button_style(
-		_plot_expand_btn,
-		UIStyle.GOLD if affordable else UIStyle.LOCKED,
-		UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
-		false
-	)
+	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	_plot_info.text = "農地 %d / %d 格　·　點「未開墾」格子開墾（下一格 %d 愛心幣）" % [
+		cur, max_plots, cost
+	]
 
 
+## 開墾下一塊農地。愛心幣要先過二次確認——這是本作最貴的單筆支出之一。
 func _on_expand_plots() -> void:
 	if _homestead == null:
 		return
+	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	if cost < 0:
+		toast("農地已經全開了")
+		return
+	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": cost})):
+		toast("愛心幣不足（需要 %d）" % cost)
+		return
+	var next_index := int(_homestead.call("get_plot_count")) + 1
+	confirm_hearts(
+		"開墾農地",
+		["第 %d 格農地" % next_index, "開墾後可種植作物，永久保留。"],
+		cost,
+		_do_expand_plots
+	)
+
+
+func _do_expand_plots() -> void:
 	var result: Dictionary = _homestead.call("buy_plot") as Dictionary
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "無法擴地")))
@@ -299,91 +301,6 @@ func _update_plot_timers() -> void:
 			btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
 
 
-func _refresh_buildings() -> void:
-	if _building_box == null or _homestead == null:
-		return
-
-	for child in _building_box.get_children():
-		child.queue_free()
-
-	var list: Array = _homestead.get("buildings") as Array
-	for b: Dictionary in list:
-		_building_box.add_child(_build_building_row(b))
-
-
-func _build_building_row(b: Dictionary) -> Control:
-	var id := str(b["id"])
-	var level := int(_homestead.call("get_building_level", id))
-	var max_level := int(b["max_level"])
-	var locked := int(_homestead.call("get_level")) < int(b["unlock_level"])
-
-	var card := UIStyle.card_container(UIStyle.BG_DEEP, 14)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	card.add_child(row)
-
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 3)
-	row.add_child(info)
-
-	var name_text := str(b["name"])
-	if locked:
-		name_text += "（Lv.%d 解鎖）" % int(b["unlock_level"])
-	info.add_child(UIStyle.label(name_text, 24, UIStyle.TEXT_LIGHT if not locked else UIStyle.TEXT_MUTED))
-
-	if level <= 0:
-		info.add_child(UIStyle.label("尚未建造", 18, UIStyle.TEXT_MUTED))
-	else:
-		var per_hour: Dictionary = b["per_hour"] as Dictionary
-		var parts: Array[String] = []
-		for key: Variant in per_hour.keys():
-			parts.append("%s %d/h" % [resource_name(str(key)), int(per_hour[key]) * level])
-		# 市集這類建築是「加成型」：per_hour 為空但 sell_bonus_per_level > 0。
-		var sell_bonus := float(b.get("sell_bonus_per_level", 0.0))
-		if sell_bonus > 0.0:
-			parts.append("賣價 +%d%%" % int(round(sell_bonus * float(level) * 100.0)))
-		if parts.is_empty():
-			parts.append("無被動產出")
-		info.add_child(UIStyle.label("Lv.%d　%s" % [level, "　".join(parts)], 18, UIStyle.MINT))
-
-	var btn := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
-	btn.custom_minimum_size = Vector2(180, 0)
-	btn.pressed.connect(_on_building_pressed.bind(id))
-	row.add_child(btn)
-
-	if locked:
-		btn.text = "未解鎖"
-		btn.disabled = true
-		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
-	elif level >= max_level:
-		btn.text = "已滿級"
-		btn.disabled = true
-		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
-	else:
-		var cost: Dictionary = _homestead.call("get_building_cost", id) as Dictionary
-		var parts: Array[String] = []
-		for key: Variant in cost.keys():
-			parts.append("%s %d" % [resource_name(str(key)), int(cost[key])])
-		btn.text = ("升級" if level > 0 else "建造") + "\n" + " ".join(parts)
-		btn.disabled = false
-		var can: Dictionary = _homestead.call("can_upgrade", id) as Dictionary
-		var ok := bool(can.get("ok", false))
-		UIStyle.apply_button_style(
-			btn,
-			UIStyle.MINT if ok else UIStyle.BG_PANEL,
-			UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED,
-			true
-		)
-
-	return card
-
-
-# ---------------------------------------------------------------------------
-# 互動
-# ---------------------------------------------------------------------------
-
 func _on_collect_pressed() -> void:
 	if _homestead == null:
 		return
@@ -408,14 +325,3 @@ func _on_plot_pressed(index: int) -> void:
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
-
-
-func _on_building_pressed(building_id: String) -> void:
-	if _homestead == null:
-		return
-	var result: Dictionary = _homestead.call("upgrade_building", building_id) as Dictionary
-	if not bool(result.get("ok", false)):
-		toast(str(result.get("reason", "無法升級")))
-		return
-	var b: Dictionary = (_homestead.get("building_by_id") as Dictionary).get(building_id, {}) as Dictionary
-	toast("%s 升到 Lv.%d" % [str(b.get("name", building_id)), int(result.get("level", 0))])

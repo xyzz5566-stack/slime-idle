@@ -30,10 +30,7 @@ func _build_body() -> void:
 	_territory = get_node_or_null("/root/TerritorySystem")
 
 	build_header()
-	# 這一頁只顯示通用貨幣與領地榮譽。
-	var bar := ResourceBar.new()
-	bar.filter_domains(["common", "territory", "meta"])
-	add_below_header(bar)
+	# 資源列只在主頁顯示（owner 規則）；榮譽數字在下面狀態卡就有。
 
 	_build_status_card()
 	_build_activities_card()

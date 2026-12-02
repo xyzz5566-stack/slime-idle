@@ -33,7 +33,6 @@ func _build_body() -> void:
 	_daily = get_node_or_null("/root/DailySystem")
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	if _daily == null:
 		content().add_child(UIStyle.label("每日任務系統未就緒", 30, UIStyle.CORAL))
@@ -308,7 +307,28 @@ func _fmt_mult(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else ("%.1f" % v)
 
 
+## 月卡是愛心幣單筆最大支出，先確認再扣。
 func _on_buy_card() -> void:
+	if _daily == null:
+		return
+	var card: Dictionary = _daily.call("get_card_state") as Dictionary
+	var price := int(card.get("price", 0))
+	var days := int(card.get("duration_days", 30))
+	if price <= 0:
+		_do_buy_card()
+		return
+	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": price})):
+		toast("愛心幣不足（需要 %d）" % price)
+		return
+	confirm_hearts(
+		"購買月卡",
+		["%d 天份月卡" % days, "期間愛心幣加倍，每日再額外發放。"],
+		price,
+		_do_buy_card
+	)
+
+
+func _do_buy_card() -> void:
 	if _daily == null:
 		return
 	var result: Dictionary = _daily.call("buy_card") as Dictionary

@@ -32,9 +32,8 @@ var _preview_color: Color = Color("#ffd166")
 
 
 func _ready() -> void:
-	# 560：上方多了稀有度圖例後，620 會把工具列推到導覽列底下。
-	# 格子大小是 min(寬/7, 高/列數)，560 仍然算得出夠大的格子。
-	custom_minimum_size = Vector2(0, 560)
+	# 稀有度圖例已移除，回到 620：7 列 × 約 88，直屏上格子更好點。
+	custom_minimum_size = Vector2(0, 620)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = true
 	resized.connect(_recalc_layout)
@@ -91,15 +90,25 @@ func _update_preview(x: int, y: int) -> void:
 		return
 	if mode == "bomb":
 		_preview_color = Color("#ff8a4c")
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var tx := x + dx
-				var ty := y + dy
-				if tx < 0 or tx > 6 or ty < _top() or ty >= _top() + _rows():
-					continue
-				if bool(system.call("is_dug", tx, ty)):
-					continue
-				_preview_cells.append(Vector2i(tx, ty))
+		# 範圍與 MiningSystem.bomb_offsets() 同一份真相：
+		# 3×3 九宮格 + 上下左右各延伸 bomb_cross_reach 格（共 13 格）。
+		# 以前這裡自己再寫一次 3×3，改範圍時兩邊會不同步。
+		var offsets: Array = []
+		if system.has_method("bomb_offsets"):
+			offsets = system.call("bomb_offsets") as Array
+		if offsets.is_empty():
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					offsets.append(Vector2i(dx, dy))
+		for off: Variant in offsets:
+			var d := off as Vector2i
+			var tx := x + d.x
+			var ty := y + d.y
+			if tx < 0 or tx > 6 or ty < _top() or ty >= _top() + _rows():
+				continue
+			if bool(system.call("is_dug", tx, ty)):
+				continue
+			_preview_cells.append(Vector2i(tx, ty))
 	elif mode == "drill":
 		_preview_color = Color("#66d9ff")
 		# 鑽頭從這一欄最上面還沒挖開的列往下貫穿 drill_depth 層

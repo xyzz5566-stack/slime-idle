@@ -788,7 +788,23 @@ func can_bomb_at(x: int, y: int) -> bool:
 	return not is_dug(x, y)
 
 
-## 炸彈：以 (x,y) 為中心炸掉九宮格（含黑曜石）。炸到推進列也會整體往下推。
+## 炸彈範圍：中心 3×3 九宮格，再加上下左右各延伸 bomb_cross_reach 格
+## （預設 2 → 正上方／正下方／正左／正右各多一格，共 13 格）。
+## 玩家要的是「打穿一條路」而不是只挖一個方塊，十字延伸讓推進更順。
+func bomb_offsets() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			out.append(Vector2i(dx, dy))
+	var reach := maxi(1, bomb_cross_reach)
+	out.append(Vector2i(0, -reach))
+	out.append(Vector2i(0, reach))
+	out.append(Vector2i(-reach, 0))
+	out.append(Vector2i(reach, 0))
+	return out
+
+
+## 炸彈：以 (x,y) 為中心炸掉 13 格（含黑曜石）。炸到推進列也會整體往下推。
 func use_bomb(x: int, y: int) -> Dictionary:
 	if x < 0 or x >= width:
 		return {"ok": false, "reason": "超出範圍"}
@@ -799,27 +815,26 @@ func use_bomb(x: int, y: int) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var cleared: Array = []
-	for dy in range(-1, 2):
-		for dx in range(-1, 2):
-			var tx := x + dx
-			var ty := y + dy
-			if tx < 0 or tx >= width:
-				continue
-			if ty < map_top or ty > bottom_row():
-				continue
-			if is_dug(tx, ty):
-				continue
-			var info := cell_at(tx, ty)
-			if info.is_empty():
-				continue
-			var cell: Dictionary = info.get("cell", {}) as Dictionary
-			if bool(cell.get("yield", false)):
-				var tier: Dictionary = info.get("tier", {}) as Dictionary
-				var amount := maxi(1, int(tier.get("ore", 1)))
-				gained["ore"] = int(gained.get("ore", 0)) + amount
-				total_ore_mined += amount
-			dug["%d,%d" % [tx, ty]] = true
-			cleared.append([tx, ty])
+	for off: Vector2i in bomb_offsets():
+		var tx := x + off.x
+		var ty := y + off.y
+		if tx < 0 or tx >= width:
+			continue
+		if ty < map_top or ty > bottom_row():
+			continue
+		if is_dug(tx, ty):
+			continue
+		var info := cell_at(tx, ty)
+		if info.is_empty():
+			continue
+		var cell: Dictionary = info.get("cell", {}) as Dictionary
+		if bool(cell.get("yield", false)):
+			var tier: Dictionary = info.get("tier", {}) as Dictionary
+			var amount := maxi(1, int(tier.get("ore", 1)))
+			gained["ore"] = int(gained.get("ore", 0)) + amount
+			total_ore_mined += amount
+		dug["%d,%d" % [tx, ty]] = true
+		cleared.append([tx, ty])
 
 	tool_counts["bomb"] = int(tool_counts["bomb"]) - 1
 	_apply_gain(gained)

@@ -10,7 +10,12 @@ extends UIPage
 var _stage: Node = null
 var _battle: Node = null
 
-var _list_box: VBoxContainer = null
+var _hero_art: TextureRect = null
+var _hero_placeholder: Label = null
+var _hero_num: Label = null
+var _hero_name: Label = null
+var _hero_status: Label = null
+var _hero_btn: Button = null
 var _detail_box: VBoxContainer = null
 var _selected_index: int = 0
 var _busy: bool = false
@@ -21,14 +26,11 @@ func _build_body() -> void:
 	_battle = get_node_or_null("/root/BattleSystem")
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
-	# 上：關卡清單。不要再用固定 520px 的內層捲動框：
-	# 外層整頁捲動才能同時看到清單與下方詳情卡（先前詳情卡被推到導覽列下）。
-	_list_box = VBoxContainer.new()
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 14)
-	content().add_child(_list_box)
+	# 中央：當前關卡大圖示（點一下開左右滑動選關）。
+	# 原本那條從 01 草原入口一路排到 10 史萊姆王座的長列表整個拿掉：
+	# 十列吃掉整頁高度，還沒開始玩就先看到一堆「尚未解鎖」。
+	content().add_child(_build_stage_hero())
 
 	# 下：詳情 + 出戰
 	var detail_card := UIStyle.card_container(UIStyle.CARD, 28)
@@ -37,6 +39,10 @@ func _build_body() -> void:
 	_detail_box = VBoxContainer.new()
 	_detail_box.add_theme_constant_override("separation", 12)
 	detail_card.add_child(_detail_box)
+
+	# 建好就先畫一次：不要等 on_page_shown。外框是預先建好所有頁面的，
+	# 沒被切到的那一頁永遠收不到 on_page_shown，會變成一張空白詳情卡。
+	_refresh()
 
 	enable_scroll()
 
@@ -48,93 +54,131 @@ func on_page_shown() -> void:
 
 
 # ============================================================================
-# 清單
+# 中央關卡大圖示
 # ============================================================================
 
+## 一個大方塊：關卡主題圖（有就用，沒有就畫編號佔位）＋編號／名稱／狀態。
+## 點整塊開左右滑動選關，避免直屏一次列出十列。
+func _build_stage_hero() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	card.add_child(box)
+
+	var art_holder := Control.new()
+	art_holder.custom_minimum_size = Vector2(0, 520)
+	art_holder.clip_contents = true
+	box.add_child(art_holder)
+
+	# 佔位：還沒給關卡圖時畫「02」大字，一眼知道是哪一關。
+	_hero_placeholder = UIStyle.title("", 140, Color(1, 1, 1, 0.16))
+	_hero_placeholder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hero_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	art_holder.add_child(_hero_placeholder)
+
+	_hero_art = TextureRect.new()
+	_hero_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hero_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_hero_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_holder.add_child(_hero_art)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	box.add_child(head)
+	_hero_num = UIStyle.title("", 56, UIStyle.MINT)
+	head.add_child(_hero_num)
+	_hero_name = UIStyle.title("", 44, UIStyle.TEXT_LIGHT)
+	_hero_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hero_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(_hero_name)
+
+	_hero_status = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
+	box.add_child(_hero_status)
+
+	_hero_btn = UIStyle.button("選擇關卡", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
+	_hero_btn.custom_minimum_size = Vector2(0, 84)
+	_hero_btn.pressed.connect(_open_picker)
+	box.add_child(_hero_btn)
+
+	# 整張卡都可點（按鈕以外的空白也算），手感比較好。
+	var catcher := Button.new()
+	catcher.flat = true
+	catcher.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	catcher.mouse_filter = Control.MOUSE_FILTER_PASS
+	catcher.pressed.connect(_open_picker)
+	card.add_child(catcher)
+
+	return card
+
+
 func _refresh() -> void:
-	_refresh_list()
+	_refresh_hero()
 	_refresh_detail()
 
 
-func _refresh_list() -> void:
-	for child in _list_box.get_children():
-		child.queue_free()
-
-	if _stage == null:
-		_list_box.add_child(UIStyle.label("StageSystem 未就緒", 30, UIStyle.CORAL))
+func _refresh_hero() -> void:
+	if _stage == null or _hero_name == null:
 		return
-
-	var count := int(_stage.call("get_stage_count"))
-	if count == 0:
-		_list_box.add_child(UIStyle.label("目前沒有關卡資料", 30, UIStyle.TEXT_MUTED))
-		return
-
-	for index in range(count):
-		_list_box.add_child(_build_row(index))
-
-
-func _build_row(index: int) -> Control:
+	var index := _selected_index
 	var stage_data: Dictionary = _stage.call("get_stage_by_index", index) as Dictionary
 	var unlocked := bool(_stage.call("is_stage_unlocked", index))
 	var cleared_through: int = int(_stage.get("highest_cleared"))
-	var is_current := index == int(_stage.get("current_stage_index"))
 
-	var bg := UIStyle.BG_PANEL if unlocked else UIStyle.LOCKED
-	if index == _selected_index and unlocked:
-		bg = UIStyle.BG_PANEL_HI
-	var btn := UIStyle.button("", bg, UIStyle.TEXT_LIGHT, 30)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0, 128)
+	_hero_num.text = "%02d" % (index + 1)
+	_hero_name.text = str(stage_data.get("name", "未命名"))
+	_hero_placeholder.text = "%02d" % (index + 1)
 
-	var row := HBoxContainer.new()
-	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 28
-	row.offset_right = -28
-	row.add_theme_constant_override("separation", 16)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(row)
-
-	# 左：編號
-	var num := UIStyle.label("%02d" % (index + 1), 40,
-		UIStyle.MINT if is_current else (UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED))
-	num.custom_minimum_size = Vector2(80, 0)
-	num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(num)
-
-	# 中：名稱 + 狀態
-	var mid := VBoxContainer.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.alignment = BoxContainer.ALIGNMENT_CENTER
-	mid.add_theme_constant_override("separation", 4)
-	row.add_child(mid)
-
-	mid.add_child(UIStyle.label(
-		str(stage_data.get("name", "未命名")), 34,
-		UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED))
-
-	var status := ""
 	if not unlocked:
-		status = "尚未解鎖"
+		_hero_status.text = "尚未解鎖"
+		_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	elif index <= cleared_through:
-		status = "已通關"
+		_hero_status.text = "已通關　·　可掃蕩"
+		_hero_status.add_theme_color_override("font_color", UIStyle.MINT)
 	else:
-		status = "可挑戰"
-	mid.add_child(UIStyle.label(status, 24,
-		UIStyle.MINT if (unlocked and index > cleared_through) else UIStyle.TEXT_MUTED))
+		_hero_status.text = "可挑戰"
+		_hero_status.add_theme_color_override("font_color", UIStyle.GOLD)
 
-	# 右：時限
-	var limit := float(stage_data.get("clear_seconds", 60.0))
-	var time_label := UIStyle.label("%d 秒" % int(limit), 28, UIStyle.TEXT_MUTED)
-	time_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(time_label)
-
-	btn.pressed.connect(_on_row_pressed.bind(index))
-	return btn
+	# 關卡圖走 assets/stages/<id>.png，沒有就留編號佔位（正常情況，不是錯誤）。
+	var tex := _stage_texture(str(stage_data.get("id", "")))
+	_hero_art.texture = tex
+	_hero_art.visible = tex != null
 
 
-func _on_row_pressed(index: int) -> void:
+## 關卡主題圖：assets/stages/<stage_id>.png → .svg → .webp。
+## 用 id（stage_02_forest）而不是編號，新增關卡不必改程式。
+func _stage_texture(stage_id: String) -> Texture2D:
+	if stage_id.is_empty():
+		return null
+	for ext: String in ["png", "svg", "webp", "jpg"]:
+		var path := "res://assets/stages/%s.%s" % [stage_id, ext]
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				return res as Texture2D
+	return null
+
+
+func _open_picker() -> void:
+	if _stage == null:
+		return
+	var modal := StagePickerModal.new()
+	modal.setup(_stage, _selected_index)
+	modal.picked.connect(_on_picker_picked)
+	var root := get_node_or_null("/root/UIRoot")
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
+	else:
+		var scene := get_tree().current_scene
+		if scene != null:
+			scene.add_child(modal)
+
+
+func _on_picker_picked(index: int) -> void:
 	_selected_index = index
-	_refresh_detail()
+	_refresh()
 
 
 # ============================================================================

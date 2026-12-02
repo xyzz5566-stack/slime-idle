@@ -48,7 +48,6 @@ func _build_body() -> void:
 	_progression = _read_progression()
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

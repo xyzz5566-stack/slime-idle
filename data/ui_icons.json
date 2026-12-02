@@ -11,7 +11,8 @@
     "mine": 0.62,
     "cook": 0.8,
     "market": 0.35,
-    "homestead": 0.68
+    "homestead": 0.68,
+    "shop": 0.5
   },
   "icons": {
     "home": {
@@ -49,6 +50,10 @@
     "homestead": {
       "label": "農場",
       "color": "#a7d489"
+    },
+    "shop": {
+      "label": "商店",
+      "color": "#ffd166"
     }
   }
 }

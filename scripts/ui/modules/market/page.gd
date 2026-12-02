@@ -24,7 +24,6 @@ func _build_body() -> void:
 	_db = get_node_or_null("/root/ResourceDB")
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	_build_top_card()
 

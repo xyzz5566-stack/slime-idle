@@ -30,6 +30,16 @@ func _build_content(box: VBoxContainer) -> void:
 		"點水面射魚叉，打中第一隻魚就收工。按「撒網」再點水面，網子飛出去碰到第一隻魚後以牠為圓心整圈撈。",
 		24, UIStyle.TEXT_DARK))
 	inner.add_child(UIStyle.label("魚名顏色代表稀有度。越遠越容易遇到高稀有度。", 24, UIStyle.TEXT_DARK))
+
+	# 這幾行原本印在釣魚頁上方（點水面射魚…每 N 分回 1 支），
+	# 佔掉一大塊版面；改成只放在這裡，主畫面留給池塘。
+	var fishing_node := get_node_or_null("/root/FishingSystem")
+	if fishing_node != null:
+		var per_spear := int(ceil(float(fishing_node.call("_seconds_per_spear")) / 60.0))
+		var per_net := int(ceil(float(fishing_node.call("_seconds_per_net")) / 60.0))
+		inner.add_child(UIStyle.label(
+			"魚叉每 %d 分回 1 支、魚網每 %d 分回 1 張，離線也會回。" % [per_spear, per_net],
+			24, UIStyle.TEXT_DARK))
 	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 
 	var fishing := get_node_or_null("/root/FishingSystem")

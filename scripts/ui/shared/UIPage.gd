@@ -99,15 +99,52 @@ func build_header() -> HBoxContainer:
 	# 內嵌時外框已有標題，這裡不再重複印一次。
 	if not embedded and wants_page_title():
 		var title := UIStyle.label(page_title, 46, UIStyle.TEXT_LIGHT)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 標題不自己撐滿：先讓子類別把「緊貼標題」的小按鈕（例如釣魚的 ?）
+		# 插進來，再用彈性空白把其餘東西推到右邊。若標題 EXPAND_FILL，
+		# 後面的按鈕會被推到最右側，就不是「標題正右邊」了。
+		title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		header.add_child(title)
+		var extra := make_header_action()
+		if extra != null:
+			header.add_child(extra)
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(spacer)
 
 	return header
+
+
+## 子類別覆寫：回傳要緊貼標題右側的元件（例如釣魚／挖礦的 ? 按鈕）。
+##
+## 為什麼是「回傳節點」而不是「自己塞進 header」：這類頁面常常被
+## ModuleHub 包成「玩法」分頁（embedded=true），那時標題是外框畫的，
+## 頁面根本沒有自己的標題列。回傳節點讓外框也能把它放到標題右側，
+## 兩種情況都同一行對齊。
+func make_header_action() -> Control:
+	return null
 
 
 ## 頁面內容容器（標題列以下）。
 func content() -> VBoxContainer:
 	return _content
+
+
+## 這一頁要不要顯示上方資源列。
+## 產品規則（owner 2026-12-02）：資源列只在主頁（史萊姆→主頁）顯示，
+## 其餘頁面一律乾淨，避免重複的橫幅佔掉直屏高度。
+func wants_resource_bar() -> bool:
+	return false
+
+
+## 統一的資源列入口：不想要的頁面直接不建（呼叫端不必再各自判斷）。
+func add_resource_bar(filter: Array[String] = []) -> ResourceBar:
+	if not wants_resource_bar() or embedded:
+		return null
+	var bar := ResourceBar.new()
+	if not filter.is_empty():
+		bar.filter_domains(filter)
+	add_below_header(bar)
+	return bar
 
 
 ## 把內容區改成可捲動。
@@ -210,3 +247,10 @@ func goto(page_id_to: String) -> void:
 
 func resource_name(key: String) -> String:
 	return ResourceNames.short(key)
+
+
+## 全遊戲「扣愛心幣」統一走這裡，避免每個頁面自己拼確認彈窗。
+## 沒有外殼（單頁測試）時直接執行，不然測試會卡在等按鈕。
+func confirm_hearts(title: String, lines: Array, cost: int, on_confirm: Callable) -> void:
+	if not UIBridge.confirm_hearts(self, title, lines, cost, on_confirm):
+		on_confirm.call()

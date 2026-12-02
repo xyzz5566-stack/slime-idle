@@ -21,7 +21,6 @@ var _expression_box: VBoxContainer = null
 func _build_body() -> void:
 	_load_catalog()
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	# 預覽
 	var preview_holder := Control.new()
@@ -217,6 +216,31 @@ func _on_equip_pressed(slot: String, item_id: String) -> void:
 
 
 func _on_unlock_pressed(item_id: String, cost: Dictionary, slot: String) -> void:
+	if _gm == null:
+		return
+
+	var hearts := int(cost.get("heart_coins", 0))
+	if hearts > 0:
+		if not bool(_gm.call("has_resources", cost)):
+			toast("資源不足")
+			return
+		confirm_hearts(
+			"解鎖造型",
+			[_cosmetic_name(item_id)],
+			hearts,
+			_do_unlock.bind(item_id, cost, slot)
+		)
+		return
+	_do_unlock(item_id, cost, slot)
+
+
+func _cosmetic_name(item_id: String) -> String:
+	if _gm != null and _gm.has_method("get_cosmetic_name"):
+		return str(_gm.call("get_cosmetic_name", item_id))
+	return item_id
+
+
+func _do_unlock(item_id: String, cost: Dictionary, slot: String) -> void:
 	if _gm == null:
 		return
 

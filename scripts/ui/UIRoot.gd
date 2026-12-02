@@ -42,7 +42,7 @@ var _nav_panel: PanelContainer = null
 ## 右上角的圓形快速鍵（主頁／每日／爭奪／市集）。做成陣列是為了方便未來
 ## 直接從 data 增減項目，而不是每次都要改版面程式。
 ## 三顆就好：市集已經在底部六格裡，再放一顆角落鍵會變成同一個頁面兩個入口。
-var _corner_keys: Array[String] = ["home", "daily", "territory", "market"]
+var _corner_keys: Array[String] = ["home", "daily", "territory", "market", "shop"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
 var _corner_holder: Control = null
@@ -152,6 +152,7 @@ func _builtin_modules() -> Array[Dictionary]:
 		"res://scripts/ui/modules/mine/module.gd",
 		"res://scripts/ui/modules/territory/module.gd",
 		"res://scripts/ui/modules/cosmetic/module.gd",
+		"res://scripts/ui/modules/shop/module.gd",
 	]
 	var result: Array[Dictionary] = []
 	for path: String in paths:
@@ -398,7 +399,7 @@ func _refresh_corner_buttons() -> void:
 		var wrapper: Variant = _corner_wrappers.get(key, null)
 		if wrapper is Control:
 			(wrapper as Control).visible = (not sub_page) or key == "home"
-	# 四顆比三顆高，留白要跟著加，不然最下面那顆會壓到資源列。
+	# 五顆比四顆高，留白要跟著加，不然最下面那顆會壓到資源列。
 	_refresh_corner_geometry()
 
 

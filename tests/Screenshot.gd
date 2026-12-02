@@ -11,6 +11,7 @@ var _scroll_to := ""
 var _level := 0
 var _res_arg := ""
 var out_path := "/tmp/shot.png"
+var _confirm_arg := ""
 var ui: Control = null
 
 
@@ -32,6 +33,8 @@ func _ready() -> void:
 			_res_arg = arg.substr(6)
 		elif arg.begins_with("--level="):
 			_level = arg.substr(8).to_int()
+		elif arg.begins_with("--confirm="):
+			_confirm_arg = arg.substr(10)
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
 
@@ -105,6 +108,16 @@ func _ready() -> void:
 		for _i in range(4):
 			await get_tree().process_frame
 
+	# --confirm=<標題>|<內文>|<金額>：驗證「扣愛心幣」確認彈窗的版面。
+	if not _confirm_arg.is_empty():
+		var parts := _confirm_arg.split("|")
+		var modal: Control = load("res://scripts/ui/modals/ConfirmModal.gd").new()
+		modal.call("setup", parts[0] if parts.size() > 0 else "確認",
+			[parts[1]] if parts.size() > 1 else [], int(parts[2]) if parts.size() > 2 else 25)
+		ui.call("show_modal", modal)
+		for _i4 in range(4):
+			await get_tree().process_frame
+
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 
@@ -114,17 +127,24 @@ func _ready() -> void:
 	get_tree().quit(0 if err == OK else 1)
 
 
+## 只捲「看得到」的捲動區：雙頁模組（掛機／玩法）兩頁都建在樹上，
+## 沒顯示的那一頁 size 是 0，先撞到它就會捲錯（實際踩過：拍掛機頁時捲到底
+## 的其實是隱藏的玩法頁，畫面看起來完全沒動）。
 func _scroll_page(node: Node, mode: String) -> bool:
+	var hit := false
 	for child in node.get_children():
 		if child is ScrollContainer:
 			var sc := child as ScrollContainer
+			if sc.size.y <= 0.0:
+				continue
 			var vbar := sc.get_v_scroll_bar()
 			if vbar != null:
 				sc.scroll_vertical = int(vbar.max_value) if mode == "bottom" else mode.to_int()
-			return true
+			hit = true
+			continue
 		if _scroll_page(child, mode):
-			return true
-	return false
+			hit = true
+	return hit
 
 
 func _clear_offline_popups(node: Node) -> void:

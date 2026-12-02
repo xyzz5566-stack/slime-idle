@@ -11,6 +11,7 @@
     "res://scripts/ui/modules/home_stead/module.gd",
     "res://scripts/ui/modules/territory/module.gd",
     "res://scripts/ui/modules/daily/module.gd",
-    "res://scripts/ui/modules/codex/module.gd"
+    "res://scripts/ui/modules/codex/module.gd",
+    "res://scripts/ui/modules/shop/module.gd"
   ]
 }

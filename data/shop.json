@@ -1,0 +1,126 @@
+{
+  "_comment": "商店商品表。兩種幣別：gold＝金幣（戰鬥產出）、heart_coins＝愛心幣（元／活動）。改價格或新增商品只要動這個檔案，商店頁自動長出來。owner 2026-12-02：右側圓形鍵新增『商店』。",
+  "_status_comment": "status: live＝可買、soon＝尚未開放（顯示價格但按鈕鎖住）。愛心幣需要金流，先標 soon，串好 IAP 後改 live 即可。",
+  "sections": [
+    {
+      "id": "hearts",
+      "title": "愛心幣",
+      "note": "愛心幣用於加速、擴充農地與烹飪格。線上付款尚未開通，先列價格。",
+      "items": [
+        {
+          "id": "heart_pack_s",
+          "name": "一小袋愛心",
+          "desc": "20 愛心幣",
+          "grant": {"heart_coins": 20},
+          "currency": "twd",
+          "price": 33,
+          "status": "soon"
+        },
+        {
+          "id": "heart_pack_m",
+          "name": "一袋愛心",
+          "desc": "60 愛心幣（多送 6）",
+          "grant": {"heart_coins": 66},
+          "currency": "twd",
+          "price": 99,
+          "status": "soon"
+        },
+        {
+          "id": "heart_pack_l",
+          "name": "一箱愛心",
+          "desc": "200 愛心幣（多送 30）",
+          "grant": {"heart_coins": 230},
+          "currency": "twd",
+          "price": 290,
+          "status": "soon"
+        }
+      ]
+    },
+    {
+      "id": "gold_exchange",
+      "title": "金幣換素材",
+      "note": "金幣只由戰鬥產出；拿多餘金幣補缺口，比去市集賣東西快。",
+      "items": [
+        {
+          "id": "ore_bundle",
+          "name": "礦石 ×50",
+          "desc": "鍛造與建築用",
+          "grant": {"ore": 50},
+          "currency": "gold",
+          "price": 300,
+          "status": "live"
+        },
+        {
+          "id": "fish_bundle",
+          "name": "魚獲 ×50",
+          "desc": "烹飪與圖鑑用",
+          "grant": {"fish": 50},
+          "currency": "gold",
+          "price": 450,
+          "status": "live"
+        },
+        {
+          "id": "crops_bundle",
+          "name": "農作 ×50",
+          "desc": "烹飪主要材料",
+          "grant": {"crops": 50},
+          "currency": "gold",
+          "price": 200,
+          "status": "live"
+        },
+        {
+          "id": "meat_bundle",
+          "name": "肉類 ×30",
+          "desc": "小節點突破素材",
+          "grant": {"meat": 30},
+          "currency": "gold",
+          "price": 400,
+          "status": "live"
+        },
+        {
+          "id": "leather_bundle",
+          "name": "皮革 ×30",
+          "desc": "小節點突破素材",
+          "grant": {"leather": 30},
+          "currency": "gold",
+          "price": 480,
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "hearts_exchange",
+      "title": "愛心換素材",
+      "note": "不想等回滿時，用愛心直接補一批素材。",
+      "items": [
+        {
+          "id": "heart_ore",
+          "name": "礦石 ×80",
+          "desc": "急救用",
+          "grant": {"ore": 80},
+          "currency": "heart_coins",
+          "price": 8,
+          "status": "live"
+        },
+        {
+          "id": "heart_fish",
+          "name": "魚獲 ×80",
+          "desc": "急救用",
+          "grant": {"fish": 80},
+          "currency": "heart_coins",
+          "price": 10,
+          "status": "live"
+        },
+        {
+          "id": "heart_crops",
+          "name": "農作 ×80",
+          "desc": "急救用",
+          "grant": {"crops": 80},
+          "currency": "heart_coins",
+          "price": 6,
+          "status": "live"
+        }
+      ]
+    }
+  ]
+}

@@ -26,7 +26,6 @@ func _build_body() -> void:
 	header.add_child(_rank_label)
 
 	# 配方材料看不見就得憑記憶猜，直接在頁面上給資源列。
-	add_below_header(ResourceBar.new())
 
 	# 烹飪欄位
 	var slot_card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
@@ -135,6 +134,23 @@ func _refresh_slot_expand() -> void:
 func _on_expand_slots() -> void:
 	if _cooking == null:
 		return
+	var cost := int(_cooking.call("get_slot_upgrade_cost"))
+	if cost < 0:
+		toast("烹飪台已經全開了")
+		return
+	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": cost})):
+		toast("愛心幣不足（需要 %d）" % cost)
+		return
+	var next_slot := int(_cooking.call("get_slot_count")) + 1
+	confirm_hearts(
+		"擴充烹飪台",
+		["第 %d 個烹飪格" % next_slot, "擴充後可同時多煮一道料理，永久保留。"],
+		cost,
+		_do_expand_slots
+	)
+
+
+func _do_expand_slots() -> void:
 	var result: Dictionary = _cooking.call("buy_slot") as Dictionary
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "無法擴充")))

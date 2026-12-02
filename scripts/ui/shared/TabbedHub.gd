@@ -25,6 +25,8 @@ var _holders: Dictionary = {}      ## key -> Control（visibility 容器）
 var _current: String = ""
 var _tab_row: HBoxContainer = null
 var _show_resources: bool = true
+## 資源列（若有建立）。子類別可覆寫 resource_bar_visible_for()。
+var _resource_bar: ResourceBar = null
 
 
 
@@ -43,6 +45,12 @@ func wants_resource_bar() -> bool:
 	return true
 
 
+## 子類別覆寫：切到某個分頁時，上方資源列要不要顯示。
+## 產品規則：只有主頁顯示，其他分頁（能力值／外觀／圖鑑）一律隱藏。
+func resource_bar_visible_for(_key: String) -> bool:
+	return true
+
+
 func _build_body() -> void:
 	_tabs = tabs()
 
@@ -56,7 +64,8 @@ func _build_body() -> void:
 	header.add_child(_tab_row)
 
 	if wants_resource_bar():
-		add_below_header(ResourceBar.new())
+		_resource_bar = ResourceBar.new()
+		add_below_header(_resource_bar)
 
 	var stack := Control.new()
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -123,6 +132,9 @@ func switch_to(key: String) -> void:
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
 			true
 		)
+
+	if _resource_bar != null:
+		_resource_bar.visible = resource_bar_visible_for(key)
 
 	if _pages.has(key):
 		var page: Control = _pages[key]

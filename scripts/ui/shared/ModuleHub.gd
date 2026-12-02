@@ -37,8 +37,12 @@ func _default_tab() -> String:
 	return "auto"
 
 
+var _header: HBoxContainer = null
+
+
 func _build_body() -> void:
 	var header := build_header()
+	_header = header
 
 	# 分段切換：掛機是預設（掛機遊戲的玩家九成時間在看產出）。
 	# 放在標題正下方、整列拉伸：這是玩家最常切的控制，不能變成標題列右側的小按鈕
@@ -55,7 +59,6 @@ func _build_body() -> void:
 		seg.add_child(btn)
 		_tab_buttons[key] = btn
 
-	add_below_header(ResourceBar.new(), 2)
 
 	# 兩份內容疊在同一個容器（用 full-rect 疊層），只切 visibility。
 	var stack := Control.new()
@@ -77,6 +80,7 @@ func _build_body() -> void:
 			if _gameplay.has_method("setup"):
 				_gameplay.call("setup", page_id, page_title)
 			_gameplay_holder.add_child(_gameplay)
+			_attach_header_action()
 
 	var panel_path := _panel_script_path()
 	if not panel_path.is_empty() and ResourceLoader.exists(panel_path):
@@ -90,6 +94,20 @@ func _build_body() -> void:
 
 	_current = _default_tab()
 	_switch_to(_current)
+
+
+## 內層玩法頁若有「緊貼標題」的小按鈕（? 說明），搬到外框標題列上，
+## 插在標題與彈性空白之間，才會是「標題正右邊」。
+func _attach_header_action() -> void:
+	if _header == null or _gameplay == null:
+		return
+	if not _gameplay.has_method("make_header_action"):
+		return
+	var extra: Variant = _gameplay.call("make_header_action")
+	if not (extra is Control):
+		return
+	_header.add_child(extra as Control)
+	_header.move_child(extra as Control, 1)
 
 
 func _make_holder(parent: Control) -> Control:

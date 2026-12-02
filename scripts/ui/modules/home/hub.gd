@@ -14,7 +14,7 @@ func tabs() -> Array[Dictionary]:
 	return [
 		{
 			"key": "home",
-			"title": "主頁",
+			"title": "史萊姆",
 			"script": "res://scripts/ui/modules/home/page.gd",
 		},
 		{
@@ -37,6 +37,11 @@ func tabs() -> Array[Dictionary]:
 
 func default_tab() -> String:
 	return "home"
+
+
+## 只有「史萊姆」那一頁顯示資源列；能力值／外觀／圖鑑保持乾淨。
+func resource_bar_visible_for(key: String) -> bool:
+	return key == "home"
 
 
 ## 首頁不印左上大字「史萊姆」：右上角圓形主頁鍵已經表示身分，

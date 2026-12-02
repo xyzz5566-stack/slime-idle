@@ -15,6 +15,11 @@ extends RefCounted
 
 const GROUP := "ui_root"
 
+## 用 preload 而不是靠 class_name：新加的 class_name 要等編輯器重建
+## global_script_class_cache 才認得，用 preload 連 --check-only / 無編輯器
+## 環境都能直接載入。
+const ConfirmModalScript := preload("res://scripts/ui/modals/ConfirmModal.gd")
+
 
 static func _shell(from: Node) -> Node:
 	if from == null or not from.is_inside_tree():
@@ -48,6 +53,21 @@ static func battle_result(
 		shell.call("show_battle_result", title, lines, tone, action_label, action)
 		return
 	toast(from, title, 2.6)
+
+
+## 通用「扣愛心幣」二次確認。沒有外殼時直接放行（單頁測試不該卡在彈窗）。
+## 回傳 true 代表已交給彈窗處理；false 代表沒有外殼、呼叫端該自己決定。
+static func confirm_hearts(
+	from: Node, title: String, lines: Array, cost: int, on_confirm: Callable
+) -> bool:
+	var shell := _shell(from)
+	if shell == null or not shell.has_method("show_modal"):
+		return false
+	var modal: Control = ConfirmModalScript.new()
+	modal.setup(title, lines, cost)
+	modal.confirmed.connect(on_confirm)
+	shell.call("show_modal", modal)
+	return true
 
 
 ## 頁面切換（例如戰敗後跳去烹飪）。外殼不在時靜默失敗。

@@ -16,52 +16,31 @@ var _score_label: Label = null
 var _net_btn: Button = null
 var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
-var _hint: Label = null
 var _help_btn: Button = null
 
 
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
 
-	var header := build_header()
-	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
-	_help_btn.custom_minimum_size = Vector2(64, 64)
-	_help_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_help_btn.pressed.connect(_on_help_pressed)
-	header.add_child(_help_btn)
+	# 標題列由基底建立；? 由 header_actions() 緊貼在「釣魚」右側同一行。
+	build_header()
 
-	add_below_header(ResourceBar.new())
-
-	_build_hero()
-	# 次數列放在池塘「上面」：直屏放下面時，池塘一高就會把「還剩幾支／撒網」
-	# 擠到導覽列底下，玩家看不到自己還有沒有次數（實際截圖確認）。
-	_build_action_row()
+	# 版面（owner 2026-12-02 定案）：
+	#   標題＋? → 池塘 → 次數列（魚叉／魚網／撒網）→ 升級 → 道具
+	# 說明文字全部收進 ? 彈窗，主畫面只留能操作的東西。
 	_build_field_card()
+	_build_action_row()
 	_build_upgrade_card()
 	_build_item_card()
 	enable_scroll()
 
 
-func _build_hero() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 18)
-	content().add_child(card)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-
-	# 標題同樣不用 autowrap（理由見下方 _hint）；縮短成一行一定塞得下的長度。
-	var title := UIStyle.title("點水面射魚，越遠越大物", 30, UIStyle.GOLD)
-	box.add_child(title)
-
-	_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	# 不用 autowrap：自動換行的 Label 在 VBox 裡常常只拿到一行的時間去算高度，
-	# 第二行就被卡片裁掉（實測「魚叉每 N 分回 1 支」整段消失）。
-	# 這裡改成手動斷行，兩行各自都遠短於可用寬度，不會再被切。
-	box.add_child(_hint)
-
-	_score_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
-	box.add_child(_score_label)
+## ? 緊貼「釣魚」標題右側（同一行對齊）。
+func make_header_action() -> Control:
+	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	_help_btn.custom_minimum_size = Vector2(56, 56)
+	_help_btn.pressed.connect(_on_help_pressed)
+	return _help_btn
 
 
 func _build_field_card() -> void:
@@ -70,7 +49,8 @@ func _build_field_card() -> void:
 
 	_field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
 	_field.set("system", _fishing)
-	_field.custom_minimum_size = Vector2(0, 620)
+	# 說明卡拿掉後池塘可以放大：直屏上「水面」才是這一頁的主角。
+	_field.custom_minimum_size = Vector2(0, 700)
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_child(_field)
 
@@ -95,6 +75,11 @@ func _build_action_row() -> void:
 
 	_net_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
 	counts.add_child(_net_label)
+
+	# 得分與累計魚獲原本印在上方說明卡，現在改成這裡的一行小字，
+	# 主畫面仍然看得到今天钓得順不順。
+	_score_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	counts.add_child(_score_label)
 
 	_net_btn = UIStyle.button("撒網", Color("#7ee0b0"), UIStyle.TEXT_DARK, 28)
 	_net_btn.custom_minimum_size = Vector2(180, 84)
@@ -166,7 +151,6 @@ func _refresh() -> void:
 	_refresh_net_button()
 	_refresh_upgrades()
 	_refresh_items()
-	_refresh_hint()
 
 
 func _refresh_status() -> void:
@@ -216,15 +200,6 @@ func _refresh_net_button() -> void:
 		UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED,
 		true
 	)
-
-
-func _refresh_hint() -> void:
-	if _hint == null or _fishing == null:
-		return
-	_hint.text = "魚叉打中第一隻魚就收工　·　撒網以第一隻魚為圓心整圈撈\n每 %d 分回 1 支魚叉、每 %d 分回 1 張魚網" % [
-		int(ceil(float(_fishing.call("_seconds_per_spear")) / 60.0)),
-		int(ceil(float(_fishing.call("_seconds_per_net")) / 60.0)),
-	]
 
 
 func _refresh_upgrades() -> void:
@@ -372,7 +347,6 @@ func _on_score_changed(_score: int) -> void:
 
 func _on_upgrade_changed(_a: Variant = null, _b: Variant = null) -> void:
 	_refresh_upgrades()
-	_refresh_hint()
 
 
 func _on_item_changed(_id: String, _owned: int) -> void:
@@ -422,6 +396,29 @@ func _on_upgrade_net() -> void:
 func _on_buy_item(item_id: String) -> void:
 	if _fishing == null:
 		return
+	var def := _item_def(item_id)
+	var price := int(def.get("price", 0))
+	var item_name := str(def.get("name", item_id))
+	if price <= 0:
+		_do_buy_item(item_id)
+		return
+	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": price})):
+		toast("愛心幣不足（需要 %d）" % price)
+		return
+	confirm_hearts("購買道具", [item_name], price, _do_buy_item.bind(item_id))
+
+
+func _item_def(item_id: String) -> Dictionary:
+	var list: Variant = _fishing.get("item_defs")
+	if typeof(list) != TYPE_ARRAY:
+		return {}
+	for item: Variant in (list as Array):
+		if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("id", "")) == item_id:
+			return item as Dictionary
+	return {}
+
+
+func _do_buy_item(item_id: String) -> void:
 	var result: Dictionary = _fishing.call("buy_item", item_id) as Dictionary
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "無法購買")))

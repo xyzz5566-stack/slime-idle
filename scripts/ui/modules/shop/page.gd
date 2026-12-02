@@ -1,0 +1,236 @@
+extends UIPage
+
+## ============================================================================
+## shop/page.gd — 商店
+##
+## 兩種幣別：
+##   gold        金幣（唯一來源是戰鬥）→ 換素材
+##   heart_coins 愛心幣 → 加速／擴充／換素材
+##   twd         新台幣（愛心幣包）。金流未開通前一律 status=soon，
+##               按鈕鎖住但價格照列，玩家才知道未來怎麼買。
+##
+## 商品表在 data/shop.json：改價格、加商品都不必碰這支程式。
+## ============================================================================
+
+const SHOP_PATH: String = "res://data/shop.json"
+
+var _sections: Array = []
+var _heart_label: Label = null
+var _gold_label: Label = null
+
+
+func _build_body() -> void:
+	_sections = _load_sections()
+
+	build_header()
+
+	content().add_child(_build_balance_card())
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content().add_child(scroll)
+
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", UIStyle.GAP)
+	scroll.add_child(column)
+
+	for section: Variant in _sections:
+		if typeof(section) != TYPE_DICTIONARY:
+			continue
+		column.add_child(_build_section(section as Dictionary))
+
+
+func _load_sections() -> Array:
+	var file := FileAccess.open(SHOP_PATH, FileAccess.READ)
+	if file == null:
+		return []
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return []
+	var list: Variant = (parsed as Dictionary).get("sections", [])
+	return list if typeof(list) == TYPE_ARRAY else []
+
+
+func _build_balance_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+
+	box.add_child(UIStyle.label("我的錢包", 26, UIStyle.TEXT_MUTED))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	box.add_child(row)
+
+	_gold_label = UIStyle.label("", 32, UIStyle.GOLD)
+	row.add_child(_gold_label)
+
+	_heart_label = UIStyle.label("", 32, UIStyle.CORAL)
+	row.add_child(_heart_label)
+
+	box.add_child(UIStyle.label("金幣只能靠戰鬥取得；愛心幣用於加速與擴充。", 22, UIStyle.TEXT_MUTED))
+	return card
+
+
+func _build_section(section: Dictionary) -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 20)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	card.add_child(box)
+
+	box.add_child(UIStyle.title(str(section.get("title", "")), 32, UIStyle.GOLD))
+
+	var note := str(section.get("note", ""))
+	if not note.is_empty():
+		var note_label := UIStyle.label(note, 22, UIStyle.TEXT_MUTED)
+		note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(note_label)
+
+	for item: Variant in (section.get("items", []) as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		box.add_child(_build_item_row(item as Dictionary))
+	return card
+
+
+func _build_item_row(item: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(UIStyle.label(str(item.get("name", "")), 28, UIStyle.TEXT_LIGHT))
+
+	var desc := UIStyle.label(str(item.get("desc", "")), 22, UIStyle.TEXT_MUTED)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(desc)
+
+	var currency := str(item.get("currency", "gold"))
+	var price := int(item.get("price", 0))
+	var soon := str(item.get("status", "live")) != "live"
+
+	var btn := UIStyle.button(_price_text(currency, price), UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	btn.custom_minimum_size = Vector2(190, 78)
+	if soon:
+		btn.text = "即將開放"
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL, UIStyle.TEXT_MUTED, false)
+		btn.disabled = true
+		# 價格照列在按鈕下方，玩家才知道未來多少錢。
+		var price_hint := UIStyle.label(_price_text(currency, price), 20, UIStyle.TEXT_MUTED)
+		price_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		info.add_child(price_hint)
+	else:
+		var affordable := _can_afford(currency, price)
+		UIStyle.apply_button_style(
+			btn,
+			UIStyle.GOLD if affordable else UIStyle.BG_PANEL,
+			UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
+			false
+		)
+		btn.disabled = not affordable
+		var item_id := str(item.get("id", ""))
+		btn.pressed.connect(_on_buy.bind(item_id))
+
+	row.add_child(btn)
+	return row
+
+
+func _price_text(currency: String, price: int) -> String:
+	match currency:
+		"gold":
+			return "%d 金幣" % price
+		"heart_coins":
+			return "%d 愛心" % price
+		"twd":
+			return "NT$%d" % price
+		_:
+			return str(price)
+
+
+func _can_afford(currency: String, price: int) -> bool:
+	if gm() == null:
+		return false
+	if currency == "twd":
+		return false
+	return int((gm().get("inventory") as Dictionary).get(currency, 0)) >= price
+
+
+func _refresh() -> void:
+	if gm() == null:
+		return
+	var inv: Dictionary = gm().get("inventory")
+	if _gold_label != null:
+		_gold_label.text = "金幣 %s" % UIStyle.fmt_num(int(inv.get("gold", 0)))
+	if _heart_label != null:
+		_heart_label.text = "愛心 %s" % UIStyle.fmt_num(int(inv.get("heart_coins", 0)))
+
+
+func _connect_signals() -> void:
+	if gm() != null and gm().has_signal("inventory_changed"):
+		gm().connect("inventory_changed", func(_inv: Dictionary) -> void: _refresh())
+
+
+func _on_buy(item_id: String) -> void:
+	if gm() == null:
+		return
+	var item := _find_item(item_id)
+	if item.is_empty():
+		return
+	var currency := str(item.get("currency", "gold"))
+	var price := int(item.get("price", 0))
+	if str(item.get("status", "live")) != "live":
+		toast("這個商品還沒開放")
+		return
+	if currency == "twd":
+		toast("線上付款還沒開通")
+		return
+	if currency == "heart_coins":
+		# 花愛心幣一律二次確認（全遊戲統一規則）。
+		confirm_hearts(
+			"商店兌換",
+			[str(item.get("name", ""))],
+			price,
+			_do_buy.bind(item_id)
+		)
+		return
+	_do_buy(item_id)
+
+
+func _do_buy(item_id: String) -> void:
+	if gm() == null:
+		return
+	var item := _find_item(item_id)
+	if item.is_empty():
+		return
+	var currency := str(item.get("currency", "gold"))
+	var price := int(item.get("price", 0))
+	if not bool(gm().call("spend_resource", currency, price)):
+		toast("餘額不足")
+		return
+
+	var grant: Dictionary = item.get("grant", {}) as Dictionary
+	for key: Variant in grant.keys():
+		gm().call("add_resource", str(key), int(grant[key]))
+
+	var parts: Array[String] = []
+	for key: Variant in grant.keys():
+		parts.append("%s +%d" % [resource_name(str(key)), int(grant[key])])
+	toast("買到　%s" % "　".join(parts))
+	_refresh()
+
+
+func _find_item(item_id: String) -> Dictionary:
+	for section: Variant in _sections:
+		if typeof(section) != TYPE_DICTIONARY:
+			continue
+		for item: Variant in ((section as Dictionary).get("items", []) as Array):
+			if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("id", "")) == item_id:
+				return item as Dictionary
+	return {}

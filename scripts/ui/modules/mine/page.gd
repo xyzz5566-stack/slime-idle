@@ -24,8 +24,7 @@ var _bomb_label: Label = null
 var _drill_label: Label = null
 
 var _stats_label: Label = null
-var _hint_label: Label = null
-var _tier_row: HBoxContainer = null
+var _help_btn: Button = null
 
 var _mode: String = "dig"
 
@@ -34,10 +33,8 @@ func _build_body() -> void:
 	_mining = get_node_or_null("/root/MiningSystem")
 
 	build_header()
-	add_below_header(ResourceBar.new())
 
 	_build_energy_card()
-	_build_tier_row()
 	_build_grid_card()
 	_build_mode_row()
 	_build_tool_row()
@@ -51,6 +48,25 @@ func _build_body() -> void:
 # ---------------------------------------------------------------------------
 # 能量條
 # ---------------------------------------------------------------------------
+
+## ? 緊貼「挖礦」標題右側，規則與機率說明全部收進彈窗。
+func make_header_action() -> Control:
+	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	_help_btn.custom_minimum_size = Vector2(56, 56)
+	_help_btn.pressed.connect(_on_help_pressed)
+	return _help_btn
+
+
+func _on_help_pressed() -> void:
+	var modal := MiningHelpModal.new()
+	var root := get_node_or_null("/root/UIRoot")
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
+	else:
+		var scene := get_tree().current_scene
+		if scene != null:
+			scene.add_child(modal)
+
 
 func _build_energy_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
@@ -90,96 +106,6 @@ func _build_energy_card() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 稀有度圖例
-# ---------------------------------------------------------------------------
-
-## 一列六階礦種色塊：玩家看到格子顏色才知道「這格值不值得挖」。
-## 顏色全部取自 data/ore_tiers.json，新增礦種不必改程式。
-## 目前深度對應的那一階會加亮框，往上換階時一眼看得出來。
-func _build_tier_row() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 14)
-	content().add_child(card)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	card.add_child(box)
-
-	_tier_row = HBoxContainer.new()
-	_tier_row.add_theme_constant_override("separation", 8)
-	box.add_child(_tier_row)
-
-	# 這裡不直接畫 chips：MineData 也是 autoload，UI 有時比它先 _ready，
-	# 那時 tiers 還是空的（實測整條圖例變成空白）。實際內容交給
-	# _ensure_tier_chips()，在第一次 refresh 時補上。
-	_refresh_tier_row()
-
-
-## 建立六階色塊（只做一次）。MineData 尚未載入時直接跳過，下次 refresh 再補。
-func _ensure_tier_chips() -> bool:
-	if _tier_row == null or _tier_row.get_child_count() > 0:
-		return true
-	var md := get_node_or_null("/root/MineData")
-	if md == null or typeof(md.get("tiers")) != TYPE_ARRAY:
-		return false
-	var list: Array = md.get("tiers") as Array
-	if list.is_empty():
-		return false
-
-	for raw: Variant in list:
-		if typeof(raw) != TYPE_DICTIONARY:
-			continue
-		var t: Dictionary = raw
-		var chip := VBoxContainer.new()
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.add_theme_constant_override("separation", 2)
-
-		var color := Color(str(t.get("color", "#9aa7b4")))
-		# Label 沒有 "normal" stylebox（只有 font/shadow 那些），
-		# 所以色塊要用 Panel 畫，不然會是一條空白（實際踩過）。
-		var swatch := Panel.new()
-		swatch.custom_minimum_size = Vector2(0, 24)
-		swatch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		swatch.add_theme_stylebox_override("panel", UIStyle.panel(color, 8))
-		chip.add_child(swatch)
-
-		var name_label := UIStyle.label(str(t.get("name", "")), 18, UIStyle.TEXT_MUTED)
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		chip.add_child(name_label)
-
-		_tier_row.add_child(chip)
-	return true
-
-
-## 依目前最深深度，把對應階的名稱標亮（其他階維持灰字）。
-func _refresh_tier_row() -> void:
-	if _tier_row == null or _mining == null:
-		return
-	if not _ensure_tier_chips():
-		return
-	var md := get_node_or_null("/root/MineData")
-	if md == null:
-		return
-	var cur: Dictionary = _mining.call("current_tier") as Dictionary
-	var cur_id := str(cur.get("id", ""))
-	var list: Array = []
-	if typeof(md.get("tiers")) == TYPE_ARRAY:
-		list = md.get("tiers") as Array
-	for i in range(mini(list.size(), _tier_row.get_child_count())):
-		var t: Dictionary = list[i] as Dictionary
-		var chip: Node = _tier_row.get_child(i)
-		if chip.get_child_count() < 2:
-			continue
-		var name_label: Label = chip.get_child(1) as Label
-		var active := str(t.get("id", "")) == cur_id
-		name_label.add_theme_color_override(
-			"font_color",
-			Color(str(t.get("color", "#9aa7b4"))) if active else UIStyle.TEXT_MUTED
-		)
-		name_label.text = "%s%s" % [str(t.get("name", "")), "　◀" if active else ""]
-
-
-# ---------------------------------------------------------------------------
 # 礦坑
 # ---------------------------------------------------------------------------
 
@@ -193,16 +119,11 @@ func _build_grid_card() -> void:
 
 	_grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
 	_grid.set("system", _mining)
-	# 560 而非 640：上面多了稀有度圖例，640 會讓工具列被導覽列切掉
-	# （可捲動但仍難按）。7 列 × 80 剛好還看得清楚。
-	_grid.custom_minimum_size = Vector2(0, 560)
+	# 圖例移除後可以放大回 620：7 列 × 88，格子在直屏��更好點。
+	_grid.custom_minimum_size = Vector2(0, 620)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.connect("cell_pressed", _on_cell_pressed)
 	box.add_child(_grid)
-
-	_hint_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_hint_label)
 
 
 
@@ -232,7 +153,6 @@ func _set_mode(mode: String) -> void:
 		_grid.set("mode", mode)
 		_grid.queue_redraw()
 	_restyle_modes()
-	_refresh_hint()
 
 
 func _restyle_modes() -> void:
@@ -327,7 +247,6 @@ func _on_mining_changed() -> void:
 	if _grid != null:
 		_grid.queue_redraw()
 	_refresh_stats_only()
-	_refresh_tier_row()
 
 
 func _on_energy_changed(_cur: int, _max: int) -> void:
@@ -343,8 +262,6 @@ func _refresh() -> void:
 	_refresh_energy()
 	_refresh_tools()
 	_refresh_stats_only()
-	_refresh_tier_row()
-	_refresh_hint()
 	if _grid != null:
 		_grid.queue_redraw()
 
@@ -388,20 +305,6 @@ func _refresh_stats_only() -> void:
 	var total_ore := int(_mining.call("get_total_ore_mined"))
 	var depth_text := "尚未開挖" if deepest <= 0 else "最深 %d m" % deepest
 	_stats_label.text = "%s　·　累計礦石 %s" % [depth_text, UIStyle.fmt_num(total_ore)]
-
-
-func _refresh_hint() -> void:
-	if _hint_label == null:
-		return
-	match _mode:
-		"dig":
-			_hint_label.text = "亮的格子代表可以挖：上下左右任一面通了就能推進"
-		"bomb":
-			_hint_label.text = "炸彈清 3×3；移到格子上會先顯示會炸到哪裡"
-		"drill":
-			_hint_label.text = "點一欄直接往下貫穿；移到格子上會先顯示整條鑽孔"
-		_:
-			_hint_label.text = ""
 
 
 # ---------------------------------------------------------------------------

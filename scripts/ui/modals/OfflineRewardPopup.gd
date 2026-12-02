@@ -1,6 +1,8 @@
 class_name OfflineRewardPopup
 extends UIModal
 
+const ConfirmModalScript := preload("res://scripts/ui/modals/ConfirmModal.gd")
+
 ## ============================================================================
 ## OfflineRewardPopup.gd — 離線掛機收益結算彈窗（純 GDScript）
 ##
@@ -213,6 +215,27 @@ func _refresh_double_button() -> void:
 
 
 func _on_claim_pressed(multiplier: int) -> void:
+	if _gm == null:
+		close()
+		return
+
+	if multiplier > 1:
+		var cost := DOUBLE_COST_HEART_COINS * (multiplier - 1)
+		if cost > 0:
+			if not bool(_gm.call("has_resources", {"heart_coins": cost})):
+				_refresh_double_button()
+				return
+			# 彈窗疊彈窗：確認後才真的扣，取消就留在原本的領取畫面。
+			var confirm: Control = ConfirmModalScript.new()
+			confirm.setup("雙倍領取", ["本次離線收益 ×%d" % multiplier], cost)
+			confirm.confirmed.connect(_do_claim.bind(multiplier))
+			get_tree().get_first_node_in_group(UIBridge.GROUP).call("show_modal", confirm)
+			return
+
+	_do_claim(multiplier)
+
+
+func _do_claim(multiplier: int) -> void:
 	if _gm == null:
 		close()
 		return
