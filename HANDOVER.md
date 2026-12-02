@@ -32,5 +32,28 @@ DISPLAY=:99 $GODOT --path <tmp> --rendering-driver opengl3 --resolution 1080x192
 7. 主畫面第 7 批：市集移右上（已達成）、右上改首頁輪播、刪左上史萊姆（已達成）、資源列改圖示（已完成）。
 8. 待 owner：紅圈圖、綠圈內容、九圓鍵 PNG（`assets/ui/icons/<key>.png` 一丟進去自動換掉）。
 
+## 截圖 / 匯出環境（重開機或 Gateway 重啟後必看）
+
+Gateway 重啟會清掉背景行程，下面三件事都要重做，否則會以為「環境壞了」：
+
+1. **libXinerama 已補**：`~/.openclaw/workspace/tools/lib/libXinerama.so.1`（從 Debian 套件解出）。
+   Godot 跑 X11 一定要 `LD_LIBRARY_PATH=$HOME/.openclaw/workspace/tools/lib`，否則會退到 Wayland 然後「all display drivers failed」。
+2. **Xvfb 要用 background exec 啟動**：`Xvfb :99 -screen 0 1080x1920x24`。
+   用 `nohup ... &` 在這種 shell 裡活不久，會留下 `/tmp/.X11-unix/X99` 這個死 socket，之後一律連不上；重啟前先 `rm -f /tmp/.X11-unix/X99`。
+3. **匯出模板**：`~/.local/share/godot/export_templates/4.5.stable/`（由 `tools/et/t.tpz` 解出）。
+   匯出到暫存目錄時記得**連同 `icon.svg` 一起複製**，否則 `export_presets.cfg` 找不到圖示會讓整包匯出失敗。
+
+截圖指令：
+```
+DISPLAY=:99 LD_LIBRARY_PATH=$HOME/.openclaw/workspace/tools/lib \
+  tools/Godot_v4.5-stable_linux.x86_64 --path /tmp/smoke --rendering-driver opengl3 \
+  --resolution 1080x1920 -- --page=<id> --shot=/tmp/shots/x.png [--tab=play] [--scroll=bottom]
+```
+`/tmp/smoke` 由 `tools/run_all_tests.sh` 的 prepare 邏輯複製：`cp -r scripts data scenes assets tests`，再把 `tests/project_shot.godot` 複製成 `project.godot`。
+
 ## 下次開工
-PLAN_v2 第 5 批：把突破節點改成每 5 級一次小節點、每 10 級一次大突破，資料表擴充 `breakthroughs`，`SlimeLevelSystem.preview_from_level` 跟著調整，並補 `TestNewModules` 的節點檢查。
+PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標題／資源列圖示／首頁輪播＋離線說明）。剩下的都是「等 owner 素材」：
+1. 紅圈那張的離線說明要不要縮短（目前四件事一句話）。
+2. 綠圈的釣魚稀有度表要不要併進「?」說明彈窗。
+3. 九圓鍵 PNG（`assets/ui/icons/<key>.png` 丟進去自動換）。
+4. 上架前 `dev_config.json` 的 `enabled` 改 false，再做 APK/AAB（目前 owner 明確說先不做）。
