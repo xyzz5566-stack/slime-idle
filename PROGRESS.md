@@ -195,3 +195,13 @@
   在 `unlimited_hearts` 下放行。
 - 部署：main `fad8a07`、gh-pages `6402d94`，`index.pck` 10035080 bytes、
   sha256 `a7b7a774ad4f2a70a82593d53adf706e22cc4b616e3ff1a5e282b54af8ef2577`，線上 MATCH。
+
+### 礦坑模式列位置修正（2026-12-02）
+
+- 1080×1920 實測：`炸彈／鎬子／鑽頭` 模式列原本排在礦坑格子下方，一開頁就被
+  底部導覽列整列蓋掉，玩家看不到可以切換工具。改成 `深度卡 → 體力卡 → 模式列 → 礦坑 → 工具列`。
+- 截圖驗證：首屏（`--page=mine`）模式列完整可見，格子上方第一排就是三顆模式鍵；
+  捲到底（`--scroll=bottom`）炸彈／鑽頭購買列與「累計礦石」都還在頁面內。
+- 全套件重跑：t5 mining 76 pass、t6 newmods 247 pass，皆 0 fail。
+- 部署：main `837b15d`、gh-pages `e249b8e`，`index.pck` 10035096 bytes、
+  sha256 `709e2f6a97aa910a2eec8bfa7b9952b37aa3ff258dc8a6dd3aa1e328bb268de1`，線上 MATCH。

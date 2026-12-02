@@ -90,3 +90,10 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
 `~/.local/share/godot/export_templates/4.5.stable/` 在 Gateway 重啟後會消失。
 `tools/et/t.tpz` 內的 zip 解出來是 `templates/` 子目錄，要再往上一層才是 Godot 認得的
 路徑；沒有 `unzip`，用 `python3 -c "import zipfile; zipfile.ZipFile(...).extractall('.')"` 解。
+
+## 礦坑模式列（2026-12-02 追加）
+
+- 模式列（炸彈／鎬子／鑽頭）必須在礦坑格子「上方」。原本在格子下面，直屏一開頁
+  就被底部導覽列蓋住，等於沒有這個功能。順序固定為：
+  深度卡 → 體力卡 → 模式列 → 礦坑 → 工具列（購買）→ 累計礦石。
+- 改動單點：`scripts/ui/modules/mine/page.gd` 的 `_build_body()` 呼叫順序。
