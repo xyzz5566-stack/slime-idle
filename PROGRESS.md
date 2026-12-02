@@ -124,3 +124,15 @@
 - `index.pck` 10002724 bytes、sha256 `a8c31c6a78c0c2cd6f5666d4f1a2099b10abaa8580f8c4931542c2de5473aee7`
 - 線上 `index.pck` 抓兩次都 MATCH（含 `RareDropTable` / `rare_drops.json` / `crop_levels` 字串）
 - 本輪瀏覽器實機檢查未跑（Chromium 一開就撞 pod 記憶體上限 1 GiB），改以 pck 內容比對為準
+
+### 第 9 批：頁面實拍驗收（截圖）
+- 截圖走 `/tmp/smoke`（`project_shot.godot`）＋ `Xvfb :98`，逐頁 `--page=` 實拍：
+  shop（上／下）、stage、mine、fish、home、homestead(`--tab=auto`)、cook、market。
+- 修 1：商店最末張卡片貼著導覽列，捲到底像被切一半 → 清單尾端補 `SAFE_BOTTOM` 空白。
+- 修 2：市集「全賣／賣 10」停用態用 `TEXT_MUTED` 畫在 `LOCKED` 灰底上等於隱形（整排看起來是空灰塊）
+  → 停用改 `BG_PANEL_HI` 底＋淡白字，`全賣` 標籤也修正為「全賣」（原 `全賣`／截圖顯示「全賣」一致）。
+- 已驗收無需改：戰鬥頁中央大圖示選關、礦坑 ? 與純文字計量、釣魚 ? 在標題右側、主頁史萊姆分頁／
+  資源列只在主頁、右側商店圓鈕、體型列（倍率 1.00x/1.8x · 體重 1.2 kg）。
+- 測試：t6 newmods 247 pass、round2 0 failures（改動僅 UI，重跑抽樣確認）。
+- 部署：main `fcb1e90`、gh-pages `c6ecaf7`，`index.pck` 10005592 bytes、
+  sha256 `27b009c8f39e66f081bdf033e831d576d880043074c0aef31587fd20df5dc18f`，線上 MATCH。
