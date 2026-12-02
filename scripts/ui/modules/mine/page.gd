@@ -41,8 +41,10 @@ func _build_body() -> void:
 
 	_build_depth_card()
 	_build_energy_card()
-	_build_grid_card()
+	# 模式切換放在礦坑上方：原本排在格子下面，1080×1920 一開頁就被
+	# 底部導覽列蓋住，玩家根本看不到「炸彈／鎬子／鑽頭」可以切。
 	_build_mode_row()
+	_build_grid_card()
 	_build_tool_row()
 	_build_footer()
 
