@@ -19,7 +19,7 @@ const SAMPLE_DEPTHS: Array[int] = [0, 50, 150, 300, 500, 800]
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.80)
 
-	var title := UIStyle.label("挖礦規則", 46, UIStyle.MINT)
+	var title := UIStyle.label("挖礦規則", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 

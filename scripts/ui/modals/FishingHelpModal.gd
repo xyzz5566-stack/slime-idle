@@ -12,7 +12,7 @@ extends UIModal
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.80)
 
-	var title := UIStyle.label("釣魚玩法", 46, UIStyle.MINT)
+	var title := UIStyle.label("釣魚玩法", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -26,10 +26,10 @@ func _build_content(box: VBoxContainer) -> void:
 	inner.add_theme_constant_override("separation", 12)
 	scroll.add_child(inner)
 
-	inner.add_child(UIStyle.label(
+	inner.add_child(_wrap(UIStyle.label(
 		"點水面射魚叉，打中第一隻魚就收工。按「撒網」再點水面，網子飛出去碰到第一隻魚後以牠為圓心整圈撈。",
-		24, UIStyle.TEXT_DARK))
-	inner.add_child(UIStyle.label("魚名顏色代表稀有度。越遠越容易遇到高稀有度。", 24, UIStyle.TEXT_DARK))
+		24, UIStyle.TEXT_DARK)))
+	inner.add_child(_wrap(UIStyle.label("魚名顏色代表稀有度。越遠越容易遇到高稀有度。", 24, UIStyle.TEXT_DARK)))
 
 	# 這幾行原本印在釣魚頁上方（點水面射魚…每 N 分回 1 支），
 	# 佔掉一大塊版面；改成只放在這裡，主畫面留給池塘。
@@ -37,9 +37,9 @@ func _build_content(box: VBoxContainer) -> void:
 	if fishing_node != null:
 		var per_spear := int(ceil(float(fishing_node.call("_seconds_per_spear")) / 60.0))
 		var per_net := int(ceil(float(fishing_node.call("_seconds_per_net")) / 60.0))
-		inner.add_child(UIStyle.label(
+		inner.add_child(_wrap(UIStyle.label(
 			"魚叉每 %d 分回 1 支、魚網每 %d 分回 1 張，離線也會回。" % [per_spear, per_net],
-			24, UIStyle.TEXT_DARK))
+			24, UIStyle.TEXT_DARK)))
 	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 
 	var fishing := get_node_or_null("/root/FishingSystem")
@@ -47,6 +47,19 @@ func _build_content(box: VBoxContainer) -> void:
 		_build_legend(inner, fishing)
 
 	add_primary_button(box, "知道了", UIStyle.MINT)
+
+
+func _wrap(label: Label) -> Label:
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+
+## 淡色系（金／薄荷／淺紫）在奶油底上對比不足；只調暗到看得清，不改成同一個顏色。
+func _readable(c: Color) -> Color:
+	if c.get_luminance() > 0.55:
+		return c.darkened(0.42)
+	return c
 
 
 ## 魚種清單：名稱用稀有度顏色、後面接分數，其餘全刪。
@@ -66,9 +79,11 @@ func _build_legend(box: VBoxContainer, fishing: Node) -> void:
 		]
 		var mult := float(combo_table.get(combo, 1.0))
 		var color: Color = tiers.get(str(fish.get("rarity", "common")), Color("#9fd6e8"))
+		# 彈窗是奶油底：魚種原本用稀有度原色（很淡的藍／紫），在淺底上幾乎看不見。
+		# 只把文字壓暗，色相不變，玩家還是能分辨稀有度。
 		box.add_child(UIStyle.label(
 			"%s　%d 分" % [
 				str(fish.get("name", "")),
 				int(round(float(fish.get("base_score", 0)) * mult)),
-			], 26, color
+			], 26, _readable(color)
 		))

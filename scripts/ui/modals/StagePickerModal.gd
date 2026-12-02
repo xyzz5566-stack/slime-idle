@@ -31,7 +31,8 @@ func setup(stage: Node, selected: int) -> StagePickerModal:
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.82)
 
-	var title := UIStyle.label("選擇關卡", 46, UIStyle.MINT)
+	# 彈窗是奶油底：薄荷／深綠字在淺底上對比不夠（實測截圖確認），用深墨色。
+	var title := UIStyle.label("選擇關卡", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -126,11 +127,12 @@ func _build_card(index: int) -> Dictionary:
 		else:
 			status = "可挑戰"
 			status_color = UIStyle.GOLD
-	box.add_child(UIStyle.label(status, 24, status_color))
+	var status_label := UIStyle.label(status, 24, status_color)
+	box.add_child(status_label)
 
 	var index_copy := index
 	btn.pressed.connect(func() -> void: _pick(index_copy))
-	return {"root": btn, "btn": btn}
+	return {"root": btn, "btn": btn, "labels": [num, name_label], "status": status_label}
 
 
 func _select(index: int) -> void:
@@ -144,6 +146,28 @@ func _select(index: int) -> void:
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
 			true
 		)
+		# 卡片上的編號／名稱／狀態是獨立的 Label，不會跟著按鈕前景色變。
+		# 選中時底色轉亮薄荷，Label 若還是淺色字就幾乎看不見（實測截圖確認）。
+		for raw_label: Variant in _cards[i].get("labels", []):
+			var label := raw_label as Label
+			if label != null:
+				label.add_theme_color_override(
+					"font_color", UIStyle.TEXT_DARK if active else
+					(UIStyle.TEXT_LIGHT if _is_unlocked(i) else UIStyle.TEXT_MUTED))
+		var status_label := _cards[i].get("status", null) as Label
+		if status_label != null:
+			var status_color := UIStyle.TEXT_MUTED
+			if active:
+				status_color = UIStyle.TEXT_DARK
+			elif _is_unlocked(i):
+				status_color = UIStyle.GOLD if i > int(_cleared_through()) else UIStyle.MINT
+			status_label.add_theme_color_override("font_color", status_color)
+
+
+func _cleared_through() -> int:
+	if _stage == null:
+		return -1
+	return int(_stage.get("highest_cleared"))
 
 
 ## 點一張已解鎖的卡片：立刻生效並關閉；未解鎖的只顯示提示。
@@ -169,7 +193,11 @@ func _center_selected() -> void:
 	var clamped := clampi(_selected, 0, _cards.size() - 1)
 	var target := (CARD_W + 16) * clamped
 	_scroll.scroll_horizontal = maxi(0, target - 40)
-	_select(clamped)
+	# 未解鎖的關卡不要亮成「已選中」：那會讓玩家以為已經選好、按了卻只跳提示。
+	if _is_unlocked(clamped):
+		_select(clamped)
+	else:
+		_select(-1)
 
 
 func _stage_texture(stage_id: String) -> Texture2D:

@@ -12,6 +12,8 @@ var _level := 0
 var _res_arg := ""
 var out_path := "/tmp/shot.png"
 var _confirm_arg := ""
+var _picker_arg := ""   ## --picker=N：開選關彈窗並停在第 N 張卡
+var _modal_arg := ""    ## --modal=mining_help|fishing_help：開對應的 ? 說明彈窗
 var _feed_arg := ""
 var _recipe_level := 0
 var _cooked_arg := ""
@@ -46,6 +48,10 @@ func _ready() -> void:
 			_feed_arg = arg.substr(7)
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
+		elif arg.begins_with("--picker="):
+			_picker_arg = arg.substr(9)
+		elif arg.begins_with("--modal="):
+			_modal_arg = arg.substr(8)
 
 	# 截圖時不要被離線收益彈窗蓋住版面。
 	var gm_node := get_node_or_null("/root/GameManager")
@@ -148,6 +154,31 @@ func _ready() -> void:
 		_scroll_page(scroll_node, _scroll_to)
 		for _i in range(4):
 			await get_tree().process_frame
+
+	# --picker=N：開「選擇關卡」彈窗，驗證大圖示卡片與（不存在的）二次確認鍵。
+	if not _picker_arg.is_empty():
+		var stage_sys := get_node_or_null("/root/StageSystem")
+		var pages_p: Dictionary = ui.get("pages")
+		var stage_page: Node = pages_p.get("stage", null) as Node
+		if stage_sys != null and stage_page != null:
+			var modal: Control = load("res://scripts/ui/modals/StagePickerModal.gd").new()
+			modal.call("setup", stage_sys, _picker_arg.to_int())
+			ui.call("show_modal", modal)
+			for _ip in range(6):
+				await get_tree().process_frame
+
+	# --modal=mining_help|fishing_help：驗證 ? 說明彈窗的標題對比與內容。
+	if not _modal_arg.is_empty():
+		var path := ""
+		if _modal_arg == "mining_help":
+			path = "res://scripts/ui/modals/MiningHelpModal.gd"
+		elif _modal_arg == "fishing_help":
+			path = "res://scripts/ui/modals/FishingHelpModal.gd"
+		if not path.is_empty() and ResourceLoader.exists(path):
+			var help_modal: Control = load(path).new()
+			ui.call("show_modal", help_modal)
+			for _im in range(6):
+				await get_tree().process_frame
 
 	# --confirm=<標題>|<內文>|<金額>：驗證「扣愛心幣」確認彈窗的版面。
 	if not _confirm_arg.is_empty():
