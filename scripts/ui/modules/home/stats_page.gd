@@ -46,7 +46,7 @@ func _build_body() -> void:
 	var sum_box := VBoxContainer.new()
 	sum_box.add_theme_constant_override("separation", 8)
 	summary.add_child(sum_box)
-	sum_box.add_child(UIStyle.label("目前戰力", 30, UIStyle.TEXT_MUTED))
+	sum_box.add_child(UIStyle.label("目前戰力", 30, UIStyle.CARD_TEXT_MUTED))
 	_power_label = UIStyle.label("—", 56, UIStyle.TEXT_DARK)
 	sum_box.add_child(_power_label)
 
