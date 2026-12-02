@@ -44,6 +44,10 @@ func _build_body() -> void:
 		list.add_child(_build_row(str(key)))
 
 
+## 停用中的按鈕文字：深灰底 + 低透明度會整塊看不見，改用淡白。
+const DISABLED_TEXT: Color = Color(1, 1, 1, 0.55)
+
+
 func _build_top_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
 	content().add_child(card)
@@ -167,16 +171,18 @@ func _refresh() -> void:
 		var b_ten: Button = widget["ten"]
 		b_all.disabled = have <= 0
 		b_ten.disabled = have <= 0
+		# 禁用態別用 TEXT_MUTED：它在 LOCKED 灰底上幾乎看不見，
+		# 整塊會變成沒有字的灰方塊（玩家會以為按鈕壞了）。
 		UIStyle.apply_button_style(
 			b_all,
-			UIStyle.MINT if have > 0 else UIStyle.LOCKED,
-			UIStyle.TEXT_DARK if have > 0 else UIStyle.TEXT_MUTED,
+			UIStyle.MINT if have > 0 else UIStyle.BG_PANEL_HI,
+			UIStyle.TEXT_DARK if have > 0 else DISABLED_TEXT,
 			true
 		)
 		UIStyle.apply_button_style(
 			b_ten,
-			UIStyle.BG_PANEL_HI if have > 0 else UIStyle.LOCKED,
-			UIStyle.TEXT_LIGHT if have > 0 else UIStyle.TEXT_MUTED,
+			UIStyle.BG_PANEL_HI,
+			UIStyle.TEXT_LIGHT if have > 0 else DISABLED_TEXT,
 			true
 		)
 

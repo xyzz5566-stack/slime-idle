@@ -41,6 +41,11 @@ func _build_body() -> void:
 			continue
 		column.add_child(_build_section(section as Dictionary))
 
+	# 捲到底時最後一張卡片若貼著導覽列，看起來就像被切一半（也按不到按鈕）。
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(0, UIStyle.SAFE_BOTTOM)
+	column.add_child(pad)
+
 
 func _load_sections() -> Array:
 	var file := FileAccess.open(SHOP_PATH, FileAccess.READ)
