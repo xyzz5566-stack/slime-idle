@@ -205,3 +205,16 @@
 - 全套件重跑：t5 mining 76 pass、t6 newmods 247 pass，皆 0 fail。
 - 部署：main `837b15d`、gh-pages `e249b8e`，`index.pck` 10035096 bytes、
   sha256 `709e2f6a97aa910a2eec8bfa7b9952b37aa3ff258dc8a6dd3aa1e328bb268de1`，線上 MATCH。
+
+### 奶油底對比與分頁切換修正（2026-12-02）
+
+- **彈窗標題**：`選關／釣魚玩法／挖礦規則` 原本用薄荷綠字印在奶油底（`#f6f1e7`）上，
+  截圖確認幾乎看不見；一律改成 `TEXT_DARK`。`選關` 彈窗另外把卡片上的編號／名稱／
+  狀態 Label 一起切色（按鈕換色不會帶動子 Label），未解鎖卡不再亮成「已選中」。
+- **釣魚說明彈窗**：長句改 `AUTOWRAP_WORD_SMART`（原本整段被切成兩行卻超出卡片寬），
+  魚種清單改 `_readable()` 把淡色系壓暗 42%，稀有度色相保留。
+- **能力值卡**：「目前戰力」標題由 `TEXT_MUTED` 改 `CARD_TEXT_MUTED`（奶油底可讀）。
+- **`TabbedHub.show_tab(key)`**：史萊姆頁四個分頁（史萊姆／能力值／外觀／圖鑑）
+  之前沒有切換入口，截圖工具 `--tab=` 無效、一直拍到首頁。補上後四頁都驗過。
+- 部署：main `a969ea9`、gh-pages `66f02a7`，`index.pck` 10036040 bytes、
+  sha256 `a3271e76809b837091dc2ea9d955da1363eb26fe6a63171328d96a3ad5ed7bc7`，線上 MATCH。
