@@ -142,6 +142,11 @@ func switch_to(key: String) -> void:
 			page.call("on_page_shown")
 
 
+## 供外部（測試／截圖／deep link）切換分頁。
+func show_tab(key: String) -> void:
+	switch_to(key)
+
+
 func current_tab() -> String:
 	return _current
 
