@@ -3,19 +3,27 @@
   "producers": {
     "_comment": "系統 id → 允許產出的資源 key。add_resource 前由 ResourceDB.can_produce() 檢查。",
     "mining": [
-      "ore"
+      "ore",
+      "salt_crystal",
+      "magma_core"
     ],
     "fishing": [
-      "fish"
+      "fish",
+      "deep_fish_oil",
+      "golden_scale"
     ],
     "homestead": [
-      "crops"
+      "crops",
+      "mutant_fruit",
+      "herb_leaf"
     ],
     "battle": [
       "gold",
       "meat",
       "leather",
-      "war_token"
+      "war_token",
+      "monster_essence",
+      "crown_shard"
     ],
     "territory": [
       "honor"

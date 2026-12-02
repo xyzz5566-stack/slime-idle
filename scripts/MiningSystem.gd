@@ -815,6 +815,9 @@ func use_bomb(x: int, y: int) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var cleared: Array = []
+	var hit_special := false
+	if _special_cells.is_empty():
+		_special_cells = _load_special_cells()
 	for off: Vector2i in bomb_offsets():
 		var tx := x + off.x
 		var ty := y + off.y
@@ -828,6 +831,8 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		if info.is_empty():
 			continue
 		var cell: Dictionary = info.get("cell", {}) as Dictionary
+		if str(cell.get("id", "")) in _special_cells:
+			hit_special = true
 		if bool(cell.get("yield", false)):
 			var tier: Dictionary = info.get("tier", {}) as Dictionary
 			var amount := maxi(1, int(tier.get("ore", 1)))
@@ -838,6 +843,11 @@ func use_bomb(x: int, y: int) -> Dictionary:
 
 	tool_counts["bomb"] = int(tool_counts["bomb"]) - 1
 	_apply_gain(gained)
+
+	# 稀有掉落（鹽晶／火成岩核心）：炸到深層特殊岩塊才擲骰。
+	var rare := _roll_bomb_rare(hit_special, maxi(y, max_depth_reached))
+	for key: Variant in rare.keys():
+		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
 	# 炸到推進列 → 整體往下推（可能連推多列，所以用 while）
 	while _advance_if_bottom_touched():
 		pass
@@ -849,6 +859,40 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		"cells": cleared,
 		"remaining": int(tool_counts["bomb"]),
 	}
+
+
+## 特殊岩塊清單（rare_drops.json 的 mining.special_cells，缺檔時退回內建）。
+var _special_cells: Array[String] = []
+
+
+func _load_special_cells() -> Array[String]:
+	var table := get_node_or_null("/root/RareDropTable")
+	var out: Array[String] = []
+	if table != null and table.has_method("special_cells"):
+		out = table.call("special_cells", "mining") as Array[String]
+	if out.is_empty():
+		out = ["hard_rock", "obsidian"]
+	return out
+
+
+## 炸彈稀有掉落（鹽晶／火成岩核心）。
+func _roll_bomb_rare(hit_special: bool, depth: int) -> Dictionary:
+	if not hit_special:
+		return {}
+	var table := get_node_or_null("/root/RareDropTable")
+	if table == null:
+		return {}
+	var drops: Dictionary = table.call("roll", "mining", {
+		"special": true,
+		"depth": depth,
+	}) as Dictionary
+	if drops.is_empty():
+		return {}
+	var out: Dictionary = {}
+	for key: Variant in drops.keys():
+		_gm.call("add_resource_from", "mining", str(key), int(drops[key]))
+		out[str(key)] = int(drops[key])
+	return out
 
 
 ## 鑽頭：在某一欄從「最上面還沒挖開的那一格」往下貫穿 drill_depth 層。

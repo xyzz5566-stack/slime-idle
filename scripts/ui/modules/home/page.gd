@@ -15,6 +15,8 @@ var _rank_label: Label = null
 var _level_label: Label = null
 var _exp_bar: ProgressBar = null
 var _exp_label: Label = null
+var _body_label: Label = null
+var _body_bar: ProgressBar = null
 var _carousel: Control = null
 var _break_card: PanelContainer = null
 var _break_title: Label = null
@@ -27,8 +29,8 @@ func _build_body() -> void:
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
 	column.add_child(_build_slime_area())
-	column.add_child(_build_carousel_card())
 	column.add_child(_build_level_card())
+	column.add_child(_build_carousel_card())
 	_break_card = _build_breakthrough_card()
 	column.add_child(_break_card)
 
@@ -108,6 +110,24 @@ func _build_level_card() -> Control:
 	_exp_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 13))
 	box.add_child(_exp_bar)
 
+	# 體型成長：餵料理會長大，這裡顯示倍率與體重。
+	var body_row := HBoxContainer.new()
+	body_row.add_theme_constant_override("separation", 10)
+	box.add_child(body_row)
+	body_row.add_child(UIStyle.label("體型", 24, UIStyle.TEXT_MUTED))
+	_body_label = UIStyle.label("—", 24, UIStyle.MINT)
+	_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_row.add_child(_body_label)
+
+	_body_bar = ProgressBar.new()
+	_body_bar.custom_minimum_size = Vector2(0, 18)
+	_body_bar.show_percentage = false
+	_body_bar.max_value = 1.0
+	_body_bar.value = 0.0
+	_body_bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 9))
+	_body_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.MINT_DARK, 9))
+	box.add_child(_body_bar)
+
 	return card
 
 
@@ -159,6 +179,10 @@ func _connect_signals() -> void:
 			slime.connect("level_changed", _on_level_changed)
 		if slime.has_signal("breakthrough_preview_changed"):
 			slime.connect("breakthrough_preview_changed", _on_breakthrough_preview)
+		if slime.has_signal("shape_changed"):
+			slime.connect("shape_changed", _on_shape_changed)
+		if slime.has_signal("looks_changed"):
+			slime.connect("looks_changed", _on_looks_changed)
 
 
 func _on_rank_updated(_rank: int) -> void:
@@ -173,6 +197,7 @@ func _refresh() -> void:
 	_refresh_rank()
 	_refresh_level()
 	_refresh_breakthrough()
+	_refresh_body()
 	_refresh_carousel()
 
 
@@ -219,10 +244,44 @@ func _refresh_carousel() -> void:
 func _on_level_changed(level: int, exp: int, exp_to_next: int) -> void:
 	_refresh_level_values(level, exp, exp_to_next)
 	_refresh_breakthrough()
+	# 等級也會推體型（滿級給 +0.6 倍），所以升級要一起更新那一列。
+	_refresh_body()
 
 
 func _on_breakthrough_preview(_info: Dictionary) -> void:
 	_refresh_breakthrough()
+
+
+func _on_shape_changed(_scale: float, _weight: float, _exp: float) -> void:
+	_refresh_body()
+
+
+func _on_looks_changed(_looks: Array) -> void:
+	_refresh_body()
+
+
+## 體型資訊：倍率 / 體重 / 下一階段外觀，並同步放大史萊姆立繪。
+func _refresh_body() -> void:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null:
+		return
+	var info: Dictionary = slime.call("get_body_info") as Dictionary
+	if info.is_empty():
+		return
+
+	if _slime != null:
+		_slime.set_body_scale(float(info.get("scale", 1.0)))
+		_slime.set_looks(info.get("looks", []) as Array)
+
+	if _body_label == null:
+		return
+	var scale := float(info.get("scale", 1.0))
+	var weight := float(info.get("weight_kg", 0.0))
+	_body_label.text = "倍率 %.2fx / %.1fx　·　體重 %.1f kg" % [
+		scale, float(info.get("scale_max", 1.8)), weight]
+	if _body_bar != null:
+		# 條要反映「離最大體型還多遠」，不是單看餵食經驗。
+		_body_bar.value = clampf(float(info.get("scale_ratio", 0.0)), 0.0, 1.0)
 
 
 func _refresh_level() -> void:
@@ -305,11 +364,27 @@ func _refresh_breakthrough() -> void:
 		)
 		_break_box.add_child(line)
 
+	# 大突破會解鎖進階外觀：先講清楚，不然玩家只看到屬性、不知道造型也變了。
+	var look_name := _look_name(str(info.get("look", "")))
+	if is_major and not look_name.is_empty():
+		var look_line := UIStyle.label("解鎖外觀：%s" % look_name, 24, UIStyle.GOLD)
+		_break_box.add_child(look_line)
+
 	_break_btn.visible = true
 	_break_btn.text = "%s Lv.%d" % ["突破" if is_major else "強化", need_level]
 	var ready := bool(info.get("ready", false))
 	_break_btn.disabled = not ready
 	UIStyle.apply_button_style(_break_btn, UIStyle.MINT if ready else UIStyle.LOCKED, UIStyle.TEXT_DARK)
+
+
+## 外觀 id → 顯示名稱（資料在 data/slime_level.json 的 looks）。
+func _look_name(look_id: String) -> String:
+	if look_id.is_empty():
+		return ""
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("look_name"):
+		return str(slime.call("look_name", look_id))
+	return look_id
 
 
 func _on_breakthrough_pressed() -> void:

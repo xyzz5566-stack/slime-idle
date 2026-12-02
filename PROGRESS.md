@@ -93,3 +93,28 @@
 - 截圖工具：`_scroll_page` 只捲可見的 ScrollContainer（隱藏分頁 size=0 會捲錯），
   新增 `--confirm=` 拍確認彈窗。
 - 測試 `tools/run_all_tests.sh`：9 套 0 failing。
+
+## 第 8 批（2026-12-02）：作物／配方等級＋稀有掉落＋體型成長
+
+- **跨系統稀有掉落**：新增 `data/rare_drops.json` ＋ Autoload `scripts/RareDropTable.gd`。
+  四組機率表（battle / fishing / mining / homestead），八種稀有物寫進 `data/resources.json`
+  （`show_in_bar: false`、不可賣），`data/resource_rules.json` 的 producers 同步開放。
+  串接：`StageSystem`（Boss ×2.5、掃蕩 ×0.45）、`FishingSystem`（只大魚、越遠越會噴、撒網 ×0.7）、
+  `MiningSystem`（深度 ≥120 且炸到 `hard_rock` / `obsidian`；清單由 JSON 驅動）、
+  `HomesteadSystem`（收成時機率＋作物等級節點加成）。
+- **作物等級**（`data/homestead.json` 的 `crop_levels`）：只吃該作物收成＋金幣，不碰稀有物。
+  每級產量 +10%；每 5 級 +5% 稀有伴生。UI 在農場「掛機」分頁「作物等級」卡，
+  顯示「收成 5 → 6 · 產量 +0% → +10%」與升級價。
+- **配方等級／熟練度**：做滿份數自動升級（`recipe_levels.masteries`），每 5 級節點突破
+  吃稀有物＋金幣（`breakthroughs`）。每級永久屬性與體型經驗 +6%。
+  UI 在烹飪「玩法」頁「配方等級」卡，突破列直接列出素材「香草葉 12/6 · 魔物精華 10/3 · 金幣 5000/400」。
+- **史萊姆體型**：`SlimeLevelSystem` 新增 `shape_exp` / `get_body_scale()` / `get_weight_kg()`，
+  倍率 = 1.0 + 0.6×(等級進度) + 0.2×(餵食進度)，上限 1.8。餵料理累積體型經驗。
+  `SlimeView.set_body_scale()` 放大身體半徑（Control 尺寸不動，版面不跳）。
+  突破卡顯示「解鎖外觀：光環／王冠」，`look_name()` 讀 `data/slime_level.json` 的 `looks`。
+- **Boss 關**：`stages.json` 的 `stage_05_ruins` / `stage_10_throne` 標 `boss: true`。
+- **測試**：新增 `tests/TestRound2.gd`（108 pass / 0 fail）與 `tests/project_round2.godot`。
+  全套 0 failing（t1 main、t2 stage2、t3、t4、t5 mining 76、t6 newmods 247、t7 devclock、
+  t8 economy、t9 datalayer 174、round2 108）。
+- **截圖工具**：新增 `--feed=N`、`--recipe-level=N`、`--cooked=id:count`；
+  `project_shot.godot` 補 RareDropTable autoload（不然稀有物沒註冊，商店／資源列會缺）。

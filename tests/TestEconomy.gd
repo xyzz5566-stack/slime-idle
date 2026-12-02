@@ -66,8 +66,11 @@ func _finish() -> void:
 
 func _test_registry() -> void:
 	var ids: Array = db.call("all_ids") as Array
-	check("註冊了 10 種資源（新增戰令）", ids.size() == 10, str(ids))
-	for expected: String in ["gold", "ore", "fish", "crops", "dish", "meat", "leather", "honor", "heart_coins", "war_token"]:
+	# 10 種基礎資源 + 8 種跨系統稀有掉落物（各玩法 2 種）。
+	check("註冊了 18 種資源（含稀有掉落物）", ids.size() == 18, str(ids))
+	for expected: String in ["gold", "ore", "fish", "crops", "dish", "meat", "leather", "honor", "heart_coins", "war_token",
+			"monster_essence", "crown_shard", "deep_fish_oil", "golden_scale",
+			"salt_crystal", "magma_core", "mutant_fruit", "herb_leaf"]:
 		check("有 %s" % expected, ids.has(expected), str(ids))
 
 	check("ore 屬於礦坑", str(db.call("domain_of", "ore")) == "mining")

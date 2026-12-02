@@ -13,6 +13,12 @@ var body_color: Color = Color("#6ee7b7")
 var headwear_id: String = ""
 var expression_id: String = ""
 
+## 體型成長倍率（SlimeLevelSystem.get_body_scale()）：1.0 = 原始大小。
+## 只用來放大「身體半徑」，不動物件本身的 Control 尺寸，版面才不會跳動。
+var body_scale: float = 1.0
+## 進階外觀特徵（大突破解鎖）：aura / crown。
+var look_ids: Array[String] = []
+
 var _bounce_t: float = 0.0
 var _bounce_strength: float = 0.0
 var _blink_t: float = 0.0
@@ -56,10 +62,28 @@ func set_body_color(color: Color) -> void:
 	queue_redraw()
 
 
+## 設定體型倍率（帶平滑過渡，避免升級瞬間「啪」地變大）。
+func set_body_scale(scale: float) -> void:
+	var target := clampf(scale, 0.5, 2.5)
+	if is_equal_approx(target, body_scale):
+		return
+	body_scale = target
+	queue_redraw()
+
+
+func set_looks(ids: Array) -> void:
+	look_ids.clear()
+	for item: Variant in ids:
+		var id := str(item)
+		if not id.is_empty() and not look_ids.has(id):
+			look_ids.append(id)
+	queue_redraw()
+
+
 func _draw() -> void:
 	var size := get_size()
 	var center := Vector2(size.x * 0.5, size.y * 0.58)
-	var base_radius := minf(size.x, size.y) * 0.30
+	var base_radius := minf(size.x, size.y) * 0.30 * body_scale
 
 	# 呼吸 + 跳躍位移
 	var breathe := sin(_bounce_t * 1.8) * 0.012
@@ -104,8 +128,25 @@ func _draw() -> void:
 	draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
 		Color(1, 1, 1, 0.32))
 
+	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
+
+
+## 大突破解鎖的進階外觀：光環畫在身體後面，王冠交給 headwear 那條路。
+func _draw_looks(origin: Vector2, radius: float) -> void:
+	if look_ids.has("aura"):
+		var pulse := 0.5 + 0.5 * sin(_bounce_t * 1.6)
+		draw_arc(origin, radius * 1.28, 0.0, TAU, 48,
+			Color(1.0, 0.82, 0.4, 0.25 + 0.25 * pulse), radius * 0.055)
+	if look_ids.has("crown"):
+		var top := Vector2(origin.x, origin.y - radius * 1.12)
+		var w := radius * 0.40
+		var h := radius * 0.24
+		for i in range(3):
+			var x := -w + w * float(i)
+			draw_line(top + Vector2(x, 0), top + Vector2(x, -h),
+				Color(1.0, 0.82, 0.4, 0.9), radius * 0.045)
 
 
 func _draw_face(origin: Vector2, radius: float) -> void:

@@ -826,7 +826,11 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			continue
 		gained[str(key)] = amount
 
+	# 稀有掉落：遠距離的大魚才吃得到（魚叉或撒網都會擲，撒網機率打折）。
+	var rare := _roll_rare_drops(fish, at, score_factor < 1.0)
 	_apply_gain(gained)
+	for key: Variant in rare.keys():
+		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
 	if not gained.has("fish"):
 		gained["fish"] = 0
 	total_fish_caught += int(gained.get("fish", 0))
@@ -845,6 +849,36 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	if _gm != null:
 		_gm.call("mark_dirty")
 	return {"fish": fish, "gained": gained, "score": gained_score}
+
+
+## 釣魚稀有掉落（深海魚油／黃金魚鱗）。
+## 只有大魚有機會；距離越遠（正規化 0~1）機率越高；撒網命中機率打折。
+func _roll_rare_drops(fish: Dictionary, at: Vector2, via_net: bool) -> Dictionary:
+	var table := get_node_or_null("/root/RareDropTable")
+	if table == null:
+		return {}
+
+	var big := str(fish.get("size_class", "")) == "big"
+	if not big:
+		return {}
+
+	# 距離正規化：以池塘對角線為滿分，越遠越會噴。
+	var span := maxf(1.0, field_size.length())
+	var norm := clampf(_muzzle().distance_to(at) / span, 0.0, 1.0)
+
+	var drops: Dictionary = table.call("roll", "fishing", {
+		"big": true,
+		"distance": norm,
+		"net": via_net,
+	}) as Dictionary
+	if drops.is_empty():
+		return {}
+
+	var out: Dictionary = {}
+	for key: Variant in drops.keys():
+		_gm.call("add_resource_from", "fishing", str(key), int(drops[key]))
+		out[str(key)] = int(drops[key])
+	return out
 
 
 func _apply_gain(gained: Dictionary) -> void:

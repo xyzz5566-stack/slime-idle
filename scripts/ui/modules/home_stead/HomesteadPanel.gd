@@ -18,6 +18,7 @@ var _passive_card: Dictionary = {}
 var _auto_card: Dictionary = {}
 var _farmer_card: Dictionary = {}
 var _buildings_box: VBoxContainer = null
+var _crops_box: VBoxContainer = null
 
 
 func _panel_title() -> String:
@@ -53,6 +54,12 @@ func _build_cards(container: VBoxContainer) -> void:
 	container.add_child(_farmer_card["card"])
 	(_farmer_card["button"] as Button).pressed.connect(_on_upgrade_farmer)
 
+	# 作物等級：只吃金幣與「該作物自己的收成」，每級產量 +10%。
+	# 故意放在掛機分頁：升級是「調數值」不是「玩」，跟建築升級放一起。
+	_crops_box = VBoxContainer.new()
+	_crops_box.add_theme_constant_override("separation", 10)
+	container.add_child(_crops_box)
+
 	_buildings_box = VBoxContainer.new()
 	_buildings_box.add_theme_constant_override("separation", 10)
 	container.add_child(_buildings_box)
@@ -64,6 +71,7 @@ func _refresh_all() -> void:
 	_refresh_passive()
 	_refresh_auto()
 	_refresh_farmer()
+	_refresh_crops()
 	_refresh_buildings()
 
 
@@ -118,6 +126,97 @@ func _refresh_farmer() -> void:
 		],
 		check, "升級", UIStyle.MINT, "已達最高等級"
 	)
+
+
+## 作物升級卡片列表：每種已解鎖作物一張，顯示等級、產量倍率、升級成本。
+func _refresh_crops() -> void:
+	if _crops_box == null or _homestead == null:
+		return
+	clear_children(_crops_box)
+	_crops_box.add_child(UIStyle.label("作物等級", 32, UIStyle.TEXT_LIGHT))
+
+	var lv := int(_homestead.call("get_level"))
+	var crops: Variant = _homestead.get("crops")
+	if typeof(crops) != TYPE_ARRAY:
+		return
+	for item: Variant in (crops as Array):
+		var crop: Dictionary = item as Dictionary
+		if int(crop.get("unlock_level", 1)) > lv:
+			continue
+		_crops_box.add_child(_build_crop_row(crop))
+
+
+func _build_crop_row(crop: Dictionary) -> Control:
+	var crop_id := str(crop.get("id", ""))
+	var level := int(_homestead.call("get_crop_level", crop_id))
+	var max_level := int(_homestead.get("crop_max_level"))
+	var mult := float(_homestead.call("get_crop_yield_mult", crop_id))
+	var nodes := int(_homestead.call("get_crop_node_count", crop_id))
+	var base_gain := int((crop.get("yield", {}) as Dictionary).get("crops", 0))
+
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var name_label := UIStyle.label(str(crop.get("name", crop_id)), 30, UIStyle.TEXT_LIGHT)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	head.add_child(UIStyle.label("Lv.%d / %d" % [level, max_level], 26, UIStyle.GOLD))
+
+	# 1 級時「+0%」看起來像壞掉，所以一律顯示「升到下一級會變多少」。
+	if level >= max_level:
+		box.add_child(UIStyle.label(
+			"目前收成 %d　·　產量 +%d%%" % [int(round(float(base_gain) * mult)), int(round((mult - 1.0) * 100.0))],
+			24, UIStyle.TEXT_MUTED))
+	else:
+		var next_mult := 1.0 + float(_homestead.get("crop_yield_per_level")) * float(level)
+		box.add_child(UIStyle.label(
+			"收成 %d → %d　·　產量 +%d%% → +%d%%" % [
+				int(round(float(base_gain) * mult)),
+				int(round(float(base_gain) * next_mult)),
+				int(round((mult - 1.0) * 100.0)),
+				int(round((next_mult - 1.0) * 100.0)),
+			],
+			24, UIStyle.TEXT_MUTED))
+	if nodes > 0:
+		box.add_child(UIStyle.label("稀有變異伴生 +%d%%（%d 個節點）" % [
+			int(round(float(_homestead.call("get_crop_rare_bonus", crop_id)) * 100.0)), nodes
+		], 22, UIStyle.MINT_DARK))
+
+	var btn := UIStyle.button("", UIStyle.MINT, UIStyle.TEXT_DARK, 28)
+	box.add_child(btn)
+	if level >= max_level:
+		btn.text = "已達最高等級"
+		btn.disabled = true
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, true)
+		return card
+
+	var check: Dictionary = _homestead.call("can_upgrade_crop", crop_id) as Dictionary
+	var can := bool(check.get("ok", false))
+	var cost: Dictionary = check.get("cost", {})
+	btn.text = "升級　%s" % cost_text(cost)
+	btn.disabled = not can
+	UIStyle.apply_button_style(btn,
+		UIStyle.MINT if can else UIStyle.BG_PANEL_HI,
+		UIStyle.TEXT_DARK if can else UIStyle.TEXT_LIGHT, true)
+	if can:
+		btn.pressed.connect(_on_upgrade_crop.bind(crop_id))
+	return card
+
+
+func _on_upgrade_crop(crop_id: String) -> void:
+	if _homestead == null:
+		return
+	var result: Dictionary = _homestead.call("upgrade_crop", crop_id) as Dictionary
+	if bool(result.get("ok", false)):
+		UIBridge.toast(self, "作物升級到 Lv.%d" % int(result.get("level", 0)))
+	else:
+		UIBridge.toast(self, str(result.get("reason", "無法升級")))
+	refresh()
 
 
 ## 建築升級卡片列表（可捲動，隨等級更新消耗與下級加成）。

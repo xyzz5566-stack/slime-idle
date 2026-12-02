@@ -15,6 +15,7 @@ var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
 var _slot_info: Label = null
 var _expand_btn: Button = null
+var _recipe_level_box: VBoxContainer = null
 
 
 func _build_body() -> void:
@@ -57,6 +58,9 @@ func _build_body() -> void:
 	_expand_btn.pressed.connect(_on_expand_slots)
 	expand_row.add_child(_expand_btn)
 
+	# 配方等級：每道料理各自的熟練度與節點突破，收在一張卡裡。
+	content().add_child(_build_recipe_level_card())
+
 	content().add_child(UIStyle.label("配方", 32, UIStyle.TEXT_MUTED))
 
 	# 整頁捲動就好：卡片內再嵌一層 ScrollContainer 會讓內層高度塌掉，
@@ -67,6 +71,117 @@ func _build_body() -> void:
 	content().add_child(_recipe_box)
 
 	enable_scroll()
+
+
+## 配方等級卡：每道已解鎖的料理一列（等級、熟練度、突破鈕）。
+func _build_recipe_level_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 20)
+	_recipe_level_box = VBoxContainer.new()
+	_recipe_level_box.add_theme_constant_override("separation", 8)
+	card.add_child(_recipe_level_box)
+	return card
+
+
+func _refresh_recipe_levels() -> void:
+	if _recipe_level_box == null or _cooking == null:
+		return
+	for child in _recipe_level_box.get_children():
+		_recipe_level_box.remove_child(child)
+		child.queue_free()
+
+	_recipe_level_box.add_child(UIStyle.label("配方等級", 30, UIStyle.TEXT_LIGHT))
+	var ids: Array = _cooking.call("get_unlocked_recipe_ids")
+	if ids.is_empty():
+		_recipe_level_box.add_child(UIStyle.label("解鎖配方後，做滿指定份數就會自動升級。", 22, UIStyle.TEXT_MUTED))
+		return
+
+	var any_gate := false
+	for recipe_id: Variant in ids:
+		var rid := str(recipe_id)
+		var recipe: Dictionary = _cooking.call("get_recipe", rid) as Dictionary
+		var level := int(_cooking.call("get_recipe_level", rid))
+		var max_level := int(_cooking.get("recipe_max_level"))
+		var mastery := int(_cooking.call("get_recipe_mastery", rid))
+		var need := int(_cooking.call("get_mastery_need", rid))
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+
+		var text := "%s　Lv.%d/%d" % [str(recipe.get("name", rid)), level, max_level]
+		if need > 0:
+			text += "　·　%d/%d 份" % [mastery, need]
+		else:
+			text += "　·　滿級"
+		var label := UIStyle.label(text, 24, UIStyle.TEXT_LIGHT)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(label)
+
+		var gate: Dictionary = _cooking.call("get_recipe_breakthrough", rid) as Dictionary
+		if not gate.is_empty():
+			any_gate = true
+			var check: Dictionary = _cooking.call("can_breakthrough_recipe", rid) as Dictionary
+			var can := bool(check.get("ok", false))
+			var btn := UIStyle.button("突破",
+				UIStyle.GOLD if can else UIStyle.LOCKED,
+				UIStyle.TEXT_DARK if can else UIStyle.TEXT_MUTED, 22)
+			btn.custom_minimum_size = Vector2(150, 66)
+			btn.disabled = not can
+			btn.pressed.connect(_on_recipe_breakthrough.bind(rid))
+			row.add_child(btn)
+
+		_recipe_level_box.add_child(row)
+
+		# 突破要吃的素材直接寫出來。只給一顆灰掉的「突破」鈕，
+		# 玩家會不知道到底缺什麼（實際被問過）。
+		if not gate.is_empty():
+			_recipe_level_box.add_child(_build_gate_materials(gate))
+
+	if any_gate:
+		var hint := UIStyle.label("每 5 級需節點突破，突破材料來自其他玩法。", 22, UIStyle.TEXT_MUTED)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_recipe_level_box.add_child(hint)
+
+
+## 突破素材明細（金幣 + 稀有物：「名稱 有/需」，夠了變綠）。
+func _build_gate_materials(gate: Dictionary) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+
+	var db := get_node_or_null("/root/ResourceDB")
+	var lines: Array[String] = []
+	var costs: Dictionary = (gate.get("rare", {}) as Dictionary).duplicate()
+	var gold := int(gate.get("gold", 0))
+	if gold > 0:
+		costs["gold"] = gold
+	for key: Variant in costs.keys():
+		var id := str(key)
+		var need := int(costs[key])
+		var have := 0
+		var gm_node := gm()
+		if gm_node != null:
+			have = int((gm_node.get("inventory") as Dictionary).get(id, 0))
+		var res_name := id
+		if db != null:
+			res_name = str(db.call("short_name", id))
+		lines.append("%s %d/%d" % [res_name, have, need])
+
+	if lines.is_empty():
+		return box
+	var label := UIStyle.label("　·　".join(lines), 22, UIStyle.TEXT_MUTED)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(label)
+	return box
+
+
+func _on_recipe_breakthrough(recipe_id: String) -> void:
+	if _cooking == null:
+		return
+	var result: Dictionary = _cooking.call("breakthrough_recipe", recipe_id) as Dictionary
+	if bool(result.get("ok", false)):
+		toast("配方突破到 Lv.%d" % int(result.get("level", 0)))
+	else:
+		toast(str(result.get("reason", "無法突破")))
+	_refresh_recipe_levels()
 
 
 func _process(_delta: float) -> void:
@@ -91,6 +206,8 @@ func _connect_signals() -> void:
 		_cooking.connect("recipes_changed", _on_recipes_changed)
 	if _cooking.has_signal("rank_updated"):
 		_cooking.connect("rank_updated", _on_rank_updated)
+	if _cooking.has_signal("recipe_level_changed"):
+		_cooking.connect("recipe_level_changed", _on_recipe_level_changed)
 
 	if _gm != null and _gm.has_signal("inventory_changed"):
 		_gm.connect("inventory_changed", _on_inventory_changed)
@@ -101,6 +218,7 @@ func _refresh() -> void:
 	_refresh_slot_expand()
 	_rebuild_recipes()
 	_refresh_rank()
+	_refresh_recipe_levels()
 
 
 ## 擴充列：顯示目前格數與下一格價格。
@@ -180,6 +298,11 @@ func _refresh_rank() -> void:
 
 func _on_rank_updated(_rank: int) -> void:
 	_refresh_rank()
+	_rebuild_recipes()
+
+
+func _on_recipe_level_changed(_recipe_id: String, _level: int) -> void:
+	_refresh_recipe_levels()
 	_rebuild_recipes()
 
 
@@ -275,6 +398,15 @@ func _on_slot_collected(slot_index: int, report: Dictionary) -> void:
 	var catchup := "（含追趕加成）" if bool(report.get("catchup_applied", false)) else ""
 	toast("收成%s  %s" % [catchup, ", ".join(parts)])
 
+	# 史萊姆吃了會長大；升級時額外講一句，不然玩家不知道熟練度在做什麼。
+	var after := int(report.get("level_after", 0))
+	var before := int(report.get("recipe_level", 0))
+	if after > before:
+		toast("%s 升到 Lv.%d！餵食加成變高" % [
+			str((_cooking.call("get_recipe", str(report.get("recipe_id", ""))) as Dictionary).get("name", "配方")),
+			after
+		])
+
 	if _slot_widgets.size() > slot_index and _slot_widgets[slot_index].has("root"):
 		var root: Control = _slot_widgets[slot_index]["root"]
 		if is_instance_valid(root):
@@ -285,6 +417,7 @@ func _on_slot_collected(slot_index: int, report: Dictionary) -> void:
 	_rebuild_slots()
 	_rebuild_recipes()
 	_refresh_rank()
+	_refresh_recipe_levels()
 
 
 func _update_slot_timers() -> void:
@@ -418,6 +551,8 @@ func _build_recipe_card(
 	var made := int(_cooking.call("get_cooked_count", recipe_id)) if _cooking.has_method("get_cooked_count") else 0
 	if made > 0:
 		detail_text += "　·　已做 %d 份" % made
+	if unlocked:
+		detail_text += "　·　Lv.%d" % int(_cooking.call("get_recipe_level", recipe_id))
 	info.add_child(UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED))
 
 	# 獲得預覽（含追趕加成）

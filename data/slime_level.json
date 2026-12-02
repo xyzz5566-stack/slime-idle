@@ -65,7 +65,8 @@
       "reward": {
         "max_hp": 90,
         "attack": 9
-      }
+      },
+      "look": "aura"
     },
     {
       "level": 25,
@@ -123,7 +124,8 @@
         "max_hp": 320,
         "attack": 32,
         "crit_rate": 0.01
-      }
+      },
+      "look": "crown"
     },
     {
       "level": 45,
@@ -168,5 +170,30 @@
     }
   ],
   "_breakthrough_comment": "reward 是永久屬性加成，套用後寫進 GameManager 的突破加成總表，跟圖鑑／鍛造一起進戰鬥屬性。",
-  "_node_comment": "kind=minor 是小節點（奇數 5 級），kind=major 是大突破（10 的倍數，額外要吃料理）。兩者都用同一條 do_breakthrough 流程。"
+  "_node_comment": "kind=minor 是小節點（奇數 5 級），kind=major 是大突破（10 的倍數，額外要吃料理）。兩者都用同一條 do_breakthrough 流程。",
+  "body": {
+    "_comment": "體型成長：等級與餵食都會讓立繪變大。scale 是最終顯示倍率，weight 是給玩家看的體重（kg）。",
+    "scale_min": 1.0,
+    "scale_max": 1.8,
+    "level_scale_span": 0.6,
+    "_level_comment": "滿級時，等級貢獻 level_scale_span（1.0 → 1.6）。剩下的 0.2 由餵食經驗補。",
+    "feed_scale_span": 0.2,
+    "shape_exp_full": 6000.0,
+    "_shape_comment": "累積 6000 體型經驗就把 feed_scale_span 吃滿；再多不會超過 scale_max。",
+    "base_weight_kg": 1.2,
+    "_weight_comment": "體重 = base_weight × scale³（體積感），純顯示。"
+  },
+  "_look_comment": "大突破（10 的倍數）可解鎖進階外觀特徵；look 由 SlimeView 畫出來，不影響數值。",
+  "_shape_comment": "餵食料理會累積 shape_exp（見 CookingSystem.feed_slime）；等級與 shape_exp 一起決定體型倍率。",
+  "looks": {
+    "_comment": "大突破解鎖的進階外觀（純視覺，不影響數值）。key 對應 breakthroughs 的 look，name 顯示在突破卡上。",
+    "aura": {
+      "name": "光環",
+      "desc": "Lv.20 大突破後出現"
+    },
+    "crown": {
+      "name": "王冠",
+      "desc": "Lv.40 大突破後出現"
+    }
+  }
 }

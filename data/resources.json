@@ -101,6 +101,94 @@
       "show_in_bar": true,
       "_comment": "特殊貨幣：離線雙倍領取、外觀解鎖。不列入任何系統的常態產出，也不可賣。",
       "sell_price": 0
+    },
+    {
+      "id": "monster_essence",
+      "name": "魔物精華",
+      "short": "魔物精華",
+      "domain": "battle",
+      "color": "#b892ff",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/monster_essence.png"
+    },
+    {
+      "id": "crown_shard",
+      "name": "史萊姆王冠碎片",
+      "short": "史萊姆王冠碎片",
+      "domain": "battle",
+      "color": "#ffd166",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/crown_shard.png"
+    },
+    {
+      "id": "deep_fish_oil",
+      "name": "深海魚油",
+      "short": "深海魚油",
+      "domain": "fishing",
+      "color": "#8fd8e8",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/deep_fish_oil.png"
+    },
+    {
+      "id": "golden_scale",
+      "name": "黃金魚鱗",
+      "short": "黃金魚鱗",
+      "domain": "fishing",
+      "color": "#ffd166",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/golden_scale.png"
+    },
+    {
+      "id": "salt_crystal",
+      "name": "鹽晶",
+      "short": "鹽晶",
+      "domain": "mining",
+      "color": "#e6f0f7",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/salt_crystal.png"
+    },
+    {
+      "id": "magma_core",
+      "name": "火成岩核心",
+      "short": "火成岩核心",
+      "domain": "mining",
+      "color": "#ff8a7a",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/magma_core.png"
+    },
+    {
+      "id": "mutant_fruit",
+      "name": "變異黃金果實",
+      "short": "變異黃金果實",
+      "domain": "homestead",
+      "color": "#ffb86b",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/mutant_fruit.png"
+    },
+    {
+      "id": "herb_leaf",
+      "name": "香草葉",
+      "short": "香草葉",
+      "domain": "homestead",
+      "color": "#a8e6cf",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/herb_leaf.png"
     }
   ],
   "legacy_map": {

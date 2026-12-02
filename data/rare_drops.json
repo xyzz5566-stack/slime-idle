@@ -1,0 +1,38 @@
+{
+  "_comment": "跨系統稀有掉落物機率表。每個玩法只掉自己那一組（跟 resources.json 的 domain 一致），日常食材不受影響。程式用 scripts/RareDropTable.gd 讀這份，改數字不必改程式。",
+  "_design": "稀有物是作物升級與料理配方突破的材料，故意分散在四個玩法，逼玩家把每個系統都摸一遍。",
+  "battle": {
+    "_comment": "通關時擲骰。boss=true 的關卡（stages.json 的 \"boss\": true）機率 × boss_multiplier；掃蕩（sweep）機率 × sweep_scale，避免掛機刷爆。",
+    "boss_multiplier": 2.5,
+    "sweep_scale": 0.45,
+    "drops": {
+      "monster_essence": { "chance": 0.35, "min": 1, "max": 2 },
+      "crown_shard": { "chance": 0.08, "min": 1, "max": 1 }
+    }
+  },
+  "fishing": {
+    "_comment": "only_big=true 時只對大魚（size_class=big）生效；far_bonus 是距離正規化 0~1 的加成倍率（越遠越容易噴）。撒網（net）機率 × net_scale。",
+    "far_bonus": 1.2,
+    "net_scale": 0.7,
+    "drops": {
+      "deep_fish_oil": { "chance": 0.10, "min": 1, "max": 1, "only_big": true },
+      "golden_scale": { "chance": 0.03, "min": 1, "max": 1, "only_big": true }
+    }
+  },
+  "mining": {
+    "_comment": "炸彈專屬：min_depth 以下炸到 hard_rock / obsidian 才算「深層特殊岩塊」，每炸一次擲一輪。",
+    "min_depth": 120,
+    "special_cells": ["hard_rock", "obsidian"],
+    "drops": {
+      "salt_crystal": { "chance": 0.28, "min": 1, "max": 2 },
+      "magma_core": { "chance": 0.10, "min": 1, "max": 1 }
+    }
+  },
+  "homestead": {
+    "_comment": "收成時擲骰。機率 = chance + 作物等級每 5 級給的 bonus（見 homestead.json 的 crop_levels.rare_bonus_per_node）。",
+    "drops": {
+      "mutant_fruit": { "chance": 0.10, "min": 1, "max": 1 },
+      "herb_leaf": { "chance": 0.22, "min": 1, "max": 2 }
+    }
+  }
+}

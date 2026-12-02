@@ -70,6 +70,9 @@ func _load() -> void:
 			"color": str(entry.get("color", "#ffffff")),
 			"show_in_bar": bool(entry.get("show_in_bar", true)),
 			"sell_price": maxi(0, int(entry.get("sell_price", 0))),
+			# 圖示路徑是預留欄位：美術把檔案丟到這個路徑就會自動套用，
+			# 沒有檔案時 UI 走內建色塊／文字，不算錯誤。
+			"icon": str(entry.get("icon", "")),
 		}
 		order.append(id)
 		if not by_domain.has(domain):
@@ -165,6 +168,11 @@ func color_of(id: String) -> Color:
 
 func domain_of(id: String) -> String:
 	return str((definitions.get(id, {}) as Dictionary).get("domain", ""))
+
+
+## 資源圖示路徑（可能為空字串）；檔案不存在時呼叫端應退回色塊。
+func icon_of(id: String) -> String:
+	return str((definitions.get(id, {}) as Dictionary).get("icon", ""))
 
 
 ## 這個資源在市集一單位能換多少金幣。0 = 不可賣（金幣本身、榮譽、愛心幣）。

@@ -21,6 +21,8 @@ signal slot_collected(slot_index: int, report: Dictionary)
 signal rank_updated(player_rank: int)
 signal kitchen_changed(level: int, interval_seconds: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
+signal recipe_level_changed(recipe_id: String, level: int)
+signal recipe_mastery_changed(recipe_id: String, mastery: int)
 
 const RECIPES_PATH: String = "res://data/recipes.json"
 const RANK_SNAPSHOT_PATH: String = "res://data/rank_snapshot.json"
@@ -81,6 +83,18 @@ var slot_bought: int = 0
 var cooked_counts: Dictionary = {}
 ## 歷史累計做過幾份料理（不因突破吃掉而減少，純成就數字）。
 var cooked_total: int = 0
+
+## --- 配方等級（雙軌制）-----------------------------------------------------
+## 一般升級：做滿指定份數（熟練度）自動升級；每 5 級要節點突破。
+## 等級越高，餵史萊姆的永久屬性與體型經驗越多。
+var recipe_levels: Dictionary = {}      ## recipe_id -> level（1 起算）
+var recipe_mastery: Dictionary = {}     ## recipe_id -> 本級累計份數
+var recipe_max_level: int = 20
+var recipe_masteries: Array[int] = []
+var recipe_per_level_percent: float = 0.06
+var recipe_breakthrough_every: int = 5
+var recipe_breakthroughs: Array[Dictionary] = []
+var recipe_base_shape_exp: float = 4.0
 
 var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
@@ -225,8 +239,46 @@ func _load_recipes() -> void:
 		recipes[recipe_id] = entry
 		recipe_order.append(recipe_id)
 
+	_load_recipe_level_config(config)
 	_load_auto_config(config)
 	_rebuild_slots()
+
+
+## 配方等級參數（data/recipes.json 的 recipe_levels 區塊）。
+func _load_recipe_level_config(config: Dictionary) -> void:
+	var c: Variant = config.get("recipe_levels", {})
+	if typeof(c) != TYPE_DICTIONARY:
+		return
+	var cfg: Dictionary = c as Dictionary
+	recipe_max_level = maxi(1, int(_number(cfg, "max_level", float(recipe_max_level))))
+	recipe_per_level_percent = maxf(0.0, _number(cfg, "per_level_percent", recipe_per_level_percent))
+	recipe_breakthrough_every = maxi(1, int(_number(cfg, "breakthrough_every", float(recipe_breakthrough_every))))
+	recipe_base_shape_exp = maxf(0.0, _number(cfg, "base_shape_exp", recipe_base_shape_exp))
+
+	recipe_masteries.clear()
+	var raw: Variant = cfg.get("masteries", [])
+	if typeof(raw) == TYPE_ARRAY:
+		for item: Variant in (raw as Array):
+			recipe_masteries.append(maxi(1, int(_number({"v": item}, "v", 3.0))))
+
+	recipe_breakthroughs.clear()
+	var list: Variant = cfg.get("breakthroughs", [])
+	if typeof(list) == TYPE_ARRAY:
+		for item: Variant in (list as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var row: Dictionary = item as Dictionary
+			var rare: Dictionary = {}
+			var raw_rare: Variant = row.get("rare", {})
+			if typeof(raw_rare) == TYPE_DICTIONARY:
+				for key: Variant in (raw_rare as Dictionary).keys():
+					rare[str(key)] = maxi(0, int(_number(raw_rare, key, 0.0)))
+			recipe_breakthroughs.append({
+				"level": maxi(1, int(_number(row, "level", 5.0))),
+				"gold": maxi(0, int(_number(row, "gold", 0.0))),
+				"rare": rare,
+			})
+	recipe_breakthroughs.sort_custom(func(a, b): return int(a["level"]) < int(b["level"]))
 
 
 func _load_auto_config(config: Dictionary) -> void:
@@ -338,6 +390,22 @@ func _restore_from_save() -> void:
 		var saved_len := (section["slots"] as Array).size()
 		slot_bought = clampi(saved_len, 0, max_slot_count - base_slot_count)
 
+	recipe_levels.clear()
+	var saved_levels: Variant = section.get("recipe_levels", {})
+	if typeof(saved_levels) == TYPE_DICTIONARY:
+		for key: Variant in (saved_levels as Dictionary).keys():
+			var rid := str(key)
+			if recipes.has(rid):
+				recipe_levels[rid] = clampi(int(_number(saved_levels, key, 1.0)), 1, recipe_max_level)
+
+	recipe_mastery.clear()
+	var saved_mastery: Variant = section.get("recipe_mastery", {})
+	if typeof(saved_mastery) == TYPE_DICTIONARY:
+		for key: Variant in (saved_mastery as Dictionary).keys():
+			var rid := str(key)
+			if recipes.has(rid):
+				recipe_mastery[rid] = maxi(0, int(_number(saved_mastery, key, 0.0)))
+
 	cooked_total = maxi(0, int(_number(section, "cooked_total", 0.0)))
 	cooked_counts.clear()
 	var raw_counts: Variant = section.get("cooked_counts", {})
@@ -404,6 +472,8 @@ func _push_save_section() -> void:
 		"slot_bought": slot_bought,
 		"cooked_counts": cooked_counts.duplicate(true),
 		"cooked_total": cooked_total,
+		"recipe_levels": recipe_levels.duplicate(),
+		"recipe_mastery": recipe_mastery.duplicate(),
 	})
 
 
@@ -489,6 +559,109 @@ func spend_cooked(recipe_id: String, amount: int) -> bool:
 	if _gm != null:
 		_gm.call("mark_dirty")
 	return true
+
+
+# ---------------------------------------------------------------------------
+# 配方等級（雙軌：熟練度自動升級 + 節點突破）
+# ---------------------------------------------------------------------------
+
+func get_recipe_level(recipe_id: String) -> int:
+	return maxi(1, int(recipe_levels.get(recipe_id, 1)))
+
+
+## 本級累計份數（突破進度條用）。
+func get_recipe_mastery(recipe_id: String) -> int:
+	return maxi(0, int(recipe_mastery.get(recipe_id, 0)))
+
+
+## 升到下一級還差幾份；已滿級回 0。
+func get_mastery_need(recipe_id: String) -> int:
+	if get_recipe_level(recipe_id) >= recipe_max_level:
+		return 0
+	return get_mastery_required(get_recipe_level(recipe_id))
+
+
+func get_mastery_required(level: int) -> int:
+	if recipe_masteries.is_empty():
+		return 3
+	var index := clampi(level - 1, 0, recipe_masteries.size() - 1)
+	return maxi(1, recipe_masteries[index])
+
+
+## 等級加成倍率：1 級 = 1.0，每級 +6%。
+func get_recipe_mult(recipe_id: String) -> float:
+	return 1.0 + recipe_per_level_percent * float(get_recipe_level(recipe_id) - 1)
+
+
+## 該等級是否需要先突破（每 5 級的節點）。
+func is_breakthrough_gate(level: int) -> bool:
+	return level > 1 and level % recipe_breakthrough_every == 1
+
+
+## 下一級需要的突破條件（不需突破回空字典）。
+func get_recipe_breakthrough(recipe_id: String) -> Dictionary:
+	var next_level := get_recipe_level(recipe_id) + 1
+	if get_recipe_level(recipe_id) >= recipe_max_level:
+		return {}
+	if not is_breakthrough_gate(next_level):
+		return {}
+	for row: Dictionary in recipe_breakthroughs:
+		if int(row["level"]) == next_level - 1:
+			return row.duplicate(true)
+	return {}
+
+
+## 是否能突破（材料夠、熟練度也滿）。
+func can_breakthrough_recipe(recipe_id: String) -> Dictionary:
+	var gate := get_recipe_breakthrough(recipe_id)
+	if gate.is_empty():
+		return {"ok": false, "reason": "這一級不需要突破"}
+	if get_recipe_mastery(recipe_id) < get_mastery_need(recipe_id):
+		return {"ok": false, "reason": "熟練度不足"}
+	var costs: Dictionary = gate.get("rare", {}) as Dictionary
+	costs = costs.duplicate()
+	if int(gate.get("gold", 0)) > 0:
+		costs["gold"] = int(gate["gold"])
+	if _gm != null and not bool(_gm.call("has_resources", costs)):
+		return {"ok": false, "reason": "材料不足", "cost": costs}
+	return {"ok": true, "reason": "", "cost": costs}
+
+
+func breakthrough_recipe(recipe_id: String) -> Dictionary:
+	var check := can_breakthrough_recipe(recipe_id)
+	if not bool(check.get("ok", false)):
+		return check
+	var costs: Dictionary = check.get("cost", {})
+	for key: Variant in costs.keys():
+		if not bool(_gm.call("spend_resource", str(key), int(costs[key]))):
+			return {"ok": false, "reason": "材料不足"}
+	var new_level := get_recipe_level(recipe_id) + 1
+	recipe_levels[recipe_id] = new_level
+	_gm.call("mark_dirty")
+	recipe_level_changed.emit(recipe_id, new_level)
+	return {"ok": true, "level": new_level}
+
+
+## 做一份料理的熟練度推進（collect_slot 呼叫）。規則：
+##   1. 熟練度 +1。
+##   2. 若下一級是突破節點：熟練度滿了也不能升，等玩家突破。
+##   3. 否則熟練度達標 → 升級、熟練度歸零；一次收成可連續升多級（防舊存檔堆積）。
+func _advance_mastery(recipe_id: String) -> void:
+	recipe_mastery[recipe_id] = get_recipe_mastery(recipe_id) + 1
+	var leveled := false
+	while get_recipe_level(recipe_id) < recipe_max_level:
+		if is_breakthrough_gate(get_recipe_level(recipe_id) + 1):
+			break
+		var need := get_mastery_need(recipe_id)
+		if need <= 0 or get_recipe_mastery(recipe_id) < need:
+			break
+		recipe_mastery[recipe_id] = get_recipe_mastery(recipe_id) - need
+		recipe_levels[recipe_id] = get_recipe_level(recipe_id) + 1
+		leveled = true
+
+	recipe_mastery_changed.emit(recipe_id, get_recipe_mastery(recipe_id))
+	if leveled:
+		recipe_level_changed.emit(recipe_id, get_recipe_level(recipe_id))
 
 
 func get_stage_progress() -> int:
@@ -844,6 +1017,12 @@ func collect_slot(slot_index: int) -> Dictionary:
 
 	var base_gain := _dictionary(recipe, "base_gain")
 
+	# 配方等級：這道料理做越多次越強，屬性與體型經驗等比提升。
+	# 在進後追計算前就先乘上，後追才不會把等級加成當成「憑空多給」。
+	var level_mult := get_recipe_mult(recipe_id)
+	for key: Variant in base_gain.keys():
+		base_gain[key] = float(base_gain[key]) * level_mult
+
 	# --- 後追核心 -----------------------------------------------------------
 	# 由 GameManager 依「玩家排名 + top10 平均 + rank50 資料」計算實際獲得量。
 	# 排名 <= 50 時原樣回傳 base_gain；排名 > 50 且某屬性低於 rank50*0.8 時，
@@ -880,6 +1059,21 @@ func collect_slot(slot_index: int) -> Dictionary:
 	cooked_total += 1
 	report["cooked_total"] = int(cooked_counts[recipe_id])
 	report["cooked_lifetime"] = cooked_total
+	report["recipe_level"] = get_recipe_level(recipe_id)
+	report["recipe_mult"] = level_mult
+
+	# 餵史萊姆吃料理：體型成長經驗（等級越高，一份飯長得越快）。
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("add_shape_exp"):
+		var shape_gain := recipe_base_shape_exp * level_mult
+		slime.call("add_shape_exp", shape_gain, recipe_id)
+		report["shape_exp"] = shape_gain
+
+	# 熟練度推進（可能升級，也可能卡在突破節點前）。
+	_advance_mastery(recipe_id)
+	report["level_after"] = get_recipe_level(recipe_id)
+	report["mastery"] = get_recipe_mastery(recipe_id)
+	report["mastery_need"] = get_mastery_need(recipe_id)
 
 	# 美食圖鑑：首次做出這道料理 → 永久屬性加成（由 GameManager 匯總）。
 	if _gm.has_method("register_cooking_discovery"):
@@ -928,6 +1122,9 @@ func preview_gain(recipe_id: String) -> Dictionary:
 		return {}
 
 	var base_gain := _dictionary(recipe, "base_gain")
+	var level_mult := get_recipe_mult(recipe_id)
+	for key: Variant in base_gain.keys():
+		base_gain[key] = float(base_gain[key]) * level_mult
 	var final_gain: Dictionary = _gm.call(
 		"calculate_cooking_gain", base_gain, player_rank, top10_avg_stats, rank50_stats
 	) as Dictionary
@@ -939,6 +1136,8 @@ func preview_gain(recipe_id: String) -> Dictionary:
 		"base_gain": base_gain,
 		"final_gain": final_gain,
 		"catchup_applied": _gain_differs(base_gain, final_gain),
+		"recipe_level": get_recipe_level(recipe_id),
+		"recipe_mult": level_mult,
 	}
 
 

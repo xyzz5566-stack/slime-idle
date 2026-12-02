@@ -205,7 +205,7 @@ func _connect_signals() -> void:
 		if node == null:
 			continue
 		for sig in ["net_changed", "kitchen_changed", "farmer_changed", "species_discovered",
-				"homestead_changed", "crops_changed", "buildings_changed"]:
+				"homestead_changed", "crops_changed", "buildings_changed", "crop_level_changed"]:
 			if node.has_signal(sig):
 				node.connect(sig, _on_system_event)
 

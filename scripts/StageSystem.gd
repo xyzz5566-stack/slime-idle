@@ -343,6 +343,13 @@ func complete_stage(stage_id: String, rolls_multiplier: float = 1.0) -> Dictiona
 		if amount > 0:
 			_gm.call("add_resource_from", "battle", str(key), amount)
 
+	# 稀有掉落（魔物精華／王冠碎片）：Boss 關加成、掃蕩打折。
+	# 放在一般掉落之後、卻不寫進 drop_table，才能跟日常素材分流。
+	var rare := _roll_rare_drops(stage, rolls_multiplier)
+	for key: Variant in rare.keys():
+		_gm.call("add_resource_from", "battle", str(key), int(rare[key]))
+		drops[str(key)] = int(drops.get(str(key), 0)) + int(rare[key])
+
 	var first_clear := index > highest_cleared
 
 	# 戰令：戰鬥專屬資源，攻擊領地要消耗。
@@ -390,6 +397,19 @@ func complete_stage(stage_id: String, rolls_multiplier: float = 1.0) -> Dictiona
 	progress_changed.emit(current_stage_index, highest_cleared)
 	stage_cleared.emit(stage_id, drops)
 	return result
+
+
+## 戰鬥稀有掉落。is_grind 由 0.45 倍判定（掃蕩不能跟手動一樣好刷）。
+func _roll_rare_drops(stage: Dictionary, rolls_multiplier: float) -> Dictionary:
+	var table := get_node_or_null("/root/RareDropTable")
+	if table == null:
+		return {}
+	var is_sweep := rolls_multiplier < 0.999
+	var out: Dictionary = table.call("roll", "battle", {
+		"boss": bool(stage.get("boss", false)),
+		"sweep": is_sweep,
+	}) as Dictionary
+	return out
 
 
 ## 依掉落表擲骰；回傳 {resource_id: amount}。

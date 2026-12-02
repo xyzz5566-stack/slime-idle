@@ -9,6 +9,7 @@ config/features=PackedStringArray("4.5")
 
 [autoload]
 ResourceDB="*res://scripts/ResourceDB.gd"
+RareDropTable="*res://scripts/RareDropTable.gd"
 GameManager="*res://scripts/GameManager.gd"
 MineData="*res://scripts/MineData.gd"
 TimerData="*res://scripts/TimerData.gd"

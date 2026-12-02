@@ -12,6 +12,9 @@ var _level := 0
 var _res_arg := ""
 var out_path := "/tmp/shot.png"
 var _confirm_arg := ""
+var _feed_arg := ""
+var _recipe_level := 0
+var _cooked_arg := ""
 var ui: Control = null
 
 
@@ -35,6 +38,12 @@ func _ready() -> void:
 			_level = arg.substr(8).to_int()
 		elif arg.begins_with("--confirm="):
 			_confirm_arg = arg.substr(10)
+		elif arg.begins_with("--cooked="):
+			_cooked_arg = arg.substr(9)
+		elif arg.begins_with("--recipe-level="):
+			_recipe_level = arg.substr(15).to_int()
+		elif arg.begins_with("--feed="):
+			_feed_arg = arg.substr(7)
 		elif arg.begins_with("--used="):
 			_apply_used_budget(float(arg.substr(7)))
 
@@ -91,6 +100,38 @@ func _ready() -> void:
 			slime.set("exp", 0)
 			slime.emit_signal("level_changed", _level, 0, int(slime.call("exp_to_next")))
 			for _i2 in range(3):
+				await get_tree().process_frame
+
+	# --cooked=id:count,id:count：設定某料理「做過幾份」（驗大突破的料理需求）。
+	if not _cooked_arg.is_empty():
+		var cook_c := get_node_or_null("/root/CookingSystem")
+		if cook_c != null:
+			var counts: Dictionary = cook_c.get("cooked_counts") as Dictionary
+			for pair in _cooked_arg.split(","):
+				var kv := pair.split(":")
+				if kv.size() == 2:
+					counts[kv[0]] = kv[1].to_int()
+			for _ic in range(3):
+				await get_tree().process_frame
+
+	# --recipe-level=N：把每道已解鎖配方設成 N 級（驗證配方等級卡與突破鈕）。
+	if _recipe_level > 0:
+		var cook_node := get_node_or_null("/root/CookingSystem")
+		if cook_node != null:
+			var unlocked: Array = cook_node.call("get_unlocked_recipe_ids") as Array
+			for rid: Variant in unlocked:
+				cook_node.set("recipe_levels", (cook_node.get("recipe_levels") as Dictionary))
+				(cook_node.get("recipe_levels") as Dictionary)[str(rid)] = _recipe_level
+			cook_node.emit_signal("recipe_level_changed", str(unlocked[0]) if not unlocked.is_empty() else "", _recipe_level)
+			for _ir in range(3):
+				await get_tree().process_frame
+
+	# --feed=N：餵體型經驗（驗證立繪放大、體重／倍���顯示）。
+	if not _feed_arg.is_empty():
+		var slime_feed := get_node_or_null("/root/SlimeLevelSystem")
+		if slime_feed != null and slime_feed.has_method("add_shape_exp"):
+			slime_feed.call("add_shape_exp", float(_feed_arg.to_int()), "shot")
+			for _if in range(3):
 				await get_tree().process_frame
 
 	# --scroll=bottom：把頁面捲到最底，驗證最後一張卡片能不能看到。

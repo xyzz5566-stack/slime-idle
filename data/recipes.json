@@ -190,5 +190,71 @@
       "recipe_royal_feast",
       "recipe_star_dish"
     ]
+  },
+  "recipe_levels": {
+    "_comment": "配方等級與熟練度（雙軌）：做滿指定份數自動升級；每 5 級要一次節點突破（吃跨系統稀有物＋金幣）。等級越高，餵史萊姆給的永久屬性與體型經驗越多。",
+    "max_level": 20,
+    "_level_comment": "熟練度升級：第 N 級需累計 masteries[N-1] 份。",
+    "masteries": [
+      3,
+      4,
+      6,
+      8,
+      10,
+      13,
+      16,
+      20,
+      24,
+      29,
+      35,
+      42,
+      50,
+      59,
+      69,
+      80,
+      92,
+      105,
+      120
+    ],
+    "per_level_percent": 0.06,
+    "_percent_comment": "每升 1 級，該料理的永久屬性與體型經驗 +6%。",
+    "breakthrough_every": 5,
+    "_break_comment": "每 5 級節點突破：需要 rare（跨系統稀有物）＋金幣。未突破則等級停在該節點前。",
+    "breakthroughs": [
+      {
+        "level": 5,
+        "gold": 400,
+        "rare": {
+          "herb_leaf": 6,
+          "monster_essence": 3
+        }
+      },
+      {
+        "level": 10,
+        "gold": 1200,
+        "rare": {
+          "salt_crystal": 8,
+          "deep_fish_oil": 6
+        }
+      },
+      {
+        "level": 15,
+        "gold": 3200,
+        "rare": {
+          "magma_core": 6,
+          "golden_scale": 4
+        }
+      },
+      {
+        "level": 20,
+        "gold": 8000,
+        "rare": {
+          "crown_shard": 3,
+          "mutant_fruit": 8
+        }
+      }
+    ],
+    "_shape_bonus_comment": "餵食時額外給的體型成長經驗：base_shape_exp × (1+6%×(等級-1))。",
+    "base_shape_exp": 4.0
   }
 }

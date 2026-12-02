@@ -203,5 +203,17 @@
       "_plot_comment": "佃農自動耕作的額外虛擬農地數（不佔玩家手動農地）。",
       "virtual_plots": 3
     }
+  },
+  "crop_levels": {
+    "_comment": "作物等級：只吃『該作物收成（crops）＋金幣』，不碰跨系統素材。每級基礎產量 +10%；每 5 級提升收成時稀有變異物的伴生機率。",
+    "max_level": 20,
+    "yield_percent_per_level": 0.1,
+    "rare_node_every": 5,
+    "rare_bonus_per_node": 0.05,
+    "_rare_comment": "每 5 級 +5 個百分點的稀有伴生機率（加在 data/rare_drops.json 的 homestead chance 上）。",
+    "cost_growth": 1.32,
+    "base_cost_gold": 3.0,
+    "base_cost_crops": 1.6,
+    "_cost_comment": "升到等級 N 的價格 = 該作物基礎收成 × 係數 × cost_growth^(N-1)；只花金幣與農作。"
   }
 }

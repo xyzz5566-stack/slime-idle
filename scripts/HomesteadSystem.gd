@@ -23,6 +23,7 @@ signal passive_collected(gained: Dictionary)
 signal level_changed(new_level: int)
 signal farmer_changed(level: int, interval_seconds: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
+signal crop_level_changed(crop_id: String, level: int)
 
 const CONFIG_PATH: String = "res://data/homestead.json"
 const SAVE_SECTION_ID: String = "homestead"
@@ -39,6 +40,18 @@ var plot_max: int = 9
 var plot_bought: int = 0
 ## 歷史累計收成次數（成就數字，看得到自己玩多久）。
 var harvest_total: int = 0
+
+## --- 作物等級（自給自足升級）--------------------------------------------
+## 只吃「該作物本身的收成」＋金幣，不碰跨系統素材。
+## 每級基礎產量 +10%；每 5 級提高稀有變異物的伴生機率。
+var crop_levels: Dictionary = {}            ## crop_id -> level（1 起算）
+var crop_max_level: int = 20
+var crop_yield_per_level: float = 0.10
+var crop_rare_node_every: int = 5
+var crop_rare_bonus_per_node: float = 0.05
+var crop_cost_growth: float = 1.32
+var crop_base_cost_gold: float = 3.0
+var crop_base_cost_crops: float = 1.6
 
 var crops: Array[Dictionary] = []           ## 依 JSON 順序
 var crop_by_id: Dictionary = {}             ## id -> Dictionary
@@ -64,11 +77,13 @@ var farmer_virtual_plots: int = 3
 var auto_last_ts: float = 0.0
 
 var _gm: Node = null
+var _rng := RandomNumberGenerator.new()
 var _initialized: bool = false
 
 
 func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
+	_rng.randomize()
 	_load_config()
 	_build_default_state()
 
@@ -160,7 +175,22 @@ func _load_config() -> void:
 	var col: Dictionary = _dict(cfg, "collect")
 	collect_cap_hours = maxf(0.1, _num(col, "cap_hours", 12.0))
 
+	_load_crop_level_config(cfg)
 	_load_auto_config(cfg)
+
+
+## 作物等級參數（data/homestead.json 的 crop_levels 區塊）。
+func _load_crop_level_config(cfg: Dictionary) -> void:
+	var c: Dictionary = _dict(cfg, "crop_levels")
+	if c.is_empty():
+		return
+	crop_max_level = maxi(1, int(_num(c, "max_level", float(crop_max_level))))
+	crop_yield_per_level = maxf(0.0, _num(c, "yield_percent_per_level", crop_yield_per_level))
+	crop_rare_node_every = maxi(1, int(_num(c, "rare_node_every", float(crop_rare_node_every))))
+	crop_rare_bonus_per_node = maxf(0.0, _num(c, "rare_bonus_per_node", crop_rare_bonus_per_node))
+	crop_cost_growth = maxf(1.01, _num(c, "cost_growth", crop_cost_growth))
+	crop_base_cost_gold = maxf(0.0, _num(c, "base_cost_gold", crop_base_cost_gold))
+	crop_base_cost_crops = maxf(0.0, _num(c, "base_cost_crops", crop_base_cost_crops))
 
 
 func _load_auto_config(cfg: Dictionary) -> void:
@@ -184,6 +214,11 @@ func _load_auto_config(cfg: Dictionary) -> void:
 
 
 func _build_default_state() -> void:
+	for crop: Dictionary in crops:
+		var cid := str(crop["id"])
+		if not crop_levels.has(cid):
+			crop_levels[cid] = 1
+
 	for b: Dictionary in buildings:
 		if not building_levels.has(str(b["id"])):
 			building_levels[str(b["id"])] = 1 if str(b["id"]) == "well" else 0
@@ -252,6 +287,77 @@ func _sync_plots() -> void:
 	while plots.size() < target:
 		plots.append({"crop_id": "", "ready_at": 0.0})
 	# 只增不減：縮減會讓種好的作物消失
+
+
+# ============================================================================
+# 作物等級（自給自足升級）
+# ============================================================================
+
+func get_crop_level(crop_id: String) -> int:
+	return maxi(1, int(crop_levels.get(crop_id, 1)))
+
+
+## 該作物的收成倍率（1 級 = 1.0，每級 +10%）。
+func get_crop_yield_mult(crop_id: String) -> float:
+	return 1.0 + crop_yield_per_level * float(get_crop_level(crop_id) - 1)
+
+
+## 已達成的稀有節點數（每 5 級 1 個）→ 額外加給稀有掉落機率。
+func get_crop_rare_bonus(crop_id: String) -> float:
+	return crop_rare_bonus_per_node * float(get_crop_node_count(crop_id))
+
+
+func get_crop_node_count(crop_id: String) -> int:
+	return int(float(get_crop_level(crop_id) - 1) / float(crop_rare_node_every))
+
+
+## 升到下一級的價格：只吃金幣與「該作物本身的收成」。
+## 價格 = 基礎收成 × 係數 × cost_growth^(目前等級-1)。
+func get_crop_upgrade_cost(crop_id: String) -> Dictionary:
+	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
+	if crop.is_empty():
+		return {}
+	var base_gain := int((crop.get("yield", {}) as Dictionary).get("crops", 0))
+	if base_gain <= 0:
+		base_gain = 1
+	var factor := pow(crop_cost_growth, float(maxi(0, get_crop_level(crop_id) - 1)))
+	return {
+		"gold": maxi(1, int(round(float(base_gain) * crop_base_cost_gold * factor))),
+		"crops": maxi(1, int(round(float(base_gain) * crop_base_cost_crops * factor))),
+	}
+
+
+func can_upgrade_crop(crop_id: String) -> Dictionary:
+	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
+	if crop.is_empty():
+		return {"ok": false, "reason": "未知作物"}
+	if get_level() < int(crop.get("unlock_level", 1)):
+		return {"ok": false, "reason": "農場等級不足"}
+	if get_crop_level(crop_id) >= crop_max_level:
+		return {"ok": false, "reason": "已達最高等級"}
+	var cost := get_crop_upgrade_cost(crop_id)
+	if _gm != null and not bool(_gm.call("has_resources", cost)):
+		return {"ok": false, "reason": "資源不足", "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_crop(crop_id: String) -> Dictionary:
+	var check := can_upgrade_crop(crop_id)
+	if not bool(check.get("ok", false)):
+		return check
+	var cost: Dictionary = check.get("cost", {})
+	if _gm != null:
+		for key: Variant in cost.keys():
+			if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+				return {"ok": false, "reason": "資源不足"}
+	var new_level := get_crop_level(crop_id) + 1
+	crop_levels[crop_id] = new_level
+	if _gm != null:
+		_gm.call("mark_dirty")
+	crop_level_changed.emit(crop_id, new_level)
+	crops_changed.emit()
+	homestead_changed.emit()
+	return {"ok": true, "level": new_level}
 
 
 # ============================================================================
@@ -325,12 +431,18 @@ func harvest(index: int) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var y: Dictionary = crop["yield"] as Dictionary
+	var mult := get_crop_yield_mult(crop_id)
 	for key: Variant in y.keys():
-		gained[str(key)] = int(y[key])
+		gained[str(key)] = maxi(1, int(round(float(int(y[key])) * mult)))
 
 	if _gm != null:
 		for key: Variant in gained.keys():
 			_gm.call("add_resource_from", "homestead", str(key), int(gained[key]))
+
+	# 稀有變異伴生：機率 = 基礎機率 + 作物等級節點加成。
+	var rare := _roll_rare_drops(crop_id)
+	for key: Variant in rare.keys():
+		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
 
 	harvest_total += 1
 	plots[index] = {"crop_id": "", "ready_at": 0.0}
@@ -338,6 +450,24 @@ func harvest(index: int) -> Dictionary:
 	crops_changed.emit()
 	homestead_changed.emit()
 	return {"ok": true, "gained": gained, "crop": crop}
+
+
+## 收成時的稀有伴生（變異黃金果實／香草葉）。
+func _roll_rare_drops(crop_id: String) -> Dictionary:
+	var table := get_node_or_null("/root/RareDropTable")
+	if table == null:
+		return {}
+	var drops: Dictionary = table.call("roll", "homestead", {
+		"level": get_crop_level(crop_id),
+		"extra_chance": get_crop_rare_bonus(crop_id),
+	}) as Dictionary
+	if drops.is_empty() or _gm == null:
+		return {}
+	var out: Dictionary = {}
+	for key: Variant in drops.keys():
+		_gm.call("add_resource_from", "homestead", str(key), int(drops[key]))
+		out[str(key)] = int(drops[key])
+	return out
 
 
 func _check_crops_ready() -> void:
@@ -711,6 +841,14 @@ func _restore_from_save() -> void:
 			})
 
 	# 舊存檔的農地是「建築等級解鎖」，換季後改成愛心幣擴充，已解鎖的直接換算。
+	crop_levels.clear()
+	var saved_crop_levels: Variant = section.get("crop_levels", {})
+	if typeof(saved_crop_levels) == TYPE_DICTIONARY:
+		for key: Variant in (saved_crop_levels as Dictionary).keys():
+			var cid := str(key)
+			if crop_by_id.has(cid):
+				crop_levels[cid] = clampi(int(_num(saved_crop_levels, key, 1.0)), 1, crop_max_level)
+
 	harvest_total = maxi(0, int(_num(section, "harvest_total", 0.0)))
 	plot_bought = clampi(int(_num(section, "plot_bought", 0.0)), 0, plot_max - plot_base_unlock)
 	if not section.has("plot_bought") and typeof(saved_plots) == TYPE_ARRAY:
@@ -752,6 +890,7 @@ func _push_save_section() -> void:
 		"auto_ts": auto_last_ts,
 		"plot_bought": plot_bought,
 		"harvest_total": harvest_total,
+		"crop_levels": crop_levels.duplicate(),
 	})
 
 

@@ -21,6 +21,8 @@ signal level_changed(level: int, exp: int, exp_to_next: int)
 signal breakthrough_ready(level: int)
 signal breakthrough_done(level: int, reward: Dictionary)
 signal breakthrough_preview_changed(info: Dictionary)
+signal shape_changed(scale: float, weight_kg: float, shape_exp: float)
+signal looks_changed(looks: Array)
 
 const CONFIG_PATH: String = "res://data/slime_level.json"
 const SAVE_SECTION_ID: String = "slime_level"
@@ -39,6 +41,20 @@ var breakthroughs: Array[Dictionary] = []
 var claimed: Dictionary = {}
 ## 突破累積的永久屬性加成。
 var bonus_stats: Dictionary = {}
+
+## --- 體型成長 ---------------------------------------------------------------
+## 立繪放大倍率 = 1.0 + 等級貢獻 + 餵食經驗貢獻，上限 scale_max。
+var shape_exp: float = 0.0
+var scale_min: float = 1.0
+var scale_max: float = 1.8
+var level_scale_span: float = 0.60
+var feed_scale_span: float = 0.20
+var shape_exp_full: float = 6000.0
+var base_weight_kg: float = 1.2
+## 已解鎖的進階外觀特徵（例如 aura / crown）。
+var looks: Array[String] = []
+## 外觀 id → 顯示名稱（data/slime_level.json 的 looks 區塊）。
+var look_names: Dictionary = {}
 
 var _gm: Node = null
 var _config_loaded: bool = false
@@ -78,6 +94,29 @@ func _load_config() -> void:
 	max_level = maxi(1, int(_num(data, "max_level", float(max_level))))
 	preview_from_level = maxi(1, int(_num(data, "preview_from_level", float(preview_from_level))))
 
+	var body_cfg: Variant = data.get("body", {})
+	if typeof(body_cfg) == TYPE_DICTIONARY:
+		var body: Dictionary = body_cfg as Dictionary
+		scale_min = maxf(0.1, _num(body, "scale_min", scale_min))
+		scale_max = maxf(scale_min, _num(body, "scale_max", scale_max))
+		level_scale_span = maxf(0.0, _num(body, "level_scale_span", level_scale_span))
+		feed_scale_span = maxf(0.0, _num(body, "feed_scale_span", feed_scale_span))
+		shape_exp_full = maxf(1.0, _num(body, "shape_exp_full", shape_exp_full))
+		base_weight_kg = maxf(0.1, _num(body, "base_weight_kg", base_weight_kg))
+
+	look_names.clear()
+	var look_cfg: Variant = data.get("looks", {})
+	if typeof(look_cfg) == TYPE_DICTIONARY:
+		for key: Variant in (look_cfg as Dictionary).keys():
+			var lid := str(key)
+			if lid.begins_with("_"):
+				continue
+			var row: Variant = (look_cfg as Dictionary)[key]
+			if typeof(row) == TYPE_DICTIONARY:
+				look_names[lid] = str((row as Dictionary).get("name", lid))
+			else:
+				look_names[lid] = lid
+
 	breakthroughs.clear()
 	var list: Variant = data.get("breakthroughs", [])
 	if typeof(list) == TYPE_ARRAY:
@@ -113,6 +152,7 @@ func _load_config() -> void:
 				"require": req,
 				"dish": dish,
 				"reward": reward,
+				"look": str(row.get("look", "")),
 			})
 	breakthroughs.sort_custom(func(a, b): return int(a["level"]) < int(b["level"]))
 	_config_loaded = true
@@ -252,6 +292,7 @@ func get_preview() -> Dictionary:
 		"can_break": level >= int(b.get("level", 0)),
 		"ready": ready and level >= int(b.get("level", 0)),
 		"items": items,
+		"look": str(b.get("look", "")),
 	}
 
 
@@ -296,6 +337,12 @@ func do_breakthrough() -> Dictionary:
 	var reward: Dictionary = b.get("reward", {})
 	for key: Variant in reward.keys():
 		bonus_stats[str(key)] = float(bonus_stats.get(str(key), 0.0)) + float(reward[key])
+
+	# 大突破解鎖進階外觀（王冠、光環之類）。純視覺，不影響戰力。
+	var look := str(b.get("look", ""))
+	if not look.is_empty() and not looks.has(look):
+		looks.append(look)
+		looks_changed.emit(looks.duplicate())
 
 	_dirty()
 	_apply_bonus_to_gm()
@@ -367,6 +414,69 @@ func _dirty() -> void:
 
 
 # ---------------------------------------------------------------------------
+# 體型成長
+# ---------------------------------------------------------------------------
+
+## 餵食料理給的體型經驗。被 CookingSystem.collect_slot() 呼叫。
+func add_shape_exp(amount: float, _source: String = "") -> Dictionary:
+	if amount <= 0.0:
+		return {"ok": false, "reason": "沒有體型經驗"}
+	var before := get_body_scale()
+	shape_exp = minf(shape_exp_full, shape_exp + amount)
+	var after := get_body_scale()
+	_dirty()
+	shape_changed.emit(after, get_weight_kg(), shape_exp)
+	return {"ok": true, "scale": after, "grew": after > before + 0.0001, "exp": shape_exp,
+		"gain": amount}
+
+
+## 目前體型倍率：等級貢獻（滿級給 level_scale_span）＋餵食貢獻。
+func get_body_scale() -> float:
+	var level_ratio := 0.0
+	if max_level > 1:
+		level_ratio = clampf(float(level - 1) / float(max_level - 1), 0.0, 1.0)
+	var feed_ratio := clampf(shape_exp / shape_exp_full, 0.0, 1.0)
+	var scale := scale_min + level_scale_span * level_ratio + feed_scale_span * feed_ratio
+	return clampf(scale, scale_min, scale_max)
+
+
+## 給玩家看的體重（用體積感換算，不是真物理）。
+func get_weight_kg() -> float:
+	var s := get_body_scale()
+	return base_weight_kg * s * s * s
+
+
+## 體型資訊（史萊姆分頁顯示）。
+func get_body_info() -> Dictionary:
+	return {
+		"scale": get_body_scale(),
+		"scale_percent": int(round(get_body_scale() * 100.0)),
+		"weight_kg": get_weight_kg(),
+		"shape_exp": shape_exp,
+		"shape_exp_full": shape_exp_full,
+		"ratio": clampf(shape_exp / shape_exp_full, 0.0, 1.0),
+		## 體型總進度（1.0 → 1.8 之間走了多少）：玩家看的是「總共多大」，
+		## 只看餵食比例會出現「條滿了但倍率只有 1.6x」的矛盾。
+		"scale_ratio": clampf(
+			(get_body_scale() - scale_min) / maxf(0.001, scale_max - scale_min), 0.0, 1.0),
+		"scale_min": scale_min,
+		"scale_max": scale_max,
+		"looks": looks.duplicate(),
+	}
+
+
+func has_look(look_id: String) -> bool:
+	return looks.has(look_id)
+
+
+## 外觀顯示名稱；資料沒寫就回 id，UI 不會出現空字串。
+func look_name(look_id: String) -> String:
+	if look_id.is_empty():
+		return ""
+	return str(look_names.get(look_id, look_id))
+
+
+# ---------------------------------------------------------------------------
 # 存檔
 # ---------------------------------------------------------------------------
 
@@ -398,7 +508,18 @@ func _restore_from_save() -> void:
 		for key: Variant in (raw_bonus as Dictionary).keys():
 			bonus_stats[str(key)] = _num(raw_bonus, key, 0.0)
 
+	shape_exp = clampf(_num(section, "shape_exp", 0.0), 0.0, shape_exp_full)
+	looks.clear()
+	var raw_looks: Variant = section.get("looks", [])
+	if typeof(raw_looks) == TYPE_ARRAY:
+		for item: Variant in (raw_looks as Array):
+			var look := str(item)
+			if not look.is_empty() and not looks.has(look):
+				looks.append(look)
+
 	_apply_bonus_to_gm()
+	shape_changed.emit(get_body_scale(), get_weight_kg(), shape_exp)
+	looks_changed.emit(looks.duplicate())
 	level_changed.emit(level, exp, exp_to_next())
 	_refresh_preview()
 
@@ -414,4 +535,6 @@ func _push_save_section() -> void:
 		"exp": exp,
 		"claimed": claimed_list,
 		"bonus": bonus_stats.duplicate(true),
+		"shape_exp": shape_exp,
+		"looks": looks.duplicate(),
 	})

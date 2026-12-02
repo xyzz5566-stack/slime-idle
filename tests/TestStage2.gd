@@ -328,7 +328,12 @@ func _ready() -> void:
 	var b1: Dictionary = cooking.start_cooking("recipe_slime_jelly")
 	cooking.rush_slot(int(b1["slot"]), true)
 	var br1: Dictionary = cooking.collect_slot(int(b1["slot"]))
-	check("first collect gets full catchup", is_equal_approx(float((br1.get("final_gain", {}) as Dictionary).get("max_hp", 0.0)), 104.5), str((br1.get("final_gain", {}) as Dictionary).get("max_hp", 0.5)))
+	# 配方等級會讓 base_gain 隨製作次數變大（每級 +6%），
+	# 所以後追加成的正確驗法是「final - base 要剛好等於 top10×0.5%」，
+	# 不能像以前一樣把 base 寫死成 12。
+	var base_hp1 := float((br1.get("base_gain", {}) as Dictionary).get("max_hp", 0.0))
+	var final_hp1 := float((br1.get("final_gain", {}) as Dictionary).get("max_hp", 0.0))
+	check("first collect gets full catchup", is_equal_approx(final_hp1 - base_hp1, 92.5), "base=%.2f final=%.2f" % [base_hp1, final_hp1])
 	check("budget consumed by 92.5", is_equal_approx(float(cooking.call("get_weekly_remaining", "max_hp")), 1840.0 - 92.5), str(cooking.call("get_weekly_remaining", "max_hp")))
 
 	# 效率依 exp(-used/budget) 下降：用掉 92.5/1840 → exp(-0.0503) ≈ 0.9510
