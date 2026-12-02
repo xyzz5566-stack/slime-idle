@@ -80,3 +80,16 @@
 - 測試：`tools/run_all_tests.sh`（設 `GODOT` 環境變數）
 - `/tmp` 會被清空，工作目錄需重建
 - 部署：匯出 `build/web` → `deploy/` → 暫存 git 目錄 → push `gh-pages`
+
+## 第 7 批（2026-12-02）：愛心幣確認＋農場／商店
+
+- 新增 `ConfirmModal`（奶油底、深字）＋ `UIBridge.confirm_hearts()` / `UIPage.confirm_hearts()`。
+  全遊戲扣愛心幣前一律二次確認：農地開墾、烹飪台擴充、釣魚道具、造型解鎖、每日月卡、
+  商店兌換、離線雙倍領取。
+- 農場「玩法」頁：建築升級區塊移除（統一在「掛機」分頁）；擴地鈕移除，
+  未開墾格子自己標「未開墾 / 消耗 XX 愛心幣���並可點，買不起會提示差多少。
+- 新增商店頁 `scripts/ui/modules/shop/`，右上第五顆圓鍵；`data/shop.json` 三區。
+- 修 `stage/page.gd` 遺失的 `_refresh()`（改版時被砍，詳情卡整片空白）。
+- 截圖工具：`_scroll_page` 只捲可見的 ScrollContainer（隱藏分頁 size=0 會捲錯），
+  新增 `--confirm=` 拍確認彈窗。
+- 測試 `tools/run_all_tests.sh`：9 套 0 failing。
