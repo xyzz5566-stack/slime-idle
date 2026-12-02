@@ -524,6 +524,9 @@ func get_milestones() -> Array[Dictionary]:
 			"title": str(ms["title"]),
 			"desc": str(ms["desc"]),
 			"reward": (ms["reward"] as Dictionary).duplicate(true),
+			# UI 要用「幾箱」算總量；不帶這個欄位時每一列都會退回 1 箱，
+			# 40／60 分那兩列會顯示成跟 20 分一樣（實際踩過）。
+			"boxes": maxi(1, int(ms.get("boxes", 1))),
 			"reached": score >= int(ms["at"]),
 			"claimed": milestone_claimed.has(str(ms["id"])),
 		})
