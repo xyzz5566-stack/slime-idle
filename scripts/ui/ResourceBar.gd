@@ -199,10 +199,17 @@ func _refresh(inventory: Variant = null) -> void:
 	elif _gm != null:
 		data = _gm.get("inventory")
 
+	var hearts_infinite := _gm != null and bool(_gm.get("unlimited_hearts"))
+
 	for key: String in _labels.keys():
 		var amount := int(data.get(key, 0))
 		var label: Label = _labels[key]
-		label.text = UIStyle.fmt_num(amount)
+		# 測試模式：愛心幣固定 999999，六位數字會把整列撐爆（實測「1.00M」直接
+		# 被右上圓形鍵蓋掉），這裡改印無限符號，一眼就知道是測試模式。
+		if key == "heart_coins" and hearts_infinite:
+			label.text = "∞"
+		else:
+			label.text = UIStyle.fmt_num(amount)
 		# 有量用資源代表色、沒量才淡出：一眼就能看出「哪一項是 0」。
 		var accent := _color_of(key)
 		label.add_theme_color_override("font_color",
@@ -212,4 +219,7 @@ func _refresh(inventory: Variant = null) -> void:
 		chip.visible = show_zero or amount > 0
 
 	# 數字變長（例如 999 → 1.2K）會讓每一項變寬，欄數要跟著重算。
+	# 但 set_text 之後最小尺寸是下一個 frame 才更新，這裡同步量到的還是舊值
+	# （實測：愛心幣 999999 直接擠出畫面右緣、被圓形鍵蓋掉），所以延後再算一次。
 	_update_columns()
+	call_deferred("_update_columns")
