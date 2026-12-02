@@ -134,7 +134,9 @@ func _build_stage_hero() -> Control:
 	card.add_child(box)
 
 	var art_holder := Control.new()
-	art_holder.custom_minimum_size = Vector2(0, 520)
+	# 520 太高：直屏上「出戰」被推到導覽列後面，還要先捲一下才按得到。
+	# 360 剛好放得下關卡圖與詳情卡的表頭，出戰鍵不用捲。
+	art_holder.custom_minimum_size = Vector2(0, 360)
 	art_holder.clip_contents = true
 	box.add_child(art_holder)
 
