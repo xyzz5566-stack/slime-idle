@@ -116,6 +116,9 @@ func _populate() -> void:
 			chip.add_child(name_label)
 
 		var value_label := UIStyle.label("0", 26, accent)
+		# 測試模式下點愛心幣即補滿：方便驗證開墾／商店，不必等每日任務。
+		if key == "heart_coins" and _gm != null and bool(_gm.get("unlimited_hearts")):
+			value_label.gui_input.connect(_on_heart_clicked)
 		chip.add_child(value_label)
 
 		_labels[key] = value_label
@@ -177,6 +180,12 @@ func _short_name(key: String) -> String:
 		"meat": "肉", "leather": "皮革", "honor": "榮譽", "heart_coins": "愛心",
 	}
 	return str(fallback.get(key, key))
+
+
+func _on_heart_clicked(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		if _gm != null:
+			_gm.call("refill_heart_coins")
 
 
 func _on_inventory_changed(inventory: Dictionary) -> void:

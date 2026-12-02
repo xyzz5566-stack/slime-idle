@@ -91,6 +91,7 @@ func _load_tiers() -> void:
 			"cap": clampf(_num(row, "cap", 0.0), 0.0, 1.0),
 			"start": maxi(0, int(_num(row, "start", 0.0))),
 			"scale": maxf(1.0, _num(row, "scale", 300.0)),
+			"pity_depth": maxi(0, int(_num(row, "pity_depth", 0.0))),
 		})
 
 
@@ -151,9 +152,26 @@ func _tier_weight(tier: Dictionary, depth: int) -> float:
 	# +1：第一列（depth 0）也要有基礎權重，否則 start=0 的煤炭在第 0 列會是 0。
 	var over := float(maxi(0, depth + 1 - start))
 	if over <= 0.0:
+		# 保底：即使還沒到 start，只要距離 pity_depth 已近（前 15% 區間）
+		# 就給一個很小的基礎權重，讓「保底深度前必定出現」真的能成立。
+		var pity := int(tier.get("pity_depth", 0))
+		if pity > 0 and depth + 1 >= int(float(pity) * 0.85):
+			# 暖身權重必須小於 cap，否則「越深越好」的單調性會被打破
+			# （星塵 cap 只有 0.008，暖身若給 0.02 反而比深處還多）。
+			return minf(0.02, cap * 0.5)
 		return 0.0
 	var scale := maxf(1.0, float(tier.get("scale", 300.0)))
 	return cap * (1.0 - exp(-over / scale))
+
+
+## 深度 d 應該保底出現的階（pity_depth == d+1 的那一階）；沒有則回空。
+## MiningSystem 會記「每個保底階是否已中過」，沒中過就強制給這階。
+func pity_tier_for_depth(depth: int) -> Dictionary:
+	for t: Dictionary in tiers:
+		var pity := int(t.get("pity_depth", 0))
+		if pity > 0 and depth + 1 == pity:
+			return t
+	return {}
 
 
 ## 依深度擲出一階礦種。rng 可傳入以固定測試結果。
@@ -188,6 +206,16 @@ func tier_for_depth(depth: int) -> Dictionary:
 	if best < 0:
 		return tiers[0] if not tiers.is_empty() else {}
 	return tiers[best]
+
+
+## 依深度列出「還沒到、但已經有保底深度」的階級（UI 顯示用）。
+func pity_tiers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for t: Dictionary in tiers:
+		if int(t.get("pity_depth", 0)) > 0:
+			out.append(t)
+	out.sort_custom(func(a, b): return int(a["pity_depth"]) < int(b["pity_depth"]))
+	return out
 
 
 func tier_by_id(id: String) -> Dictionary:

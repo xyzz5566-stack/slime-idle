@@ -47,6 +47,9 @@ const OFFLINE_MAX_SECONDS: int = 12 * 60 * 60
 const AUTOSAVE_INTERVAL: float = 30.0
 # 時鐘倒退容忍值（秒）：小幅度 NTP 校正不算作弊
 const CLOCK_ROLLBACK_TOLERANCE: float = 60.0
+
+## 測試模式愛心幣存量（data/dev_config.json 的 unlimited_hearts）。
+const HEART_COINS_TEST_CAP: int = 999999
 # 後追機制門檻與係數（可用 balance_config.json 覆寫）
 const RANK_THRESHOLD: int = 50
 const CATCHUP_RATIO: float = 0.8      # rank50 的 80% 作為追趕上限
@@ -162,6 +165,10 @@ var dev_time_offset: float = 0.0
 var dev_log_interval: float = 600.0
 var _dev_log_accum: float = 0.0
 
+## 測試模式：愛心幣無限。由 data/dev_config.json 的 unlimited_hearts 控制，
+## 開啟時可直接點愛心幣補滿；上架前把該欄位改回 false。
+var unlimited_hearts: bool = false
+
 
 # ============================================================================
 # 生命週期
@@ -173,6 +180,7 @@ func _ready() -> void:
 	_load_progression_config()
 	_load_dev_config()
 	_reset_to_defaults()
+	_apply_dev_inventory()
 
 	var loaded := load_game()
 	if loaded:
@@ -186,6 +194,13 @@ func _ready() -> void:
 		# 新遊戲沒有離線收益，可以直接寫回。
 		save_game()
 	_initialized = true
+
+
+## 測試模式的錢包（愛心幣補滿）。放在 reset 之後，才不會被預設值蓋掉。
+func _apply_dev_inventory() -> void:
+	if not unlimited_hearts:
+		return
+	inventory["heart_coins"] = HEART_COINS_TEST_CAP
 
 
 ## 由 UIRoot（場景樹最後一個節點）在啟動後呼叫：此刻所有 autoload 都已 _ready
@@ -321,6 +336,12 @@ func _load_dev_config() -> void:
 	var cfg := read_json_file(DEV_CONFIG_PATH)
 	if cfg.is_empty():
 		return
+
+	unlimited_hearts = bool(cfg.get("unlimited_hearts", false))
+	if unlimited_hearts:
+		# 直接把愛心幣補到上限，方便測試開墾與商店。
+		inventory["heart_coins"] = maxi(int(inventory.get("heart_coins", 0)), HEART_COINS_TEST_CAP)
+		print("[DEV] 測試模式：愛心幣無限（%d）" % HEART_COINS_TEST_CAP)
 
 	dev_time_enabled = bool(cfg.get("enabled", false))
 	dev_time_scale = clampf(_read_number(cfg, "time_scale", 1.0), 1.0, 3600.0)
@@ -1123,6 +1144,13 @@ func spend_resource(resource_key: String, amount: int) -> bool:
 	if amount <= 0:
 		return true
 
+	# 測試模式：愛心幣只驗不扣，確保開墾／商店流程能一路點下去。
+	if unlimited_hearts and resource_key == "heart_coins":
+		inventory["heart_coins"] = HEART_COINS_TEST_CAP
+		_dirty = true
+		inventory_changed.emit(inventory.duplicate(true))
+		return true
+
 	var current := int(inventory.get(resource_key, 0))
 	if current < amount:
 		return false
@@ -1135,8 +1163,20 @@ func spend_resource(resource_key: String, amount: int) -> bool:
 
 func has_resources(costs: Dictionary) -> bool:
 	for key: Variant in costs.keys():
+		if unlimited_hearts and str(key) == "heart_coins":
+			continue
 		if int(inventory.get(str(key), 0)) < int(_read_number(costs, key, 0.0)):
 			return false
+	return true
+
+
+## 點愛心幣補滿（測試模式用；非測試模式回 false）。
+func refill_heart_coins() -> bool:
+	if not unlimited_hearts:
+		return false
+	inventory["heart_coins"] = HEART_COINS_TEST_CAP
+	_dirty = true
+	inventory_changed.emit(inventory.duplicate(true))
 	return true
 
 
@@ -1458,6 +1498,10 @@ func _apply_save_data(data: Dictionary) -> void:
 			inventory_dict = db.call("migrate_legacy", inventory_dict) as Dictionary
 		for key: String in inventory.keys():
 			inventory[key] = maxi(0, int(_read_number(inventory_dict, key, float(inventory[key]))))
+
+	# 測試模式：讀檔不能把愛心幣蓋回舊值（否則開墾又會點不動）。
+	if unlimited_hearts:
+		inventory["heart_coins"] = HEART_COINS_TEST_CAP
 
 	var cosmetics_data: Variant = data.get("cosmetics", {})
 	if typeof(cosmetics_data) == TYPE_DICTIONARY:

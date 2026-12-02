@@ -55,6 +55,12 @@ var crop_base_cost_crops: float = 1.6
 
 var crops: Array[Dictionary] = []           ## 依 JSON 順序
 var crop_by_id: Dictionary = {}             ## id -> Dictionary
+
+## 種子商店（data/homestead.json 的 seed_shop 區塊）。
+## 種子本身是資源 id（seed_<crop_id>），種植時先扣種子、沒有才扣金幣。
+var seed_gold_price_mult: float = 1.1
+var seed_exchange_in: int = 3
+var seed_exchange_out: int = 1
 var buildings: Array[Dictionary] = []       ## 定義
 var building_by_id: Dictionary = {}         ## id -> 定義
 var collect_cap_hours: float = 12.0
@@ -143,6 +149,7 @@ func _load_config() -> void:
 				"tier": tier_id,
 				"seed_cost": _dict(c, "seed_cost"),
 				"yield": _dict(c, "yield"),
+				"seed_id": str(c.get("seed_id", "seed_" + str(c.get("id", "")))),
 			}
 			if str(entry["id"]).is_empty():
 				continue
@@ -174,6 +181,11 @@ func _load_config() -> void:
 
 	var col: Dictionary = _dict(cfg, "collect")
 	collect_cap_hours = maxf(0.1, _num(col, "cap_hours", 12.0))
+
+	var shop: Dictionary = _dict(cfg, "seed_shop")
+	seed_gold_price_mult = maxf(0.0, _num(shop, "gold_price_mult", seed_gold_price_mult))
+	seed_exchange_in = maxi(1, int(_num(shop, "exchange_in", float(seed_exchange_in))))
+	seed_exchange_out = maxi(1, int(_num(shop, "exchange_out", float(seed_exchange_out))))
 
 	_load_crop_level_config(cfg)
 	_load_auto_config(cfg)
@@ -391,9 +403,11 @@ func can_plant(index: int, crop_id: String) -> Dictionary:
 	if get_level() < int(crop["unlock_level"]):
 		return {"ok": false, "reason": "家園等級不足（需 %d）" % int(crop["unlock_level"])}
 
-	var cost: Dictionary = crop["seed_cost"] as Dictionary
-	if _gm != null and not bool(_gm.call("has_resources", cost)):
-		return {"ok": false, "reason": "種子成本不足"}
+	# 有種子就吃種子（戰鬥／商店取得），沒種子才回到金幣成本。
+	if _gm != null and int((_gm.get("inventory") as Dictionary).get(str(crop["seed_id"]), 0)) <= 0:
+		var cost: Dictionary = crop["seed_cost"] as Dictionary
+		if not bool(_gm.call("has_resources", cost)):
+			return {"ok": false, "reason": "沒有種子，金幣也不足"}
 
 	return {"ok": true}
 
@@ -404,11 +418,9 @@ func plant(index: int, crop_id: String) -> Dictionary:
 		return check
 
 	var crop: Dictionary = crop_by_id[crop_id] as Dictionary
-	var cost: Dictionary = crop["seed_cost"] as Dictionary
 	if _gm != null:
-		for key: Variant in cost.keys():
-			if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
-				return {"ok": false, "reason": "資源不足"}
+		if not _consume_seed_or_gold(crop):
+			return {"ok": false, "reason": "資源不足"}
 
 	var ready_at := _now() + float(crop["grow_minutes"]) * 60.0
 	plots[index] = {"crop_id": crop_id, "ready_at": ready_at}
@@ -416,6 +428,121 @@ func plant(index: int, crop_id: String) -> Dictionary:
 	crops_changed.emit()
 	homestead_changed.emit()
 	return {"ok": true, "ready_at": ready_at}
+
+
+## 種一格的實際扣款：優先扣該作物種子，沒有種子才扣金幣。
+func _consume_seed_or_gold(crop: Dictionary) -> bool:
+	if _gm == null:
+		return true
+	var seed_id := str(crop.get("seed_id", ""))
+	if not seed_id.is_empty() and int((_gm.get("inventory") as Dictionary).get(seed_id, 0)) > 0:
+		return bool(_gm.call("spend_resource", seed_id, 1))
+	var cost: Dictionary = crop.get("seed_cost", {}) as Dictionary
+	for key: Variant in cost.keys():
+		if not bool(_gm.call("spend_resource", str(key), int(cost[key]))):
+			return false
+	return true
+
+
+## 一鍵種滿：把所有空地都種上指定作物，種子不足就種到用完／金幣不足為止。
+## 回傳 {ok, planted, crop, reason?}。
+func plant_all(crop_id: String) -> Dictionary:
+	if not crop_by_id.has(crop_id):
+		return {"ok": false, "reason": "未知作物", "planted": 0}
+	if get_level() < int((crop_by_id[crop_id] as Dictionary)["unlock_level"]):
+		return {"ok": false, "reason": "家園等級不足", "planted": 0}
+
+	var planted := 0
+	var last_reason := ""
+	for i in range(plots.size()):
+		if get_plot_state(i) != PLOT_EMPTY:
+			continue
+		var check := can_plant(i, crop_id)
+		if not bool(check.get("ok", false)):
+			last_reason = str(check.get("reason", "無法種植"))
+			break
+		var result := plant(i, crop_id)
+		if not bool(result.get("ok", false)):
+			last_reason = str(result.get("reason", "無法種植"))
+			break
+		planted += 1
+
+	return {
+		"ok": planted > 0,
+		"planted": planted,
+		"crop": str((crop_by_id[crop_id] as Dictionary).get("name", crop_id)),
+		"reason": last_reason,
+	}
+
+
+## 收成後會拿到的資源摘要（給種子卡片顯示「收成後產出」）。
+func get_crop_output_text(crop_id: String) -> String:
+	if not crop_by_id.has(crop_id):
+		return ""
+	var crop: Dictionary = crop_by_id[crop_id] as Dictionary
+	var mult := get_crop_yield_mult(crop_id)
+	var parts: Array[String] = []
+	for key: Variant in (crop.get("yield", {}) as Dictionary).keys():
+		var amount := maxi(1, int(round(float(int((crop["yield"] as Dictionary)[key])) * mult)))
+		parts.append("%s ×%d" % [_resource_short(str(key)), amount])
+	return "　".join(parts)
+
+
+func _resource_short(key: String) -> String:
+	# ResourceNames 是 class_name 的靜態工具（不是 autoload），直接呼叫。
+	return ResourceNames.short(key)
+
+
+# ============================================================================
+# 種子商店
+# ============================================================================
+
+## 種子金幣直購價（親民定價，確保休閒玩家不會缺種子）。
+func get_seed_gold_price(crop_id: String) -> int:
+	if not crop_by_id.has(crop_id):
+		return -1
+	var crop: Dictionary = crop_by_id[crop_id] as Dictionary
+	var base := int((crop.get("seed_cost", {}) as Dictionary).get("gold", 0))
+	return maxi(1, int(round(float(base) * seed_gold_price_mult)))
+
+
+## 金幣買一個種子。回傳 {ok, paid}。
+func buy_seed(crop_id: String, count: int = 1) -> Dictionary:
+	if not crop_by_id.has(crop_id):
+		return {"ok": false, "reason": "未知作物"}
+	if get_level() < int((crop_by_id[crop_id] as Dictionary)["unlock_level"]):
+		return {"ok": false, "reason": "家園等級不足"}
+	var price := get_seed_gold_price(crop_id) * maxi(1, count)
+	if _gm == null or not bool(_gm.call("spend_resource", "gold", price)):
+		return {"ok": false, "reason": "金幣不足"}
+	_gm.call("add_resource_from", "homestead", str((crop_by_id[crop_id] as Dictionary)["seed_id"]), maxi(1, count))
+	crops_changed.emit()
+	return {"ok": true, "paid": price}
+
+
+## 種子兌換：把 N 個「A 作物種子」換成 1 個「下一階作物種子」。
+## 讓刷關溢出的低階種子有地方去。
+func get_next_crop_id(crop_id: String) -> String:
+	for i in range(crops.size() - 1):
+		if str(crops[i]["id"]) == crop_id:
+			return str(crops[i + 1]["id"])
+	return ""
+
+
+func exchange_seeds(from_crop_id: String) -> Dictionary:
+	var to_crop_id := get_next_crop_id(from_crop_id)
+	if to_crop_id.is_empty() or not crop_by_id.has(from_crop_id):
+		return {"ok": false, "reason": "最高階種子不能兌換"}
+	if get_level() < int((crop_by_id[to_crop_id] as Dictionary)["unlock_level"]):
+		return {"ok": false, "reason": "家園等級不足，還沒解鎖下一階"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var from_seed := str((crop_by_id[from_crop_id] as Dictionary)["seed_id"])
+	if not bool(_gm.call("spend_resource", from_seed, seed_exchange_in)):
+		return {"ok": false, "reason": "低階種子不足（需 %d 個）" % seed_exchange_in}
+	_gm.call("add_resource_from", "homestead", str((crop_by_id[to_crop_id] as Dictionary)["seed_id"]), seed_exchange_out)
+	crops_changed.emit()
+	return {"ok": true, "to": to_crop_id}
 
 
 func harvest(index: int) -> Dictionary:

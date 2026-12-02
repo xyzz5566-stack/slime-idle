@@ -1,5 +1,8 @@
 extends UIPage
 
+## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
+const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
+
 ## ============================================================================
 ## mine/page.gd — 挖礦頁模組
 ##
@@ -25,6 +28,8 @@ var _drill_label: Label = null
 
 var _stats_label: Label = null
 var _help_btn: Button = null
+var _depth_label: Label = null
+var _depth_sub: Label = null
 
 var _mode: String = "dig"
 
@@ -34,6 +39,7 @@ func _build_body() -> void:
 
 	build_header()
 
+	_build_depth_card()
 	_build_energy_card()
 	_build_grid_card()
 	_build_mode_row()
@@ -43,6 +49,43 @@ func _build_body() -> void:
 	# 礦坑／地圖都是固定高度大區塊，小螢幕上整頁會超出可視高度，
 	# 改成可捲動才不會被底部導覽列蓋住。
 	enable_scroll()
+
+
+# ---------------------------------------------------------------------------
+# 深度（最顯眼的位置）
+# ---------------------------------------------------------------------------
+
+## 深度是玩家唯一在追的數字（換鎬子、換礦種都看它），所以放在礦坑正上方
+## 大字顯示；原本縮在頁尾小字，挖了半天不知道自己多深。
+func _build_depth_card() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	card.add_child(box)
+
+	_depth_label = UIStyle.title("0 m", 96, UIStyle.GOLD)
+	_depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_depth_label)
+
+	_depth_sub = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
+	_depth_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_depth_sub)
+
+
+func _refresh_depth() -> void:
+	if _depth_label == null or _mining == null:
+		return
+	var depth := int(_mining.call("get_deepest_dug"))
+	_depth_label.text = "%d m" % depth
+	var tier: Dictionary = _mining.call("current_tier") as Dictionary
+	var tier_name := str(tier.get("name", "礦脈"))
+	var deepest := int(_mining.call("get_max_depth_reached"))
+	if deepest > 0:
+		_depth_sub.text = "最深 %d m　·　目前礦脈：%s" % [maxi(deepest, depth), tier_name]
+	else:
+		_depth_sub.text = "目前礦脈：%s" % tier_name
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +289,7 @@ func _connect_signals() -> void:
 func _on_mining_changed() -> void:
 	if _grid != null:
 		_grid.queue_redraw()
+	_refresh_depth()
 	_refresh_stats_only()
 
 
@@ -259,6 +303,7 @@ func _on_tools_changed(_counts: Dictionary) -> void:
 
 func _refresh() -> void:
 	_restyle_modes()
+	_refresh_depth()
 	_refresh_energy()
 	_refresh_tools()
 	_refresh_stats_only()
@@ -301,10 +346,8 @@ func _refresh_tools() -> void:
 func _refresh_stats_only() -> void:
 	if _mining == null or _stats_label == null:
 		return
-	var deepest := int(_mining.call("get_max_depth_reached"))
 	var total_ore := int(_mining.call("get_total_ore_mined"))
-	var depth_text := "尚未開挖" if deepest <= 0 else "最深 %d m" % deepest
-	_stats_label.text = "%s　·　累計礦石 %s" % [depth_text, UIStyle.fmt_num(total_ore)]
+	_stats_label.text = "累計礦石 %s" % UIStyle.fmt_num(total_ore)
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +358,7 @@ func _on_cell_pressed(x: int, y: int) -> void:
 	if _mining == null:
 		return
 
+	var spot := _cell_spot(x, y)
 	match _mode:
 		"dig":
 			var result: Dictionary = _mining.call("dig_cell", x, y) as Dictionary
@@ -322,13 +366,16 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				toast(str(result.get("reason", "無法挖掘")))
 				return
 			var cell_id := str(result.get("cell", ""))
+			var tier_name := str(result.get("tier_name", ""))
+			var tier_color := str(result.get("tier_color", ""))
 			if cell_id == "dirt":
-				pass  # 泥土本來就沒有產出，不用提示
+				_float_at(spot, "挖開", Color("#9aa7b4"), 24)
 			elif cell_id == "hard_rock":
-				toast("硬岩石 · 耗 3 下")
-				_report_gain(result.get("gained", {}))
-			else:
-				_report_gain(result.get("gained", {}))
+				_float_at(spot, "硬岩 ×3", Color("#d4d4d8"), 24)
+			if not tier_name.is_empty():
+				# 直接寫「+1 藍晶礦」：玩家要知道挖到的是哪一種礦，不是「+1 礦石」。
+				var color := Color(tier_color) if not tier_color.is_empty() else UIStyle.GOLD
+				_float_at(spot, "+%d %s" % [int(result.get("gained", {}).get("ore", 0)), tier_name], color, 28)
 			if _grid != null:
 				_grid.queue_redraw()
 		"bomb":
@@ -336,14 +383,48 @@ func _on_cell_pressed(x: int, y: int) -> void:
 			if not bool(result.get("ok", false)):
 				toast(str(result.get("reason", "無法使用炸彈")))
 				return
+			_float_cells(result.get("cell_gains", []))
 			_report_gain(result.get("gained", {}))
 		"drill":
 			var result: Dictionary = _mining.call("use_drill", x) as Dictionary
 			if not bool(result.get("ok", false)):
 				toast(str(result.get("reason", "無法使用鑽頭")))
 				return
+			_float_cells(result.get("cell_gains", []))
 			_report_gain(result.get("gained", {}))
 	_refresh()
+
+
+## 格子的本地座標（給飄字定位）；拿不到就回 (-1,-1)。
+func _cell_spot(x: int, y: int) -> Vector2:
+	if _grid == null or not _grid.has_method("cell_center"):
+		return Vector2(-1, -1)
+	var spot: Vector2 = _grid.call("cell_center", x, y)
+	return spot
+
+
+## 在格子上方飄「+N 礦名」，顏色跟礦種一致。
+func _float_at(spot: Vector2, text: String, color: Color, font_size: int = 28) -> void:
+	if _grid == null or spot.x < 0.0:
+		return
+	FloatTextScript.spawn(_grid, spot, text, color, font_size)
+
+
+## 炸彈／鑽頭一次打很多格：只挑有產出的格飄字（全飄會糊成一片）。
+func _float_cells(cell_gains: Variant) -> void:
+	if typeof(cell_gains) != TYPE_ARRAY:
+		return
+	var shown := 0
+	for entry: Variant in (cell_gains as Array):
+		if shown >= 5:
+			break
+		var row: Array = entry as Array
+		if row.size() < 5:
+			continue
+		var spot := _cell_spot(int(row[0]), int(row[1]))
+		var color := Color(str(row[4])) if not str(row[4]).is_empty() else UIStyle.GOLD
+		_float_at(spot, "+%d %s" % [int(row[2]), str(row[3])], color, 24)
+		shown += 1
 
 
 func _report_gain(gained: Variant) -> void:

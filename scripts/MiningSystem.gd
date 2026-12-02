@@ -62,6 +62,9 @@ var max_depth_reached: int = 0
 var pickaxe_tiers: Array[Dictionary] = []
 ## 歷史累計挖到的礦石（掛機頁顯示）。
 var total_ore_mined: int = 0
+## 保底進度：tier_id -> true 表示這一階的「保底深度」已經兌現過了。
+## 每階只保底一次（pity_depth 那一列），否則深層就變成無限白給。
+var pity_hit: Dictionary = {}
 
 var width: int = 7
 ## 名義上的深度上限，只做陣列保護；實際上玩家永遠挖不到（無限深）。
@@ -615,6 +618,22 @@ func cell_is_obsidian(x: int, y: int) -> bool:
 	return str(c.get("id", "")) == "obsidian"
 
 
+## 給 UI 用：這一格的礦種（沒有產出回空 dict）。
+func cell_tier(x: int, y: int) -> Dictionary:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return {}
+	return info.get("tier", {}) as Dictionary
+
+
+## 給 UI 用：這一格會不會產礦。
+func cell_yields(x: int, y: int) -> bool:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return false
+	return bool((info.get("cell", {}) as Dictionary).get("yield", false))
+
+
 ## 給 UI 用：這一格顯示的顏色（稀有度顏色 or 格子顏色）。
 func cell_color(x: int, y: int) -> String:
 	var info := cell_at(x, y)
@@ -710,13 +729,20 @@ func dig_cell(x: int, y: int) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var tier_id := ""
+	var tier: Dictionary = {}
 	if bool(cell.get("yield", false)):
-		var tier: Dictionary = info.get("tier", {}) as Dictionary
+		tier = info.get("tier", {}) as Dictionary
+		# 保底：該階的保底深度到了卻還沒中過，這一格強制給這階。
+		var forced := _pity_due(y, tier)
+		if not forced.is_empty():
+			tier = forced
 		if not tier.is_empty():
 			tier_id = str(tier.get("id", ""))
 			var amount := maxi(1, int(tier.get("ore", 1)))
 			gained["ore"] = amount
 			total_ore_mined += amount
+			if not tier_id.is_empty():
+				pity_hit[tier_id] = true
 			_apply_gain(gained)
 
 	_tick_tool_gain(1, 0)
@@ -729,9 +755,30 @@ func dig_cell(x: int, y: int) -> Dictionary:
 		"gained": gained,
 		"cell": cell_id,
 		"tier": tier_id,
+		"tier_name": str(tier.get("name", "")),
+		"tier_color": str(tier.get("color", "")),
 		"cells": [[x, y]],
 		"scrolled": scrolled,
 	}
+
+
+## 這一列是否應該觸發某階的保底；回傳要強制替換的 tier（沒有就回空）。
+## 條件：該階尚未保底過、深度剛好跨過 pity_depth，且現在抽到的比它低。
+func _pity_due(depth: int, rolled: Dictionary) -> Dictionary:
+	var md := _mine_data()
+	if md == null:
+		return {}
+	var due: Dictionary = md.call("pity_tier_for_depth", depth) as Dictionary
+	if due.is_empty():
+		return {}
+	var due_id := str(due.get("id", ""))
+	if due_id.is_empty() or bool(pity_hit.get(due_id, false)):
+		return {}
+	var rolled_id := str(rolled.get("id", ""))
+	if rolled_id == due_id:
+		pity_hit[due_id] = true
+		return {}
+	return due
 
 
 ## 只要推進列有任何一格被挖開，就把視窗往下推一列並清掉最上面那列紀錄。
@@ -815,6 +862,7 @@ func use_bomb(x: int, y: int) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var cleared: Array = []
+	var cell_gains: Array = []   ## [[x,y,ore,tier_name,tier_color], ...] 給 UI 飄字
 	var hit_special := false
 	if _special_cells.is_empty():
 		_special_cells = _load_special_cells()
@@ -834,10 +882,15 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		if str(cell.get("id", "")) in _special_cells:
 			hit_special = true
 		if bool(cell.get("yield", false)):
-			var tier: Dictionary = info.get("tier", {}) as Dictionary
+			var tier: Dictionary = _pity_due(ty, info.get("tier", {}) as Dictionary)
+			if tier.is_empty():
+				tier = info.get("tier", {}) as Dictionary
+			if not tier.is_empty():
+				pity_hit[str(tier.get("id", ""))] = true
 			var amount := maxi(1, int(tier.get("ore", 1)))
 			gained["ore"] = int(gained.get("ore", 0)) + amount
 			total_ore_mined += amount
+			cell_gains.append([tx, ty, amount, str(tier.get("name", "")), str(tier.get("color", ""))])
 		dug["%d,%d" % [tx, ty]] = true
 		cleared.append([tx, ty])
 
@@ -857,6 +910,7 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		"ok": true,
 		"gained": gained,
 		"cells": cleared,
+		"cell_gains": cell_gains,
 		"remaining": int(tool_counts["bomb"]),
 	}
 
@@ -911,6 +965,7 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 
 	var gained: Dictionary = {}
 	var cleared: Array = []
+	var cell_gains: Array = []
 	for i in range(drill_depth):
 		var y := start_y + i
 		if y > bottom_row():
@@ -922,10 +977,15 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 			break
 		var cell: Dictionary = info.get("cell", {}) as Dictionary
 		if bool(cell.get("yield", false)):
-			var tier: Dictionary = info.get("tier", {}) as Dictionary
+			var tier: Dictionary = _pity_due(y, info.get("tier", {}) as Dictionary)
+			if tier.is_empty():
+				tier = info.get("tier", {}) as Dictionary
+			if not tier.is_empty():
+				pity_hit[str(tier.get("id", ""))] = true
 			var amount := maxi(1, int(tier.get("ore", 1)))
 			gained["ore"] = int(gained.get("ore", 0)) + amount
 			total_ore_mined += amount
+			cell_gains.append([x, y, amount, str(tier.get("name", "")), str(tier.get("color", ""))])
 		dug["%d,%d" % [x, y]] = true
 		cleared.append([x, y])
 
@@ -939,6 +999,7 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 		"ok": true,
 		"gained": gained,
 		"cells": cleared,
+		"cell_gains": cell_gains,
 		"remaining": int(tool_counts["drill"]),
 	}
 
@@ -1072,6 +1133,12 @@ func _restore_from_save() -> void:
 	max_depth_reached = maxi(0, int(_num(section, "max_depth", float(get_deepest_dug() + 1))))
 	total_ore_mined = maxi(0, int(_num(section, "total_ore", 0.0)))
 
+	pity_hit.clear()
+	var saved_pity: Variant = section.get("pity", {})
+	if typeof(saved_pity) == TYPE_DICTIONARY:
+		for key: Variant in (saved_pity as Dictionary).keys():
+			pity_hit[str(key)] = bool((saved_pity as Dictionary)[key])
+
 	_digs_since_tool = maxi(0, int(_num(section, "digs_since_tool", 0.0)))
 	_rows_since_tool = maxi(0, int(_num(section, "rows_since_tool", 0.0)))
 
@@ -1132,6 +1199,7 @@ func _push_save_section() -> void:
 		"dug": dug_list,
 		"max_depth": max_depth_reached,
 		"total_ore": total_ore_mined,
+		"pity": pity_hit.duplicate(),
 		"digs_since_tool": _digs_since_tool,
 		"rows_since_tool": _rows_since_tool,
 		"energy": energy,

@@ -66,12 +66,18 @@ func _finish() -> void:
 
 func _test_registry() -> void:
 	var ids: Array = db.call("all_ids") as Array
-	# 10 種基礎資源 + 8 種跨系統稀有掉落物（各玩法 2 種）。
-	check("註冊了 18 種資源（含稀有掉落物）", ids.size() == 18, str(ids))
+	# 10 種基礎資源 + 8 種跨系統稀有掉落物 + 8 種作物種子。
+	check("註冊了 26 種資源（含稀有物與種子）", ids.size() == 26, str(ids))
 	for expected: String in ["gold", "ore", "fish", "crops", "dish", "meat", "leather", "honor", "heart_coins", "war_token",
 			"monster_essence", "crown_shard", "deep_fish_oil", "golden_scale",
 			"salt_crystal", "magma_core", "mutant_fruit", "herb_leaf"]:
 		check("有 %s" % expected, ids.has(expected), str(ids))
+
+	for seed_id: String in ["seed_wheat", "seed_carrot", "seed_berry", "seed_pumpkin",
+			"seed_golden_melon", "seed_starfruit", "seed_moonflower", "seed_world_tree_fruit"]:
+		check("有 %s" % seed_id, ids.has(seed_id), str(ids))
+	check("種子屬於農場", str(db.call("domain_of", "seed_wheat")) == "homestead")
+	check("種子不可賣（不會被市集一鍵賣掉）", int(db.call("sell_price_of", "seed_wheat")) == 0)
 
 	check("ore 屬於礦坑", str(db.call("domain_of", "ore")) == "mining")
 	check("fish 屬於釣魚", str(db.call("domain_of", "fish")) == "fishing")

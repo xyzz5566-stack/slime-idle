@@ -21,6 +21,10 @@ func _ready() -> void:
 
 	check("autoloads exist", gm != null and cooking != null and stage != null)
 
+	# 本套要驗「資源不足」的拒絕路徑；測試模式的無限愛心幣會讓所有愛心檢查放行，
+	# 先在這裡關掉，測完不影響其他套件（每個 suite 都是獨立進程）。
+	gm.set("unlimited_hearts", false)
+
 	# ---------- 資料載入 ----------
 	# 關卡數會隨內容增加，驗「至少 5 關」而不是寫死，避免每次加關卡就誤報。
 	check("stages loaded", stage.get_stage_count() >= 5, str(stage.get_stage_count()))

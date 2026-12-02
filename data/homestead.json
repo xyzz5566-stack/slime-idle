@@ -17,7 +17,9 @@
       "yield": {
         "crops": 5
       },
-      "_comment": "5 分鐘段的練功作物：金幣換農作，效率最低但不用等。"
+      "_comment": "5 分鐘段的練功作物：金幣換農作，效率最低但不用等。",
+      "grow_minutes": 5,
+      "seed_id": "seed_wheat"
     },
     {
       "id": "carrot",
@@ -29,7 +31,9 @@
       },
       "yield": {
         "crops": 16
-      }
+      },
+      "grow_minutes": 15,
+      "seed_id": "seed_carrot"
     },
     {
       "id": "berry",
@@ -41,7 +45,9 @@
       },
       "yield": {
         "crops": 40
-      }
+      },
+      "grow_minutes": 30,
+      "seed_id": "seed_berry"
     },
     {
       "id": "pumpkin",
@@ -54,7 +60,9 @@
       "yield": {
         "crops": 100
       },
-      "_comment": "1 小時＝效率 100%，是整條曲線的中心；想穩穩賺就種這個。"
+      "_comment": "1 小時＝效率 100%，是整條曲線的中心；想穩穩賺就種這個。",
+      "grow_minutes": 60,
+      "seed_id": "seed_pumpkin"
     },
     {
       "id": "golden_melon",
@@ -66,7 +74,9 @@
       },
       "yield": {
         "crops": 250
-      }
+      },
+      "grow_minutes": 120,
+      "seed_id": "seed_golden_melon"
     },
     {
       "id": "starfruit",
@@ -78,7 +88,9 @@
       },
       "yield": {
         "crops": 560
-      }
+      },
+      "grow_minutes": 240,
+      "seed_id": "seed_starfruit"
     },
     {
       "id": "moonflower",
@@ -90,7 +102,9 @@
       },
       "yield": {
         "crops": 1200
-      }
+      },
+      "grow_minutes": 480,
+      "seed_id": "seed_moonflower"
     },
     {
       "id": "world_tree_fruit",
@@ -103,7 +117,9 @@
       "yield": {
         "crops": 2400
       },
-      "_comment": "最高階：12 小時，效率 81% 但總量接近 1 小時的 9.7 倍。"
+      "_comment": "最高階：12 小時，效率 81% 但總量接近 1 小時的 9.7 倍。",
+      "grow_minutes": 720,
+      "seed_id": "seed_world_tree_fruit"
     }
   ],
   "buildings": [
@@ -215,5 +231,11 @@
     "base_cost_gold": 3.0,
     "base_cost_crops": 1.6,
     "_cost_comment": "升到等級 N 的價格 = 該作物基礎收成 × 係數 × cost_growth^(N-1)；只花金幣與農作。"
+  },
+  "seed_shop": {
+    "_comment": "種子商店：金幣直購價＝作物成熟產值換算（約 1.1 倍種子成本），保證休閒玩家不缺種子。",
+    "gold_price_mult": 1.1,
+    "exchange_in": 3,
+    "exchange_out": 1
   }
 }

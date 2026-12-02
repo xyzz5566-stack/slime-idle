@@ -125,6 +125,16 @@ func _update_preview(x: int, y: int) -> void:
 			_preview_cells.append(Vector2i(x, ty2))
 
 
+## 某一格在本地座標的中央（飄字用）。格子不在視窗內就回 (-1,-1)。
+func cell_center(x: int, y: int) -> Vector2:
+	if _cell_size <= 0.0:
+		_recalc_layout()
+	var cy := y - _top()
+	if cy < 0 or cy >= _rows():
+		return Vector2(-1, -1)
+	return _origin + Vector2((float(x) + 0.5) * _cell_size, (float(cy) + 0.5) * _cell_size)
+
+
 func _cell_at(pos: Vector2) -> Vector2i:
 	if _cell_size <= 0.0:
 		return Vector2i(-1, -1)
@@ -188,15 +198,7 @@ func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 	if state == reachable_state:
 		draw_rect(inset, COLOR_REACHABLE.lerp(tint, 0.35), true)
 		draw_rect(inset, tint.lightened(0.15), false, 3.0)
-		var c := inset.get_center()
-		var r := _cell_size * 0.12
-		draw_colored_polygon(
-			PackedVector2Array([
-				c + Vector2(0, -r), c + Vector2(r, 0),
-				c + Vector2(0, r), c + Vector2(-r, 0),
-			]),
-			tint
-		)
+		_draw_ore_mark(inset, tint, x, y)
 		if is_obsidian:
 			_draw_cross(inset, Color("#ef4444"))
 	else:
@@ -204,9 +206,46 @@ func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 		if is_obsidian:
 			draw_rect(inset, COLOR_OBSIDIAN, true)
 			_draw_cross(inset, Color("#64748b"))
+		elif bool(system.call("cell_yields", x, y)):
+			# 深處（不可挖）也把礦脈顏色畫小一點：玩��看得到下一段有什麼，
+			# 才會有「再往下挖就會拿到藍晶」的期待。
+			_draw_ore_mark(inset, tint, x, y, 0.55)
 
 	if selected.x == x and selected.y == y:
 		draw_rect(inset, Color("#ffd166"), false, 3.0)
+
+
+## 礦石標記：菱形 + 稀有度字樣（N/R/E/C/L），讓玩家一眼分辨礦種。
+func _draw_ore_mark(inset: Rect2, tint: Color, x: int, y: int, scale: float = 1.0) -> void:
+	var c := inset.get_center()
+	var r := _cell_size * 0.14 * scale
+	draw_colored_polygon(
+		PackedVector2Array([
+			c + Vector2(0, -r), c + Vector2(r, 0),
+			c + Vector2(0, r), c + Vector2(-r, 0),
+		]),
+		tint
+	)
+	# 亮色礦（金、星塵）在深底上要有描邊才看得出輪廓。
+	if tint.get_luminance() > 0.55:
+		draw_polyline(
+			PackedVector2Array([
+				c + Vector2(0, -r), c + Vector2(r, 0),
+				c + Vector2(0, r), c + Vector2(-r, 0), c + Vector2(0, -r),
+			]),
+			Color(0, 0, 0, 0.45), 2.0
+		)
+
+	var tier: Dictionary = {}
+	if system != null and system.has_method("cell_tier"):
+		tier = system.call("cell_tier", x, y) as Dictionary
+	var rarity := str(tier.get("rarity", ""))
+	if rarity.is_empty():
+		return
+	var font := UIStyle.get_font()
+	var fs := int(maxf(14.0, _cell_size * 0.20))
+	var text_pos := c + Vector2(-_cell_size * 0.5, _cell_size * 0.42)
+	draw_string(font, text_pos, rarity, HORIZONTAL_ALIGNMENT_CENTER, _cell_size, fs, tint.lightened(0.25))
 
 
 ## 破壞範圍預覽：疊在格子上方的半透明色塊 + 外框。

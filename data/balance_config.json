@@ -30,5 +30,11 @@
     "incoming_damage_factor": 1.0,
     "_offline_comment": "離線戰鬥不再掃蕩單一關卡。每個已解鎖且打得贏的關卡，各自依 data/stages.json 的 offline_per_hour 提供基礎產出；金幣仍只由戰鬥產出。"
   },
-  "_offline_rates_comment": "離線不再直接發金幣（金幣唯一來源是戰鬥）。這裡只留擴充位；離線金幣由 GameManager._offline_battle_sweep() 用關卡掉落表推算，各區塊資源由各自的 process_offline_time() 結算。"
+  "_offline_rates_comment": "離線不再直接發金幣（金幣唯一來源是戰鬥）。這裡只留擴充位；離線金幣由 GameManager._offline_battle_sweep() 用關卡掉落表推算，各區塊資源由各自的 process_offline_time() 結算。",
+  "battle_energy": {
+    "_comment": "戰鬥體力：每場消耗 1 點，8 小時回滿；輸出顯示在戰鬥頁頂部。",
+    "max": 30,
+    "refill_hours": 8.0,
+    "cost_per_fight": 1
+  }
 }

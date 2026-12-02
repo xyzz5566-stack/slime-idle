@@ -189,6 +189,86 @@
       "sell_price": 0,
       "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
       "icon": "res://assets/icons/rare/herb_leaf.png"
+    },
+    {
+      "id": "seed_wheat",
+      "name": "小麥種子",
+      "short": "小麥種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_carrot",
+      "name": "胡蘿蔔種子",
+      "short": "胡蘿蔔種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_berry",
+      "name": "莓果種子",
+      "short": "莓果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_pumpkin",
+      "name": "南瓜種子",
+      "short": "南瓜種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_golden_melon",
+      "name": "黃金瓜種子",
+      "short": "黃金瓜種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_starfruit",
+      "name": "星星果種子",
+      "short": "星星果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_moonflower",
+      "name": "月光花種子",
+      "short": "月光花種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_world_tree_fruit",
+      "name": "世界樹之果種子",
+      "short": "世界樹之果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
     }
   ],
   "legacy_map": {

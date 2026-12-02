@@ -4,10 +4,12 @@
     "enabled": "true 才會啟用虛擬時鐘；false 時完全走系統真實時間",
     "log_interval_seconds": "每累積多少遊戲秒印一行狀態（除錯用）",
     "time_scale": "1 真實秒 = N 遊戲秒。2 = 兩倍速，60 = 一分鐘當一小時",
-    "warp_seconds": "啟動瞬間往前跳幾秒（一次性），用來直接跳到「掛機 8 小時後」的狀態"
+    "warp_seconds": "啟動瞬間往前跳幾秒（一次性），用來直接跳到「掛機 8 小時後」的狀態",
+    "unlimited_hearts": "true 時愛心幣視為無限（不扣除、檢查一律通過），方便測試開墾與商店"
   },
   "_sim_comment": "headless 模擬器 tools/sim/sim.gd 的參數，不影響遊戲本體",
   "enabled": false,
+  "unlimited_hearts": true,
   "log_interval_seconds": 600.0,
   "sim": {
     "auto_dig": false,

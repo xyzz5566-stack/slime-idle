@@ -6,62 +6,70 @@
       "id": "coal",
       "rarity": "N",
       "name": "煤炭",
-      "color": "#6b7280",
+      "color": "#9aa7b4",
       "ore": 1,
-      "cap": 0.22,
+      "cap": 0.24,
       "start": 0,
-      "scale": 240
+      "scale": 200,
+      "pity_depth": 1
     },
     {
       "id": "iron",
       "rarity": "R",
-      "name": "鐵礦",
-      "color": "#9aa7b4",
-      "ore": 5,
-      "cap": 0.14,
-      "start": 50,
-      "scale": 260
+      "name": "藍晶礦",
+      "color": "#4fb3d9",
+      "ore": 2,
+      "cap": 0.18,
+      "start": 4,
+      "scale": 180,
+      "pity_depth": 15
     },
     {
       "id": "gold_ore",
-      "rarity": "SR",
+      "rarity": "C",
       "name": "金礦",
       "color": "#ffd166",
-      "ore": 8,
-      "cap": 0.08,
-      "start": 150,
-      "scale": 320
+      "ore": 4,
+      "cap": 0.11,
+      "start": 45,
+      "scale": 240,
+      "pity_depth": 80
     },
     {
       "id": "diamond",
-      "rarity": "SSR",
-      "name": "鑽石",
+      "rarity": "E",
+      "name": "紫晶礦",
       "color": "#b892ff",
-      "ore": 10,
-      "cap": 0.03,
-      "start": 300,
-      "scale": 400
+      "ore": 3,
+      "cap": 0.05,
+      "start": 20,
+      "scale": 300,
+      "pity_depth": 40
     },
     {
       "id": "mithril",
-      "rarity": "UR",
+      "rarity": "L",
       "name": "秘銀",
       "color": "#ff8a7a",
-      "ore": 18,
-      "cap": 0.01,
-      "start": 500,
-      "scale": 500
+      "ore": 6,
+      "cap": 0.02,
+      "start": 320,
+      "scale": 420,
+      "pity_depth": 320
     },
     {
       "id": "stardust",
-      "rarity": "LR",
+      "rarity": "L",
       "name": "星塵",
       "color": "#f0f6ff",
-      "ore": 30,
-      "cap": 0.005,
-      "start": 800,
-      "scale": 600
+      "ore": 8,
+      "cap": 0.008,
+      "start": 520,
+      "scale": 520,
+      "pity_depth": 520
     }
   ],
-  "_comment_fallback": "所有 tier 都未達 start 或權重加總為 0 時，退回第一個 tier（煤炭）。"
+  "_comment_fallback": "所有 tier 都未達 start 或權重加總為 0 時，退回第一個 tier（煤炭）。",
+  "_pity_comment": "pity_depth：保證在達到該深度前至少挖到 1 顆該礦種（保底），沒中過就在深度到達前強制掉落一次。",
+  "_rarity_comment": "rarity：N 普通（煤）／R 稀有（藍晶）／E 史詩（紫晶）／C 傳說（金）／L 深層傳說（祕銀、星塵）。UI 依 rarity 上色。"
 }

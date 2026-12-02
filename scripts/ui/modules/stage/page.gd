@@ -19,6 +19,9 @@ var _hero_btn: Button = null
 var _detail_box: VBoxContainer = null
 var _selected_index: int = 0
 var _busy: bool = false
+var _energy_bar: ProgressBar = null
+var _energy_label: Label = null
+var _energy_hint: Label = null
 
 
 func _build_body() -> void:
@@ -26,6 +29,10 @@ func _build_body() -> void:
 	_battle = get_node_or_null("/root/BattleSystem")
 
 	build_header()
+
+	# 戰鬥體力：獨立顯示在頁面最上方（跟關卡詳情裡的入場金幣／礦石分開）。
+	# 玩家點「出戰」最常卡在這，藏在詳情卡底部等於要往下捲才看得到。
+	_build_energy_card()
 
 	# 中央：當前關卡大圖示（點一下開左右滑動選關）。
 	# 原本那條從 01 草原入口一路排到 10 史萊姆王座的長列表整個拿掉：
@@ -51,6 +58,67 @@ func on_page_shown() -> void:
 	# 每次進冒險頁都定位到「目前該打的關卡」，避免停在已經打過的舊關。
 	_sync_selection_to_progress()
 	_refresh()
+
+
+# ============================================================================
+# 戰鬥體力
+# ============================================================================
+
+func _build_energy_card() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
+
+	var row := HBoxContainer.new()
+	box.add_child(row)
+
+	row.add_child(UIStyle.label("戰鬥體力", 28, UIStyle.TEXT_LIGHT))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_energy_label = UIStyle.label("", 32, UIStyle.MINT)
+	row.add_child(_energy_label)
+
+	_energy_bar = ProgressBar.new()
+	_energy_bar.custom_minimum_size = Vector2(0, 26)
+	_energy_bar.show_percentage = false
+	_energy_bar.max_value = 1.0
+	_energy_bar.value = 1.0
+	_energy_bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 13))
+	_energy_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.MINT, 13))
+	box.add_child(_energy_bar)
+
+	_energy_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	box.add_child(_energy_hint)
+
+
+func _refresh_energy() -> void:
+	if _battle == null or _energy_bar == null:
+		return
+	var cur := int(_battle.call("get_battle_energy"))
+	var mx := int(_battle.call("get_battle_energy_max"))
+	_energy_bar.max_value = float(mx)
+	_energy_bar.value = float(cur)
+	_energy_label.text = "%d / %d" % [cur, mx]
+	_refresh_energy_hint()
+
+
+func _refresh_energy_hint() -> void:
+	if _battle == null or _energy_hint == null:
+		return
+	if int(_battle.call("get_battle_energy")) >= int(_battle.call("get_battle_energy_max")):
+		_energy_hint.text = "已滿　·　每場消耗 1 點"
+		return
+	_energy_hint.text = "再等 %s 回 1 點（滿 8 小時回滿）" % UIStyle.fmt_clock(
+		float(int(_battle.call("seconds_to_next_fight"))))
+
+
+func _process(_delta: float) -> void:
+	if _battle != null and _energy_hint != null:
+		_refresh_energy_hint()
 
 
 # ============================================================================
@@ -115,6 +183,7 @@ func _build_stage_hero() -> Control:
 
 
 func _refresh() -> void:
+	_refresh_energy()
 	_refresh_hero()
 	_refresh_detail()
 
@@ -262,6 +331,10 @@ func _refresh_detail() -> void:
 	# 出戰按鈕
 	var can := _stage.call("can_challenge", stage_id) as Dictionary
 	var can_go := bool(can.get("ok", false))
+	# 體力不足也是在「不能打」的一種：按鈕直接寫出來，玩家不必先按了才知道。
+	if can_go and _battle != null and not bool(_battle.call("has_battle_energy")):
+		can_go = false
+		can = {"ok": false, "reason": "戰鬥體力不足"}
 
 	# 預覽說「會被擊倒」時不要用一樣自信的綠色出戰鍵，
 	# 改成警示色＋「仍要出戰」，讓玩家知道這是一場硬仗。
@@ -355,6 +428,15 @@ func _on_grind_pressed(stage_id: String) -> void:
 	var runs := int(summary.get("runs", 0))
 	var wins := int(summary.get("wins", 0))
 	var drops: Dictionary = summary.get("total_drops", {})
+
+	# 掃蕩中途戰敗：自動退回上一關並停止。手動挑戰失敗則停在原關（見 _show_result），
+	# 因為手動的人正在「調整數值重試」，把他踢回上一關只會更煩。
+	if bool(summary.get("lost", false)) and _selected_index > 0:
+		_selected_index -= 1
+		toast("掃蕩第 %d 場戰敗，已退回第 %02d 關" % [runs, _selected_index + 1])
+		_refresh()
+		return
+
 	toast("掃蕩 %d 場，勝 %d 場%s" % [runs, wins, _drops_summary(drops)])
 	_sync_selection_to_progress()
 	_refresh()

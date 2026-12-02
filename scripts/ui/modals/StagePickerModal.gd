@@ -20,7 +20,6 @@ var _stage: Node = null
 var _selected: int = 0
 var _cards: Array[Dictionary] = []
 var _scroll: ScrollContainer = null
-var _confirm: Button = null
 
 
 func setup(stage: Node, selected: int) -> StagePickerModal:
@@ -58,10 +57,9 @@ func _build_content(box: VBoxContainer) -> void:
 		row.add_child(card["root"])
 		_cards.append(card)
 
-	_confirm = UIStyle.button("就用這關", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
-	_confirm.pressed.connect(_on_confirm)
-	box.add_child(_confirm)
-
+	# 點卡片就是選定：直接回報並關閉，不再多一顆「就用這關」。
+	# 多一顆確認鍵在直屏上要多點一次，而且卡片本身已經選中就換色，
+	# 玩家會以為「已經選好了」卻沒生效。
 	add_secondary_button(box, "關閉", Callable())
 
 	# 一開就捲到目前選取的那一關，玩家不必自己找。
@@ -131,7 +129,7 @@ func _build_card(index: int) -> Dictionary:
 	box.add_child(UIStyle.label(status, 24, status_color))
 
 	var index_copy := index
-	btn.pressed.connect(func() -> void: _select(index_copy))
+	btn.pressed.connect(func() -> void: _pick(index_copy))
 	return {"root": btn, "btn": btn}
 
 
@@ -146,19 +144,23 @@ func _select(index: int) -> void:
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
 			true
 		)
-	if _confirm != null:
-		_confirm.disabled = not _is_unlocked(index)
+
+
+## 點一張已解鎖的卡片：立刻生效並關閉；未解鎖的只顯示提示。
+func _pick(index: int) -> void:
+	if not _is_unlocked(index):
+		if _stage != null:
+			UIBridge.toast(self, "尚未解鎖，請先通關前一關")
+		return
+	_selected = index
+	picked.emit(index)
+	close()
 
 
 func _is_unlocked(index: int) -> bool:
 	if _stage == null:
 		return false
 	return bool(_stage.call("is_stage_unlocked", index))
-
-
-func _on_confirm() -> void:
-	picked.emit(_selected)
-	close()
 
 
 func _center_selected() -> void:

@@ -1,5 +1,8 @@
 extends UIPage
 
+## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
+const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
+
 ## ============================================================================
 ## home_stead/page.gd — 農場頁（原「家園」）
 ##
@@ -18,6 +21,10 @@ var _plot_info: Label = null
 var _plot_widgets: Array[Dictionary] = []   ## {root, title, sub, btn}
 
 var _selected_crop: String = ""
+var _crop_buttons: Dictionary = {}      ## crop_id -> Button
+var _plant_all_btn: Button = null
+var _seed_shop_box: VBoxContainer = null
+var _seed_rows: Array[Dictionary] = []
 
 
 func _build_body() -> void:
@@ -27,6 +34,7 @@ func _build_body() -> void:
 
 	_build_status_card()
 	_build_plots_card()
+	_build_seed_shop_card()
 	# 建築升級搬到「掛機」子分頁：玩法頁只留需要手動操作的農地，
 	# 同一份升級清單在兩個分頁各畫一次，玩家會不知道哪個才是最新的。
 	enable_scroll()
@@ -66,6 +74,34 @@ func _build_plots_card() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
+
+	# 種子列：直接點選「這次要種哪一種」，右側一鍵種滿。
+	# 原本只能點空格 → 彈窗選作物，一鍵種滿就沒有「已選作物」可依據。
+	# 八種作物塞一列會爆版（實測第 5 種之後被切掉、還壓到右側圓���鍵）。
+	# 改成 4 欄網格，兩列剛好，每顆仍夠大好按。
+	var pick_row := GridContainer.new()
+	pick_row.columns = 4
+	pick_row.add_theme_constant_override("h_separation", 8)
+	pick_row.add_theme_constant_override("v_separation", 8)
+	box.add_child(pick_row)
+	for c: Variant in (_homestead.get("crops") as Array):
+		var crop: Dictionary = c as Dictionary
+		var cid := str(crop.get("id", ""))
+		var chip := UIStyle.button(str(crop.get("name", cid)), UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.custom_minimum_size = Vector2(0, 66)
+		chip.pressed.connect(func() -> void: _select_crop(cid))
+		pick_row.add_child(chip)
+		_crop_buttons[cid] = chip
+
+	var seed_status := UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	seed_status.name = "SeedStatus"
+	box.add_child(seed_status)
+
+	_plant_all_btn = UIStyle.button("一鍵種滿", UIStyle.MINT, UIStyle.TEXT_DARK, 28)
+	_plant_all_btn.custom_minimum_size = Vector2(0, 82)
+	_plant_all_btn.pressed.connect(_on_plant_all)
+	box.add_child(_plant_all_btn)
 
 	box.add_child(UIStyle.label("農地", 26, UIStyle.TEXT_MUTED))
 
@@ -114,7 +150,9 @@ func _process(_delta: float) -> void:
 
 func _refresh() -> void:
 	_refresh_status()
+	_refresh_seed_row()
 	_refresh_plots()
+	_refresh_seed_shop()
 
 
 func _refresh_status() -> void:
@@ -262,6 +300,7 @@ func _build_plot_cell(index: int) -> Dictionary:
 	var crops_by_id: Dictionary = _homestead.get("crop_by_id") as Dictionary
 	var crop: Dictionary = crops_by_id.get(crop_id, {}) as Dictionary
 	var crop_name := str(crop.get("name", crop_id))
+	var output_text := str(_homestead.call("get_crop_output_text", crop_id)) if not crop_id.is_empty() else ""
 
 	# 整格就是一顆大按鈕：色塊同時包住作物名、時間與動作，
 	# 不再分成「標題列 + 按鈕」兩塊（原本看起來像上下斷開的兩個元件）。
@@ -272,11 +311,12 @@ func _build_plot_cell(index: int) -> Dictionary:
 
 	# 一眼乾淨：空地就寫「空地」，其餘只寫作物名 + 倒數，加速價格點開才看。
 	if state == empty_state:
-		btn.text = "空地\n播種"
+		var sel := str((crops_by_id.get(_selected_crop, {}) as Dictionary).get("name", ""))
+		btn.text = "空地\n種「%s」" % sel if not sel.is_empty() else "空地\n播種"
 		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
 	elif state == int(_homestead.get("PLOT_GROWING")):
 		var secs := int(_homestead.call("seconds_to_ready", index))
-		btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
+		btn.text = "%s %s\n%s" % [crop_name, output_text, UIStyle.fmt_clock(float(secs))]
 		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 	else:
 		btn.text = "%s\n收成" % crop_name
@@ -304,6 +344,163 @@ func _update_plot_timers() -> void:
 			btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
 
 
+func _select_crop(crop_id: String) -> void:
+	_selected_crop = crop_id
+	_refresh_seed_row()
+
+
+## 種子列狀態：選中的作物亮薄荷色，其餘暗色；下方寫種子庫存與收成量。
+func _refresh_seed_row() -> void:
+	if _homestead == null:
+		return
+	var inv: Dictionary = {}
+	if gm() != null:
+		inv = gm().get("inventory") as Dictionary
+	for cid: Variant in _crop_buttons.keys():
+		var btn: Button = _crop_buttons[cid]
+		var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(str(cid), {}) as Dictionary
+		var unlocked := int(_homestead.call("get_level")) >= int(crop.get("unlock_level", 1))
+		var active := str(cid) == _selected_crop
+		if not unlocked:
+			btn.text = "🔒%s" % str(crop.get("name", cid))
+			UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+			continue
+		btn.text = str(crop.get("name", cid))
+		UIStyle.apply_button_style(
+			btn,
+			UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
+			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
+			true
+		)
+
+	var status := content().find_child("SeedStatus", true, false) as Label
+	if status != null and not _selected_crop.is_empty():
+		var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(_selected_crop, {}) as Dictionary
+		var seeds := int(inv.get(str(crop.get("seed_id", "")), 0))
+		status.text = "已選「%s」　·　種子 %d 個　·　收成 %s" % [
+			str(crop.get("name", "")), seeds,
+			str(_homestead.call("get_crop_output_text", _selected_crop)),
+		]
+
+
+func _on_plant_all() -> void:
+	if _homestead == null or _selected_crop.is_empty():
+		toast("先選一種作物")
+		return
+	var result: Dictionary = _homestead.call("plant_all", _selected_crop) as Dictionary
+	var planted := int(result.get("planted", 0))
+	if planted <= 0:
+		toast(str(result.get("reason", "沒有空地或資源不足")))
+		_refresh()
+		return
+	toast("種下 %d 格「%s」" % [planted, str(result.get("crop", ""))])
+	_refresh()
+
+
+# ---------------------------------------------------------------------------
+# 種子商店
+# ---------------------------------------------------------------------------
+
+## 農地網格下方的種子商店：金幣直購 + 3 個低階換 1 個高階。
+func _build_seed_shop_card() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_DEEP, 16)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	card.add_child(box)
+
+	box.add_child(UIStyle.label("種子商店", 28, UIStyle.MINT))
+
+	var hint := UIStyle.label(
+		"金幣直購補充種子；也可以把 %d 個低階種子換成 1 個下一階。" % int(_homestead.get("seed_exchange_in")),
+		22, UIStyle.TEXT_MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
+
+	_seed_shop_box = VBoxContainer.new()
+	_seed_shop_box.add_theme_constant_override("separation", 6)
+	box.add_child(_seed_shop_box)
+
+
+func _refresh_seed_shop() -> void:
+	if _seed_shop_box == null or _homestead == null:
+		return
+	for child in _seed_shop_box.get_children():
+		_seed_shop_box.remove_child(child)
+		child.queue_free()
+
+	var inv: Dictionary = {}
+	if gm() != null:
+		inv = gm().get("inventory") as Dictionary
+	var level := int(_homestead.call("get_level"))
+	for c: Variant in (_homestead.get("crops") as Array):
+		var crop: Dictionary = c as Dictionary
+		var cid := str(crop.get("id", ""))
+		var unlocked := level >= int(crop.get("unlock_level", 1))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+
+		var name_label := UIStyle.label(
+			"%s%s" % [str(crop.get("name", cid)), "" if unlocked else "（Lv.%d）" % int(crop.get("unlock_level", 1))],
+			22, UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED)
+		name_label.custom_minimum_size = Vector2(200, 0)
+		row.add_child(name_label)
+
+		var stock := UIStyle.label("×%d" % int(inv.get(str(crop.get("seed_id", "")), 0)), 22, UIStyle.GOLD)
+		stock.custom_minimum_size = Vector2(70, 0)
+		row.add_child(stock)
+
+		var price := int(_homestead.call("get_seed_gold_price", cid))
+		var buy := UIStyle.button(
+			"買 %d" % price if price > 0 else "—",
+			UIStyle.BG_PANEL_HI if unlocked else UIStyle.LOCKED,
+			UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED, 22)
+		buy.custom_minimum_size = Vector2(150, 64)
+		buy.disabled = not unlocked
+		buy.pressed.connect(_on_buy_seed.bind(cid))
+		row.add_child(buy)
+
+		var next_id := str(_homestead.call("get_next_crop_id", cid))
+		if not next_id.is_empty():
+			var need := int(_homestead.get("seed_exchange_in"))
+			var from_seed := str(crop.get("seed_id", ""))
+			var enough := int(inv.get(from_seed, 0)) >= need
+			var ex := UIStyle.button("換上階", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+			ex.custom_minimum_size = Vector2(150, 64)
+			if not enough:
+				UIStyle.apply_button_style(ex, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+				ex.disabled = false   # 點了會 toast 說還差多少
+			ex.pressed.connect(_on_exchange_seed.bind(cid))
+			row.add_child(ex)
+
+		_seed_shop_box.add_child(row)
+
+
+func _on_buy_seed(crop_id: String) -> void:
+	if _homestead == null:
+		return
+	var result: Dictionary = _homestead.call("buy_seed", crop_id, 1) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法購買")))
+		return
+	toast("買到 1 個種子（%d 金幣）" % int(result.get("paid", 0)))
+	_refresh()
+
+
+func _on_exchange_seed(crop_id: String) -> void:
+	if _homestead == null:
+		return
+	var result: Dictionary = _homestead.call("exchange_seeds", crop_id) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法兌換")))
+		return
+	var to_id := str(result.get("to", ""))
+	var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(to_id, {}) as Dictionary
+	toast("換到「%s」種子 ×%d" % [str(crop.get("name", to_id)), int(_homestead.get("seed_exchange_out"))])
+	_refresh()
+
+
 func _on_collect_pressed() -> void:
 	if _homestead == null:
 		return
@@ -321,10 +518,60 @@ func _on_collect_pressed() -> void:
 func _on_plot_pressed(index: int) -> void:
 	if _homestead == null:
 		return
-	# 格子只顯示狀態；材料、成本、加速價全部在彈窗裡，畫面才乾淨。
+
+	var state := int(_homestead.call("get_plot_state", index))
+
+	# 可收成 → 直接收，不跳任何彈窗；在格子上方飄「+3 南瓜」。
+	if state == int(_homestead.get("PLOT_READY")):
+		var result: Dictionary = _homestead.call("harvest", index) as Dictionary
+		if not bool(result.get("ok", false)):
+			toast(str(result.get("reason", "無法收成")))
+			return
+		var crop: Dictionary = result.get("crop", {}) as Dictionary
+		var gained: Dictionary = result.get("gained", {}) as Dictionary
+		var spare := 0
+		for key: Variant in gained.keys():
+			var amount := int(gained[key])
+			if amount <= 0:
+				continue
+			# 農作薄荷、稀有伴生金色：一眼分辨「正常收成」與「噴到稀有物」。
+			var color := UIStyle.MINT_DARK if str(key) == "crops" else UIStyle.GOLD
+			_float_on(index, "+%d %s" % [amount, resource_name(str(key))], color, 30, spare)
+			spare += 1
+		if gained.is_empty():
+			_float_on(index, "收成", UIStyle.MINT, 26, 0)
+		_refresh()
+		return
+
+	# 空地 → 直接種「目前已選作物」；沒選或資源不足才開彈窗選。
+	if state == int(_homestead.get("PLOT_EMPTY")) and not _selected_crop.is_empty():
+		var check: Dictionary = _homestead.call("can_plant", index, _selected_crop) as Dictionary
+		if bool(check.get("ok", false)):
+			var planted: Dictionary = _homestead.call("plant", index, _selected_crop) as Dictionary
+			if bool(planted.get("ok", false)):
+				var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(_selected_crop, {}) as Dictionary
+				_float_on(index, "種下 %s" % str(crop.get("name", "")), UIStyle.MINT, 24, 0)
+				_refresh()
+				return
+
+	# 其餘（生長中／想換作物）才開彈窗：加速、看成本都在裡面。
 	var modal := FarmPlotModal.new()
 	modal.setup(_homestead, index)
 	modal.closed.connect(_refresh)
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
+
+
+## 在第 index 格的上方飄字（stack 讓一次收多種資源不會疊在一起）。
+func _float_on(index: int, text: String, color: Color, size: int = 26, stack: int = 0) -> void:
+	var btn: Button = null
+	for widget: Dictionary in _plot_widgets:
+		if int(widget.get("index", -1)) == index:
+			btn = widget.get("btn") as Button
+			break
+	if btn == null:
+		return
+	var host := content()
+	var local := host.get_global_transform().affine_inverse() * (btn.get_global_transform().origin + btn.size * 0.5)
+	FloatTextScript.spawn(host, local + Vector2(0, -float(stack) * 34.0), text, color, size)

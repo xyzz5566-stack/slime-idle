@@ -59,16 +59,20 @@ func _test_ore_tiers() -> void:
 	for t: Dictionary in md.tiers:
 		ids.append(str(t["id"]))
 	# 礦石換算與定案一致
-	var expect := {"coal": 1, "iron": 5, "gold_ore": 8, "diamond": 10, "mithril": 18, "stardust": 30}
+	# 第 10 批重新定價：稀有度越高單顆礦石越多（藍晶 2 / 紫晶 3 / 金 4 / 秘銀 6 / 星塵 8）
+	var expect := {"coal": 1, "iron": 2, "gold_ore": 4, "diamond": 3, "mithril": 6, "stardust": 8}
 	for t: Dictionary in md.tiers:
 		var id := str(t["id"])
 		if expect.has(id):
 			_ok(int(t["ore"]) == int(expect[id]), "%s 換算礦石 %d" % [id, int(expect[id])])
 
-	# 深度 0：只有 coal 有權重（其餘 start > 0）
+	# 深度 0：只有 coal 有權重（其餘 start > 0，且還沒進保底暖身區間）
 	var w0: Array[float] = md.tier_weights(0)
 	_ok(w0[0] > 0.0, "深度 0 有煤炭權重")
 	for i: int in range(1, w0.size()):
+		var start := int(md.tiers[i].get("start", 0))
+		if start <= 0:
+			continue
 		_ok(w0[i] == 0.0, "深度 0 第 %d 階無權重（未達 start）" % i)
 
 	# 深到底：每階都不超過 cap
@@ -85,11 +89,20 @@ func _test_ore_tiers() -> void:
 		var c := float(md.tier_weights(2000)[i])
 		_ok(b >= a - 0.0001 and c >= b - 0.0001, "%s 權重隨深度單調遞增" % str(md.tiers[i]["id"]))
 
-	# 星塵 800 層才開始
+	# 星塵 520 層才開始（第 10 批前段機率提升後把深層階級往前挪）
 	var star: Dictionary = md.tier_by_id("stardust")
-	_ok(int(star.get("start", 0)) == 800, "星塵 800 層起")
-	_ok(float(md.tier_weights(799)[5]) == 0.0, "799 層沒有星塵")
-	_ok(float(md.tier_weights(801)[5]) > 0.0, "801 層有星塵")
+	var star_start := int(star.get("start", 0))
+	_ok(star_start == 520, "星塵 520 層起（實際 %d）" % star_start)
+	# 星塵有保底深度 520：前一層開始進入暖身區間（極小權重），但不會超過 cap。
+	_ok(float(md.tier_weights(star_start - 1)[5]) < float(star.get("cap", 1.0)), "星塵暖身權重小於 cap")
+	_ok(float(md.tier_weights(star_start + 1)[5]) > 0.0, "星塵起始後一層有星塵")
+
+	# 保底深度：藍晶 15 / 紫晶 40 / 金 80
+	_ok(int(md.tier_by_id("iron").get("pity_depth", 0)) == 15, "藍晶保底 15m")
+	_ok(int(md.tier_by_id("diamond").get("pity_depth", 0)) == 40, "紫晶保底 40m")
+	_ok(int(md.tier_by_id("gold_ore").get("pity_depth", 0)) == 80, "金礦保底 80m")
+	var pity: Dictionary = md.pity_tier_for_depth(14)
+	_ok(str(pity.get("id", "")) == "iron", "第 15 層觸發藍晶保底")
 
 	# 抽樣 5000 次：深度 1000 時至少會出現好幾種
 	var rng := RandomNumberGenerator.new()

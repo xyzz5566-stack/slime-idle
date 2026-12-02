@@ -39,6 +39,7 @@ func _build_content(box: VBoxContainer) -> void:
 		"炸彈：中心 3×3 九宮格，上下左右各再多炸一格（共 13 格），可炸穿黑曜石。",
 		"鑽頭：點一欄，從最上面還沒挖開的格子往下貫穿一整條。",
 		"越深越容易遇到高階礦，但機率有上限，不會無限變好。",
+		"保底：藍晶 15m、紫晶 40m、金礦 80m；到達該深度前必定至少挖到 1 顆。",
 	]:
 		var label := UIStyle.label(line, 24, UIStyle.TEXT_DARK)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -98,7 +99,11 @@ func _build_tier_table(box: VBoxContainer) -> void:
 	for t: Dictionary in tiers:
 		if typeof(t) != TYPE_DICTIONARY:
 			continue
-		parts.append("%s %dm" % [str(t.get("name", "")), int(t.get("start", 0))])
+		var pity := int(t.get("pity_depth", 0))
+		if pity > 0:
+			parts.append("%s 保底 %dm" % [str(t.get("name", "")), pity])
+		else:
+			parts.append("%s %dm" % [str(t.get("name", "")), int(t.get("start", 0))])
 	var line := UIStyle.label("　·　".join(parts), 22, UIStyle.CARD_TEXT_MUTED)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(line)

@@ -28,6 +28,10 @@ func check(label: String, cond: bool, extra: String = "") -> void:
 
 func _ready() -> void:
 	gm = get_node_or_null("/root/GameManager")
+	# 這套包含大量「資源不足要被拒絕」的驗證；測試模式的無限愛心幣會讓它們
+	# 全部放行（看起來像功能壞了），所以在這裡關掉。
+	if gm != null:
+		gm.set("unlimited_hearts", false)
 	fish = get_node_or_null("/root/FishingSystem")
 	home = get_node_or_null("/root/HomesteadSystem")
 	terr = get_node_or_null("/root/TerritorySystem")

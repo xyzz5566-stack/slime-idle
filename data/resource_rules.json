@@ -15,7 +15,15 @@
     "homestead": [
       "crops",
       "mutant_fruit",
-      "herb_leaf"
+      "herb_leaf",
+      "seed_wheat",
+      "seed_carrot",
+      "seed_berry",
+      "seed_pumpkin",
+      "seed_golden_melon",
+      "seed_starfruit",
+      "seed_moonflower",
+      "seed_world_tree_fruit"
     ],
     "battle": [
       "gold",
@@ -23,7 +31,15 @@
       "leather",
       "war_token",
       "monster_essence",
-      "crown_shard"
+      "crown_shard",
+      "seed_wheat",
+      "seed_carrot",
+      "seed_berry",
+      "seed_pumpkin",
+      "seed_golden_melon",
+      "seed_starfruit",
+      "seed_moonflower",
+      "seed_world_tree_fruit"
     ],
     "territory": [
       "honor"
@@ -35,7 +51,8 @@
       "dish",
       "heart_coins"
     ],
-    "_cooking_comment": "烹飪產出料理（可賣）與少量愛心幣；不產金幣。"
+    "_cooking_comment": "烹飪產出料理（可賣）與少量愛心幣；不產金幣。",
+    "_seed_comment": "種子由戰鬥掉落與農場系統（種子商店）產出；種植消耗。"
   },
   "fallback": [
     {

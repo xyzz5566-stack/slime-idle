@@ -21,7 +21,7 @@
       "id": "vein",
       "name": "礦脈",
       "color": "#8fd8e8",
-      "chance": 0.62,
+      "chance": 0.7,
       "dig_cost": 1,
       "yield": true
     },
@@ -29,7 +29,7 @@
       "id": "hard_rock",
       "name": "硬岩石",
       "color": "#a1a1aa",
-      "chance": 0.23,
+      "chance": 0.19,
       "dig_cost": 3,
       "yield": false
     },
@@ -37,7 +37,7 @@
       "id": "obsidian",
       "name": "黑曜石",
       "color": "#1f2937",
-      "chance": 0.15,
+      "chance": 0.11,
       "dig_cost": -1,
       "yield": false,
       "_dig_comment": "dig_cost = -1 代表鎬子挖不動，只能用炸彈／鑽頭炸掉。"
@@ -48,5 +48,6 @@
     "max": 150,
     "refill_hours": 8,
     "cost_per_dig": 1
-  }
+  },
+  "_rarity_comment": "稀有度用 ore_tiers.json：普通（煤炭/鐵）／稀有（藍晶）／史詩（紫晶）／傳說（金/星塵）。vein 機率提高讓前段就常見到非普通礦。"
 }

@@ -74,12 +74,17 @@ func _render_picker() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 
+		# 明寫「這包種子收成後拿到什麼」：玩家選種子時要能比較產出，
+		# 不是只看到名稱跟時間。
+		var output := str(_homestead.call("get_crop_output_text", cid))
 		var info := UIStyle.label(
-			"%s　%s" % [
+			"%s　%s\n產出 %s" % [
 				str(crop.get("name", cid)),
 				UIStyle.fmt_clock(float(int(crop.get("grow_minutes", 0))) * 60.0),
+				output,
 			],
-			26, UIStyle.TEXT_DARK if unlocked else UIStyle.TEXT_MUTED)
+			24, UIStyle.TEXT_DARK if unlocked else UIStyle.TEXT_MUTED)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 

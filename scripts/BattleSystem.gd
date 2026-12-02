@@ -41,6 +41,18 @@ var player_hp_factor: float = DEFAULT_PLAYER_HP_FACTOR
 ## 玩家承受傷害倍率：用於調整難度曲線（1.0 = 原始）。
 var incoming_damage_factor: float = 1.0
 
+# --- 戰鬥體力（8 小時回滿）--------------------------------------------------
+# 為什麼獨立於 StageSystem：入場費是「金幣／礦石」，體力是「今天還能打幾場」，
+# 兩者是不同的節流。玩家在戰鬥頁要一眼看到「還有幾場、多久回」，不能埋在
+# 關卡詳情卡裡。
+signal battle_energy_changed(current: int, maximum: int)
+
+var battle_energy_max: float = 30.0
+var battle_energy: float = 30.0
+var battle_energy_per_second: float = 30.0 / (8.0 * 3600.0)
+var battle_fight_cost: int = 1
+var _battle_energy_ts: float = 0.0
+
 var _gm: Node = null
 var _stage: Node = null
 var _rng := RandomNumberGenerator.new()
@@ -66,6 +78,11 @@ func _ready() -> void:
 	_rng.randomize()
 	_load_enemies()
 	_load_battle_config()
+	_load_energy_config()
+	if _gm.has_signal("game_loaded"):
+		_gm.connect("game_loaded", _on_game_loaded)
+	if _gm.has_signal("game_saving"):
+		_gm.connect("game_saving", _on_game_saving)
 	_loaded = true
 
 
@@ -99,6 +116,7 @@ func _load_enemies() -> void:
 
 func _load_battle_config() -> void:
 	var config: Dictionary = _gm.call("read_json_file", BALANCE_PATH) as Dictionary
+	_load_energy_config_from(config)
 	var battle: Variant = config.get("battle", {})
 	if typeof(battle) != TYPE_DICTIONARY:
 		return
@@ -107,6 +125,108 @@ func _load_battle_config() -> void:
 	crit_multiplier = maxf(1.0, _number(battle_dict, "crit_multiplier", crit_multiplier))
 	player_hp_factor = maxf(0.01, _number(battle_dict, "player_hp_factor", player_hp_factor))
 	incoming_damage_factor = maxf(0.0, _number(battle_dict, "incoming_damage_factor", incoming_damage_factor))
+
+
+func _load_energy_config() -> void:
+	var config: Dictionary = _gm.call("read_json_file", BALANCE_PATH) as Dictionary
+	_load_energy_config_from(config)
+
+
+## 戰鬥體力參數（data/balance_config.json 的 battle_energy 區塊）。
+func _load_energy_config_from(config: Dictionary) -> void:
+	var block: Variant = config.get("battle_energy", {})
+	if typeof(block) != TYPE_DICTIONARY:
+		return
+	var b: Dictionary = block
+	battle_energy_max = maxf(1.0, _number(b, "max", battle_energy_max))
+	var hours := maxf(0.1, _number(b, "refill_hours", 8.0))
+	battle_energy_per_second = battle_energy_max / (hours * 3600.0)
+	battle_fight_cost = maxi(1, int(_number(b, "cost_per_fight", float(battle_fight_cost))))
+	battle_energy = battle_energy_max
+	_battle_energy_ts = _now()
+
+
+# ============================================================================
+# 戰鬥體力
+# ============================================================================
+
+func _now() -> float:
+	if _gm != null and _gm.has_method("now_unix"):
+		return float(_gm.call("now_unix"))
+	return Time.get_unix_time_from_system()
+
+
+func _on_game_loaded() -> void:
+	var section: Dictionary = _gm.call("get_save_section", "battle") as Dictionary
+	battle_energy = clampf(_number(section, "energy", battle_energy_max), 0.0, battle_energy_max)
+	_battle_energy_ts = _number(section, "energy_ts", _now())
+	# 離線補回（上限 30 天防改機）。
+	var elapsed := _now() - _battle_energy_ts
+	if elapsed > 0.0:
+		elapsed = minf(elapsed, 3600.0 * 24.0 * 30.0)
+		battle_energy = minf(battle_energy_max, battle_energy + elapsed * battle_energy_per_second)
+	_battle_energy_ts = _now()
+	battle_energy_changed.emit(get_battle_energy(), get_battle_energy_max())
+
+
+func _on_game_saving() -> void:
+	_tick_battle_energy()
+	_gm.call("set_save_section", "battle", {
+		"energy": battle_energy,
+		"energy_ts": _battle_energy_ts,
+	})
+
+
+func _tick_battle_energy() -> void:
+	if battle_energy >= battle_energy_max:
+		_battle_energy_ts = _now()
+		return
+	var now := _now()
+	var elapsed := now - _battle_energy_ts
+	if elapsed <= 0.0:
+		_battle_energy_ts = now
+		return
+	elapsed = minf(elapsed, 3600.0 * 24.0 * 30.0)
+	battle_energy = minf(battle_energy_max, battle_energy + elapsed * battle_energy_per_second)
+	_battle_energy_ts = now
+
+
+func get_battle_energy() -> int:
+	return int(floor(battle_energy))
+
+
+func get_battle_energy_max() -> int:
+	return int(round(battle_energy_max))
+
+
+func get_battle_energy_ratio() -> float:
+	if battle_energy_max <= 0.0:
+		return 0.0
+	return clampf(battle_energy / battle_energy_max, 0.0, 1.0)
+
+
+## 距離「可以再打一場」還要幾秒；滿了回 0。
+func seconds_to_next_fight() -> int:
+	_tick_battle_energy()
+	if battle_energy >= battle_energy_max or battle_energy_per_second <= 0.0:
+		return 0
+	return int(ceil((battle_energy_max - battle_energy) / battle_energy_per_second))
+
+
+func has_battle_energy() -> bool:
+	_tick_battle_energy()
+	return int(floor(battle_energy)) >= battle_fight_cost
+
+
+## 扣一場體力；不足回 false。
+func consume_battle_energy() -> bool:
+	_tick_battle_energy()
+	if int(floor(battle_energy)) < battle_fight_cost:
+		return false
+	battle_energy = maxf(0.0, battle_energy - float(battle_fight_cost))
+	battle_energy_changed.emit(get_battle_energy(), get_battle_energy_max())
+	_gm.call("mark_dirty")
+	return true
 
 
 # ============================================================================
@@ -485,6 +605,10 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	if not bool(check.get("ok", false)):
 		return {"ok": false, "reason": str(check.get("reason", "無法挑戰"))}
 
+	# 戰鬥體力：先確認還有場次，再進入（掃蕩也吃同一份體力）。
+	if not has_battle_energy():
+		return {"ok": false, "reason": "戰鬥體力不足，等它回復"}
+
 	# 每日出戰鎖：掃蕩要先手動打過一場，這裡記錄「今天真的進場了」。
 	# 放在扣費之前——只要進場就算，成績好壞不影響掃蕩資格。
 	if not bool(options.get("is_grind", false)):
@@ -496,6 +620,9 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 
 	if not bool(_stage.call("consume_entry_cost", stage_id)):
 		return {"ok": false, "reason": "入場資源不足"}
+
+	if not consume_battle_energy():
+		return {"ok": false, "reason": "戰鬥體力不足，等它回復"}
 
 	var battle := resolve_battle(stage_id, options)
 	if not bool(battle.get("ok", false)):
@@ -548,6 +675,8 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 	var results: Array = []
 	var wins := 0
 	var total_drops: Dictionary = {}
+	var lost := false
+	var stopped_reason := ""
 
 	# 掃蕩內部一律標記 is_grind，否則第一場會被記成「手動出戰」。
 	var grind_options := options.duplicate(true)
@@ -556,6 +685,7 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 	for _i in range(max_runs):
 		var r := fight_stage(stage_id, grind_options)
 		if not bool(r.get("ok", false)):
+			stopped_reason = str(r.get("reason", ""))
 			break
 
 		results.append(r)
@@ -568,6 +698,7 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 
 		# 打輸就不該無限重試（通常代表戰力不足）。
 		if not bool((r.get("battle", {}) as Dictionary).get("victory", false)):
+			lost = true
 			break
 
 	return {
@@ -577,6 +708,8 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 		"wins": wins,
 		"total_drops": total_drops,
 		"results": results,
+		"lost": lost,
+		"stopped_reason": stopped_reason,
 	}
 
 
