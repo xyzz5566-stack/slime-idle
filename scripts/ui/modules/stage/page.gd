@@ -134,9 +134,12 @@ func _build_stage_hero() -> Control:
 	card.add_child(box)
 
 	var art_holder := Control.new()
-	# 520 太高：直屏上「出戰」被推到導覽列後面，還要先捲一下才按得到。
-	# 360 剛好放得下關卡圖與詳情卡的表頭，出戰鍵不用捲。
-	art_holder.custom_minimum_size = Vector2(0, 360)
+	# 520 → 360 → 200 一路實測下修：直屏 1080×1920 上「出戰」一直被推到
+	# 導覽列後面。200 才讓「體力卡＋關卡圖＋詳情表＋出戰／掃蕩」同屏。
+	art_holder.custom_minimum_size = Vector2(0, 200)
+
+	# 「選擇關卡」改成貼在編號列右側的小鍵，省下原本獨立一整列的 84 px。
+	# 整張卡本來就可點，這顆只是給「看得見的入口」。
 	art_holder.clip_contents = true
 	box.add_child(art_holder)
 
@@ -164,13 +167,14 @@ func _build_stage_hero() -> Control:
 	_hero_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(_hero_name)
 
+	_hero_btn = UIStyle.button("選關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	_hero_btn.custom_minimum_size = Vector2(120, 64)
+	_hero_btn.pressed.connect(_open_picker)
+	head.add_child(_hero_btn)
+
 	_hero_status = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
 	box.add_child(_hero_status)
 
-	_hero_btn = UIStyle.button("選擇關卡", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
-	_hero_btn.custom_minimum_size = Vector2(0, 84)
-	_hero_btn.pressed.connect(_open_picker)
-	box.add_child(_hero_btn)
 
 	# 整張卡都可點（按鈕以外的空白也算），手感比較好。
 	var catcher := Button.new()
