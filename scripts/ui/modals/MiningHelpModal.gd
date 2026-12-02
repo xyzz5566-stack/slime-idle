@@ -39,7 +39,7 @@ func _build_content(box: VBoxContainer) -> void:
 		"炸彈：中心 3×3 九宮格，上下左右各再多炸一格（共 13 格），可炸穿黑曜石。",
 		"鑽頭：點一欄，從最上面還沒挖開的格子往下貫穿一整條。",
 		"越深越容易遇到高階礦，但機率有上限，不會無限變好。",
-		"保底：藍晶 15m、紫晶 40m、金礦 80m；到達該深度前必定至少挖到 1 顆。",
+		_pity_rule_text(),
 	]:
 		var label := UIStyle.label(line, 24, UIStyle.TEXT_DARK)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -49,6 +49,25 @@ func _build_content(box: VBoxContainer) -> void:
 	_build_tier_table(inner)
 
 	add_primary_button(box, "知道了", UIStyle.MINT)
+
+
+## 保底規則一句話：直接從 ore_tiers.json 的 pity_depth 組出來，
+## 不寫死數字（實際寫死過一次，新增秘銀／星塵後這行就變成錯的）。
+func _pity_rule_text() -> String:
+	var md := get_node_or_null("/root/MineData")
+	if md == null or typeof(md.get("tiers")) != TYPE_ARRAY:
+		return "保底：每一階都有指定深度，到達時必定至少挖到 1 顆。"
+	var parts: Array[String] = []
+	for raw: Variant in (md.get("tiers") as Array):
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var t: Dictionary = raw
+		var pity := int(t.get("pity_depth", 0))
+		if pity > 0:
+			parts.append("%s %dm" % [str(t.get("name", "")), pity])
+	if parts.is_empty():
+		return "保底：每一階都有指定深度，到達時必定至少挖到 1 顆。"
+	return "保底：%s；到達該深度必定至少挖到 1 顆，每階只給一次。" % "、".join(parts)
 
 
 ## 各礦物出現機率：以取樣深度算出權重後正規化成百分比。
