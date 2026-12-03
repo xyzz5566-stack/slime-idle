@@ -174,6 +174,18 @@ func _ready() -> void:
 			path = "res://scripts/ui/modals/MiningHelpModal.gd"
 		elif _modal_arg == "fishing_help":
 			path = "res://scripts/ui/modals/FishingHelpModal.gd"
+		elif _modal_arg == "battle_result":
+			# 驗證掉落摘要很長時卡片會不會撐破螢幕（曾經會）。
+			var result_modal: Control = load("res://scripts/ui/modals/BattleResultModal.gd").new()
+			result_modal.call("setup", "草原入口 首次通關！", [
+				"耗時：19.0 秒",
+				"剩餘生命：53 / 101",
+				"獲得：金幣 +133, 小麥種 +2, 胡蘿蔔種 +1, 魔物精華 +1, 戰鬥經驗 +12",
+			], "win", "前往第 02 關", Callable())
+			ui.call("show_modal", result_modal)
+			for _ir in range(6):
+				await get_tree().process_frame
+			path = ""
 		if not path.is_empty() and ResourceLoader.exists(path):
 			var help_modal: Control = load(path).new()
 			ui.call("show_modal", help_modal)
