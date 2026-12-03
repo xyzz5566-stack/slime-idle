@@ -110,3 +110,11 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
 - 主頁徽章展示槽：`scripts/ui/shared/BadgeShelf.gd`（點擊開 `AchievementsModal`）。
 - 截圖工具有 `--modal=achievements` 可拍成就彈窗。
 - 新測試套件：`tests/project_batch11.godot` ＋ `tests/MainBatch11.tscn`（35 pass）。
+
+## 第 13 批（2026-12-03）：徽章 UI 修正
+
+- `BadgeShelf.gd`：內層 `HBoxContainer` 要 `set_anchors_preset(PRESET_FULL_RECT)`，
+  否則在一般 `Control` 父層裡只會貼左上、徽章不會置中。
+- `territory/page.gd`：排行榜「1. 我」那一列會插入已裝備徽章小圓片（`_badge_chips()`）。
+  圓形 `StyleBox` 一定要 `set_content_margin_all()`，不然 22px 字會被切掉。
+- 截圖工具新增 `--badges=demo`（解鎖並裝備前三枚徽章）。
