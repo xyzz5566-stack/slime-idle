@@ -299,3 +299,21 @@
 - 部署：main `65f0285`、gh-pages `69fd546`，`index.pck` 10085856 bytes、
   sha256 `3fc852b7901133f0487aff3e1735cd66ea178db8a6ab4ba1c8584e83720ec845`，
   線上 curl 比對 MATCH。
+
+## 第 14 批（2026-12-03）：戰況卡爆版與礦坑重複數值
+
+- **戰況卡數字壓成 K/M**：第 8 關以後「生命 / 受傷」會印成 `100 / 75107`，
+  430px 寬的右欄被撐破、旁邊「預估剩餘」整格被擠掉。新增 `stage/page.gd` 的
+  `_num()`：≥1000 一律走 `UIStyle.fmt_num`（`75.1K`），其餘照原樣印整數。
+  總血量／DPS／受傷／剩餘全部套用（截圖 08 熔岩火山驗證）。
+- **礦坑鎬子列重複印數值**：`_energy_title` 原本寫「木鎬 150/150」，
+  右邊 `_energy_label` 又是「150 / 150」，1080 寬卡片裡擠成一長串。
+  現在標題只留鎬子名稱，數值只由右邊那顆負責。
+- 回歸：t1／t3／t4 0 失敗、b11 35 pass。
+- 部署：main `1a13ac5`、gh-pages `feff75a`，`index.pck` 10086128 bytes、
+  sha256 `de51971cc9934542be7e3152d0e63e837f2d29066fd447a8cb9973bfa048ea68`，
+  線上 curl 比對 MATCH。
+- **工具注意**：exec 的記憶體上限（約 1/2 剩餘記憶體，實測 ~820 MiB）比 Godot
+  Web 匯出峰值（~730 MiB）＋Gateway 常駐太接近，直接跑會被 watchdog 砍。
+  解法：外層包一個小 shell 迴圈追蹤 RSS 的 `measure` 腳本（見 /tmp/measure3.sh），
+  或先砍掉 playwright chrome 子行程再匯出。
