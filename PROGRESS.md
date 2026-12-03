@@ -334,3 +334,5 @@
   現在收成、種子卡「收成後產出」與預覽都吃同一個倍率。
 - 回歸：b11 39 pass（新增 4 項：體驗券不疊加、到期不變、作物徽章 ×倍率）、
   t1／t3／t4／r2 0 失敗、t6 247 pass。
+- 部署：main `6b38923`、gh-pages `ea050ad`，`index.pck` 10086944 bytes、
+  sha256 `2757676b644c5173ad1a96dcd15cd95ccacdda94926338cc670ed5d72aad43ec`，線上 curl 比對 MATCH。
