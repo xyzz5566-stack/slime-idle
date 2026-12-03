@@ -17,7 +17,6 @@ var _exp_bar: ProgressBar = null
 var _exp_label: Label = null
 var _body_label: Label = null
 var _body_bar: ProgressBar = null
-var _carousel: Control = null
 var _break_card: PanelContainer = null
 var _break_title: Label = null
 var _break_box: VBoxContainer = null
@@ -30,13 +29,41 @@ func _build_body() -> void:
 
 	column.add_child(_build_slime_area())
 	column.add_child(_build_level_card())
-	column.add_child(_build_carousel_card())
+	column.add_child(_build_badge_row())
 	_break_card = _build_breakthrough_card()
 	column.add_child(_break_card)
 
 	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
 	enable_scroll()
+
+
+## 徽章展示槽：放在等級卡下面，點一下開成就清單。
+## 沒有成就系統（單頁測試）時整列隱藏，不留空位。
+func _build_badge_row() -> Control:
+	var holder := VBoxContainer.new()
+	holder.add_theme_constant_override("separation", 6)
+
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		holder.visible = false
+		return holder
+
+	var label := UIStyle.label("徽章展示", 22, UIStyle.TEXT_MUTED)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	holder.add_child(label)
+
+	var shelf: Control = load("res://scripts/ui/shared/BadgeShelf.gd").new()
+	shelf.connect("pressed", _on_badge_shelf_pressed)
+	holder.add_child(shelf)
+	return holder
+
+
+func _on_badge_shelf_pressed() -> void:
+	var modal: Control = (load("res://scripts/ui/modals/AchievementsModal.gd") as GDScript).new()
+	if not UIBridge.open_modal(self, modal):
+		modal.queue_free()
+		UIBridge.toast(self, "找不到彈窗外殼")
 
 
 ## 中央：史萊姆 + 名字 + 排名
@@ -67,20 +94,6 @@ func _build_slime_area() -> Control:
 	# 排名文字已移除：主頁只留史萊姆本體，數字資訊都收進「能力值」分頁。
 
 	return holder
-
-
-## 打鬥輪播：史萊姆 vs 目前關卡的敵人（純視覺，不影響數值）。
-func _build_carousel_card() -> Control:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	card.add_child(box)
-
-	_carousel = load("res://scripts/ui/modules/home/BattleCarousel.gd").new()
-	_carousel.custom_minimum_size = Vector2(0, 300)
-	_carousel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(_carousel)
-	return card
 
 
 ## 等級卡：Lv.N + 經驗條。經驗只由戰鬥給，所以在這裡寫清楚「去打戰鬥」。
@@ -198,43 +211,6 @@ func _refresh() -> void:
 	_refresh_level()
 	_refresh_breakthrough()
 	_refresh_body()
-	_refresh_carousel()
-
-
-# ---------------------------------------------------------------------------
-# 打鬥輪播 / 離線說明
-# ---------------------------------------------------------------------------
-
-## 把目前關卡的敵人丟給輪播。只讀資料，不呼叫戰鬥。
-func _refresh_carousel() -> void:
-	if _carousel == null:
-		return
-	var stage := get_node_or_null("/root/StageSystem")
-	var battle := get_node_or_null("/root/BattleSystem")
-	if stage == null or battle == null:
-		return
-
-	var current: Dictionary = stage.call("get_current_stage") as Dictionary
-	if current.is_empty():
-		return
-
-	var pool: Array = current.get("enemy_pool", [])
-	var table: Dictionary = battle.get("enemies") as Dictionary
-	var list: Array[Dictionary] = []
-	var seen: Dictionary = {}
-	for raw: Variant in pool:
-		var id := str(raw)
-		if seen.has(id) or not table.has(id):
-			continue
-		seen[id] = true
-		var e: Dictionary = table[id] as Dictionary
-		list.append({
-			"name": str(e.get("name", id)),
-			"color": str(e.get("color", "#ff8a7a")),
-		})
-	if list.is_empty():
-		return
-	_carousel.call("set_opponents", list)
 
 
 # ---------------------------------------------------------------------------
@@ -353,16 +329,7 @@ func _refresh_breakthrough() -> void:
 	for raw: Variant in items:
 		if typeof(raw) != TYPE_DICTIONARY:
 			continue
-		var row: Dictionary = raw
-		var need := int(row.get("need", 0))
-		var have := int(row.get("have", 0))
-		var enough := have >= need
-		var line := UIStyle.label(
-			"%s　%d / %d" % [str(row.get("name", row.get("id", ""))), have, need],
-			26,
-			UIStyle.MINT if enough else UIStyle.CORAL
-		)
-		_break_box.add_child(line)
+		_break_box.add_child(_material_row(raw as Dictionary))
 
 	# 大突破會解鎖進階外觀：先講清楚，不然玩家只看到屬性、不知道造型也變了。
 	var look_name := _look_name(str(info.get("look", "")))
@@ -375,6 +342,80 @@ func _refresh_breakthrough() -> void:
 	var ready := bool(info.get("ready", false))
 	_break_btn.disabled = not ready
 	UIStyle.apply_button_style(_break_btn, UIStyle.MINT if ready else UIStyle.LOCKED, UIStyle.TEXT_DARK)
+
+
+## 一列素材：小圖示＋完整名稱＋持有/需求（不足時缺額用紅字）＋取得來源。
+## 只寫「香草葉 3/6」玩家還是不知道去哪裡生，所以來源一定要寫出來。
+func _material_row(row: Dictionary) -> Control:
+	var need := int(row.get("need", 0))
+	var have := int(row.get("have", 0))
+	var enough := have >= need
+	var id := str(row.get("id", ""))
+	var display := str(row.get("name", id))
+	var kind := str(row.get("kind", "resource"))
+
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+
+	# 小圖示：有圖檔就用圖，沒有就用資源色圓點（不 push_error）。
+	var icon_path := ""
+	var res_color := UIStyle.MINT
+	var db := get_node_or_null("/root/ResourceDB")
+	if db != null:
+		icon_path = str(db.call("icon_of", id))
+		res_color = Color(db.call("color_of", id))
+	if not icon_path.is_empty() and ResourceLoader.exists(icon_path):
+		var tex := TextureRect.new()
+		tex.texture = load(icon_path) as Texture2D
+		tex.custom_minimum_size = Vector2(40, 40)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(tex)
+	else:
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(28, 28)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.add_theme_stylebox_override("panel", UIStyle.panel(res_color, 14))
+		line.add_child(dot)
+
+	var text := UIStyle.label("%s  %d/%d" % [display, have, need], 24,
+		UIStyle.MINT if enough else UIStyle.CORAL)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_child(text)
+
+	if not enough:
+		# 缺額另外一顆紅字：混在同一串「3/6」裡容易被略過。
+		line.add_child(UIStyle.label("缺 %d" % (need - have), 24, UIStyle.CORAL))
+
+	line.add_child(UIStyle.label(_source_text(id, kind), 20, UIStyle.TEXT_MUTED))
+	return line
+
+
+## 素材來源：資源表有 domain，直接對應成玩家聽得懂的地名。
+func _source_text(id: String, kind: String) -> String:
+	if kind == "dish":
+		return "烹飪"
+	var domain := ""
+	var db := get_node_or_null("/root/ResourceDB")
+	if db != null:
+		domain = str(db.call("domain_of", id))
+	match domain:
+		"battle":
+			return "戰鬥掉落"
+		"mining":
+			return "挖礦"
+		"fishing":
+			return "釣魚"
+		"homestead":
+			return "農場"
+		"cooking":
+			return "烹飪"
+		"territory":
+			return "地盤"
+		_:
+			return "其他"
 
 
 ## 外觀 id → 顯示名稱（資料在 data/slime_level.json 的 looks）。

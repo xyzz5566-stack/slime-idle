@@ -299,12 +299,16 @@ func _draw_projectiles() -> void:
 				Color("#ffffff")
 			)
 		else:
-			# 網子在飛行途中就是「會張開多大」的預告，圈圈＝實際捕獲半徑。
+			# 網子本體是一顆小球：外圈淡線才是爆開後的捕獲半徑，
+			# 兩者畫在一起玩家才看得懂「現在很小、碰到才張大」。
 			var radius := float(proj.get("radius", 130.0))
-			draw_circle(pos, radius, Color(0.62, 0.9, 0.78, 0.08))
-			draw_arc(pos, radius, 0.0, TAU, 48, Color(0.62, 0.9, 0.78, 0.55), 2.0)
-			draw_circle(pos, 9.0, Color(0.62, 0.9, 0.78, 0.9))
-			draw_arc(pos, 14.0 + sin(_time * 12.0) * 2.0, 0.0, TAU, 20, Color(0.62, 0.9, 0.78, 0.6), 2.0)
+			var hit_radius := float(proj.get("hit_radius", 26.0))
+			draw_arc(pos, radius, 0.0, TAU, 48, Color(0.62, 0.9, 0.78, 0.20), 2.0)
+			draw_circle(pos, hit_radius, Color(0.62, 0.9, 0.78, 0.85))
+			# 簡易網紋，看得出是一張網而不是一顆球。
+			for i in range(3):
+				var r := hit_radius * (0.35 + 0.22 * float(i))
+				draw_arc(pos, r, 0.0, TAU, 16, Color(0.10, 0.28, 0.22, 0.55), 1.0)
 
 
 func _draw_nets() -> void:

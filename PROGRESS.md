@@ -257,3 +257,28 @@
 - 截圖工具新增 `--modal=battle_result`（渲染長掉落摘要的勝場彈窗）。
 - 部署：main `dd71602`、gh-pages `d822de7`，`index.pck` 10036632 bytes、
   sha256 `6f38dfca9231451d621a7eef21caea434e6eb6e587336bb3fc2ac7a1fbaed143`，線上 MATCH。
+
+## 第 12 批（2026-12-03）：成就徽章／自動作業分級／黃金時間／戰鬥頁定稿
+
+- **黃金時間（FeverSystem）**：四域各自累計（挖礦 15／釣魚 12／農場 18／烹飪 10 次），
+  觸發後 45 秒、冷卻 300 秒；`data/fever.json` 調參。四個玩法頁都加了共用
+  `scripts/ui/shared/FeverBar.gd` 能量條（`extends HBoxContainer`，直接塞進卡片）。
+  效果：挖礦炸彈免費且礦石 ×1.5、釣魚魚群刷新 ×3、農場生長 ÷5＋收成 ×1.5、
+  烹飪領取 25% 大成功雙份（預覽改為不再擲骰，只標示是否在黃金時間）。
+- **成就與徽章**：`scripts/AchievementSystem.gd` ＋ `data/achievements.json`（9 個成就，
+  三類：肝度／技術／彩蛋）。`bump(metric)` 累計 → 解鎖 → 徽章可裝備 1～3 枚，
+  以 `stat_multiplier(stat)` 給微幅加成（挖礦產量 +8%、釣魚速度 +5% 等）。
+  已串接：Mining（bombs_thrown、mining_yield）、Fishing（fish_caught、
+  empty_net_streak 連續 5 次空網）、Cooking（dishes_cooked、cooking_speed）、
+  Homestead（mono_farm 整片同作物、crop_yield）、Battle（no_damage_clears、
+  clutch_wins 殘血 <10% 反殺、battle_atk/battle_hp）。
+  主頁等級卡下方新增徽章展示槽（`BadgeShelf.gd`），點一下開 `AchievementsModal`。
+- **自動作業分級（AutoPrivilegeSystem）**：free 30 秒／次、premium（月卡／永久包）
+  5 秒／次並支援離線、trial 由首次解鎖生活系統發一次性 24 小時體驗券（7 天可再領）。
+  `auto_speed_multiplier()` = 30÷區間（特權 6 倍），四個 `get_auto_rate_per_hour()`
+  都乘上它，特權是真的變快而不是只有文字。掛機頁最上方新增特權卡＋「領體驗券」鍵。
+- **戰鬥頁定稿**：戰況卡 2×2 格子收掉「生命/受傷」長行（原本在 430px 欄位裡折行、
+  留下孤零零的「·」）；掃蕩一律停在當前選取關卡（成功或中途戰敗都不跳關）。
+- 新測試 `tests/TestBatch11.gd`（35 pass）；t3／t4 的舊「每日出戰鎖」斷言改寫成
+  「歷史首通永久解鎖＋每日首勝加成」。
+- 全套件：t1/t2/t3/t4/t7/r2/t8 0 失敗、t5 76、t6 247、t9 178、b10 56、b11 35。

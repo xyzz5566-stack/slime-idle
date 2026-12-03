@@ -41,6 +41,7 @@ func _build_body() -> void:
 
 	_build_depth_card()
 	_build_energy_card()
+	_build_fever_bar()
 	# 模式切換放在礦坑上方：原本排在格子下面，1080×1920 一開頁就被
 	# 底部導覽列蓋住，玩家根本看不到「炸彈／鎬子／鑽頭」可以切。
 	_build_mode_row()
@@ -93,6 +94,16 @@ func _refresh_depth() -> void:
 # ---------------------------------------------------------------------------
 # 能量條
 # ---------------------------------------------------------------------------
+
+## 黃金時間能量條：貼在能量卡下面，跟鎬子能量同一區。
+## 玩家在這裡最常猛丟炸彈，所以挖礦的狂熱條一定要看得到。
+func _build_fever_bar() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
+	content().add_child(card)
+	var bar: Control = load("res://scripts/ui/shared/FeverBar.gd").new()
+	bar.call("setup", "mining")
+	card.add_child(bar)
+
 
 ## ? 緊貼「挖礦」標題右側，規則與機率說明全部收進彈窗。
 func make_header_action() -> Control:
@@ -164,7 +175,7 @@ func _build_grid_card() -> void:
 
 	_grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
 	_grid.set("system", _mining)
-	# 圖例移除後可以放大回 620：7 列 × 88，格子在直屏��更好點。
+	# 圖例移除後可以放大回 620：7 列 × 88，格子在直屏上更好點。
 	_grid.custom_minimum_size = Vector2(0, 620)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.connect("cell_pressed", _on_cell_pressed)

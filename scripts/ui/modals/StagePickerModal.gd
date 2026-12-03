@@ -18,13 +18,16 @@ const CARD_H: int = 560
 
 var _stage: Node = null
 var _selected: int = 0
+## 目前主畫面選取的關卡（1-based）。左右箭頭從這裡開始走。
+var _current_index: int = 1
 var _cards: Array[Dictionary] = []
 var _scroll: ScrollContainer = null
 
 
-func setup(stage: Node, selected: int) -> StagePickerModal:
+func setup(stage: Node, selected: int, current_index: int = 1) -> StagePickerModal:
 	_stage = stage
 	_selected = selected
+	_current_index = maxi(1, current_index)
 	return self
 
 
@@ -43,11 +46,28 @@ func _build_content(box: VBoxContainer) -> void:
 
 	var count := int(_stage.call("get_stage_count"))
 
+	# 左右箭頭＋卡片列：直屏一張卡 400px，光靠手勢滑很容易被當成頁面捲動。
+	# 加兩顆鍵，「上一關／下一關」就變成一次點擊。
+	var track := HBoxContainer.new()
+	track.add_theme_constant_override("separation", 8)
+	box.add_child(track)
+
+	var prev_btn := UIStyle.button("‹", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 44)
+	prev_btn.custom_minimum_size = Vector2(72, CARD_H)
+	prev_btn.pressed.connect(_step.bind(-1))
+	track.add_child(prev_btn)
+
 	_scroll = ScrollContainer.new()
 	_scroll.custom_minimum_size = Vector2(0, CARD_H + 30)
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	box.add_child(_scroll)
+	track.add_child(_scroll)
+
+	var next_btn := UIStyle.button("›", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 44)
+	next_btn.custom_minimum_size = Vector2(72, CARD_H)
+	next_btn.pressed.connect(_step.bind(1))
+	track.add_child(next_btn)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -65,6 +85,28 @@ func _build_content(box: VBoxContainer) -> void:
 
 	# 一開就捲到目前選取的那一關，玩家不必自己找。
 	call_deferred("_center_selected")
+
+
+## 左右箭頭：從主畫面目前選的關卡逐格移動，選到就立即生效（跟點卡片一致）。
+func _step(delta: int) -> void:
+	if _stage == null:
+		return
+	var count := int(_stage.call("get_stage_count"))
+	if count <= 0 or _cards.is_empty():
+		return
+	var base := _current_index - 1
+	if _selected >= 0 and _selected != base:
+		base = _selected
+	var target := clampi(base + delta, 0, count - 1)
+	if target == _selected:
+		return
+	_selected = target
+	_center_selected()
+	if _is_unlocked(target):
+		_current_index = target + 1
+		picked.emit(target)
+	else:
+		UIBridge.toast(self, "尚未解鎖，請先通關前一關")
 
 
 func _build_card(index: int) -> Dictionary:
@@ -177,6 +219,7 @@ func _pick(index: int) -> void:
 			UIBridge.toast(self, "尚未解鎖，請先通關前一關")
 		return
 	_selected = index
+	_current_index = index + 1
 	picked.emit(index)
 	close()
 

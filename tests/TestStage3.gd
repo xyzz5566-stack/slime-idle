@@ -246,22 +246,27 @@ func _ready() -> void:
 	check("grind gold > single run", int((grind.get("total_drops", {}) as Dictionary).get("gold", 0)) > 0, str((grind.get("total_drops", {}) as Dictionary)))
 
 	# =====================================================================
-	# 六之二、每日出戰鎖：今天沒手動出戰就不能掃蕩
+	# 六之二、掃蕩解鎖：歷史曾首通即永久開放（不再要求當日出戰）
 	# =====================================================================
-	print("--- 每日出戰鎖 ---")
+	print("--- 掃蕩永久解鎖 ---")
 	stage.last_manual_fight_date = ""
 	check("no manual fight today", stage.has_fought_today() == false, stage.last_manual_fight_date)
-	check("grind blocked before daily fight", bool((stage.can_grind() as Dictionary).get("ok", true)) == false)
+	check("grind open after historic clear", bool((stage.can_grind() as Dictionary).get("ok", false)) == true)
 
-	var gated: Dictionary = battle.grind_stage("stage_01_meadow", 5)
-	check("gated grind returns ok=false", bool(gated.get("ok", true)) == false, str(gated.get("reason", "")))
-	check("gated grind did nothing", int(gated.get("runs", -1)) == 0, str(gated.get("runs")))
+	# 沒首通過的關卡仍然要擋：掃蕩只開放「已經打贏過」的進度。
+	var future_id := str(stage.stage_order[stage.stage_order.size() - 1])
+	var future_gate: Dictionary = stage.can_grind(future_id) as Dictionary
+	check("grind still blocked for uncleared stage", bool(future_gate.get("ok", true)) == false,
+		str(future_gate.get("reason", "")))
+	var blocked: Dictionary = battle.grind_stage(future_id, 5)
+	check("blocked grind returns ok=false", bool(blocked.get("ok", true)) == false)
+	check("blocked grind did nothing", int(blocked.get("runs", -1)) == 0, str(blocked.get("runs")))
 
+	# 手動出戰仍會記錄「今天打過」（每日首勝加成需要這個計數）。
 	gm.inventory["gold"] = 10000
 	var manual: Dictionary = battle.fight_stage("stage_01_meadow", {"seed": 7})
 	check("manual fight ok", bool(manual.get("ok", false)) , str(manual.get("reason", "")))
 	check("manual fight marks today", stage.has_fought_today() == true, stage.last_manual_fight_date)
-	check("grind unlocked after daily fight", bool((stage.can_grind() as Dictionary).get("ok", false)) == true)
 
 	# 打輸也算「今天出戰過」：資格看的是有沒有進場，不是成績。
 	stage.last_manual_fight_date = ""
@@ -271,7 +276,7 @@ func _ready() -> void:
 		bool(lost_manual.get("cleared", true)) == false and stage.has_fought_today() == true,
 		stage.last_manual_fight_date)
 
-	# 掃蕩內部呼叫不該被記成手動出戰（否則跨日第一件事就是刷一次掃蕩解鎖）。
+	# 掃蕩內部呼叫不該被記成手動出戰（否則掃蕩會偷吃每日手動名額）。
 	stage.last_manual_fight_date = ""
 	set_stats(99999.0, 5000.0, 5.0, 0.0)
 	var self_unlock: Dictionary = battle.fight_stage("stage_01_meadow", {"seed": 8, "is_grind": true})
@@ -279,12 +284,25 @@ func _ready() -> void:
 		bool(self_unlock.get("ok", false)) == true and stage.has_fought_today() == false,
 		stage.last_manual_fight_date)
 
-	# 跨日：把記錄改成昨天，鎖要自動回來。
-	stage.last_manual_fight_date = "2000-01-01"
-	check("stale date re-locks grind", bool((stage.can_grind() as Dictionary).get("ok", false)) == false,
-		stage.last_manual_fight_date)
+	# 每日首勝加成：前 2 次手動通關 +50% 掉落與經驗，掃蕩不吃。
+	print("--- 每日首勝加成 ---")
+	stage.last_manual_fight_date = ""
+	stage.manual_fights_today = 0
+	check("daily bonus full at day start", int(stage.call("daily_bonus_left")) == 2,
+		str(stage.call("daily_bonus_left")))
+	set_stats(99999.0, 5000.0, 5.0, 0.0)
+	gm.inventory["gold"] = 10000
+	var bonus_first: Dictionary = battle.fight_stage("stage_01_meadow", {"seed": 11})
+	check("first manual clear takes bonus", bool(bonus_first.get("daily_bonus", false)) == true
+		and int(stage.call("daily_bonus_left")) == 1, str(stage.call("daily_bonus_left")))
+	var sweep_no_bonus: Dictionary = battle.grind_stage("stage_01_meadow", 1)
+	var sweep_results: Array = sweep_no_bonus.get("results", []) as Array
+	check("sweep never takes daily bonus", sweep_results.is_empty()
+		or bool((sweep_results[0] as Dictionary).get("daily_bonus", false)) == false)
+	check("daily bonus left unchanged by sweep", int(stage.call("daily_bonus_left")) == 1,
+		str(stage.call("daily_bonus_left")))
 
-	# 存檔往返要保留每日鎖
+	# 存檔往返要保留今日次數
 	stage.last_manual_fight_date = "2031-05-05"
 	gm.save_game()
 	stage.last_manual_fight_date = ""

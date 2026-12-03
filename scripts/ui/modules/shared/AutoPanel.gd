@@ -112,8 +112,70 @@ func _build_shell() -> void:
 	_body.add_theme_constant_override("separation", UIStyle.GAP)
 	scroll.add_child(_body)
 
+	# 自動作業分級卡：每個掛機頁都看得到自己現在是「30 秒／次」還是
+	# 「5 秒／次全自動」，玩家才知道特權買了差在哪。
+	_body.add_child(_build_privilege_card())
+
 	if not embedded:
 		column.add_child(_build_nav_bar())
+
+
+var _priv_status: Label = null
+
+
+func _build_privilege_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+
+	var title := UIStyle.label("自動作業", 24, UIStyle.TEXT_MUTED)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(title)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	_priv_status = UIStyle.label("", 24, UIStyle.MINT)
+	_priv_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_priv_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_priv_status)
+
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		card.visible = false
+		return card
+
+	_priv_status.text = str(priv.call("status_text"))
+
+	# 免費版放一顆「體驗全自動」：就是首次解鎖的 24 小時體驗券入口，
+	# 沒得領時按鈕自己隱藏（不顯示灰鍵，避免玩家一直點不動的東西）。
+	var tier := str(priv.call("current_tier"))
+	if tier == "free":
+		var trial_btn := UIStyle.button("領 24 小時全自動體驗", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+		trial_btn.custom_minimum_size = Vector2(0, 56)
+		trial_btn.pressed.connect(func() -> void:
+			var r: Dictionary = priv.call("grant_trial_for", _panel_title()) as Dictionary
+			if bool(r.get("granted", false)):
+				UIBridge.toast(self, "全自動體驗已開啟 24 小時")
+			else:
+				UIBridge.toast(self, "體驗券還在冷卻中")
+			_refresh_privilege()
+		)
+		box.add_child(trial_btn)
+	return card
+
+
+func _refresh_privilege() -> void:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null or _priv_status == null:
+		return
+	_priv_status.text = str(priv.call("status_text"))
 
 
 ## 這一頁的資源列要顯示哪些 key。預設「金幣 + 本頁產出」：

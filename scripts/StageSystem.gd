@@ -26,10 +26,15 @@ var current_stage_index: int = 0  ## 玩家目前所在（可挑戰）的關卡�
 var highest_cleared: int = -1     ## 已通關的最高索引；-1 表示尚未通關任何關卡
 var total_clears: int = 0
 
-## 每日出戰鎖：掃蕩（連續掛機）前必須先手動出戰一場。
-## 記錄「最後一次手動出戰的本地日期」，跨日自然失效，不必額外重置。
-## 存 YYYY-MM-DD 而非時間戳，玩家把時鐘往回調只會失去當日資格，不能重複領。
+## 每日手動出戰記錄（僅用於「每日首勝加成」的次數統計）。
+## 存 YYYY-MM-DD 而非時間戳，玩家把時鐘往回調只會失去當日次數，不能重複領。
 var last_manual_fight_date: String = ""
+## 今天已經「手動進場」的次數。前 N 次手動通關吃 +50% 掉落與經驗。
+var manual_fights_today: int = 0
+## 每日加成次數：每天前 2 次手動通關有加成。
+var daily_bonus_clears: int = 2
+## 每日加成倍率（掉落與經驗都套用）。
+var daily_bonus_multiplier: float = 1.5
 
 ## 進度分數公式參數（由 stages.json 的 progress 區塊覆寫）。
 ## progress = start + 已通關關數 * per_stage + 累積的重複通關進度
@@ -139,6 +144,10 @@ func _restore_from_save() -> void:
 	highest_cleared = int(_number(section, "highest_cleared", -1.0))
 	total_clears = maxi(0, int(_number(section, "total_clears", 0.0)))
 	last_manual_fight_date = str(section.get("last_manual_fight_date", ""))
+	manual_fights_today = maxi(0, int(_number(section, "manual_fights_today", 0.0)))
+	if last_manual_fight_date != today_string():
+		# 跨日：舊存檔的次數不算今天的。
+		manual_fights_today = 0
 
 	if section.has("repeat_progress"):
 		repeat_progress = maxf(0.0, _number(section, "repeat_progress", 0.0))
@@ -164,6 +173,7 @@ func _push_save_section() -> void:
 		"total_clears": total_clears,
 		"repeat_progress": repeat_progress,
 		"last_manual_fight_date": last_manual_fight_date,
+		"manual_fights_today": manual_fights_today,
 	})
 
 
@@ -220,23 +230,46 @@ func today_string() -> String:
 
 ## 今天是否已經手動出戰過（不論勝負，只要真的進場就算）。
 func has_fought_today() -> bool:
-	return last_manual_fight_date == today_string()
+	return last_manual_fight_date == today_string() and manual_fights_today > 0
 
 
 ## 記錄今天已手動出戰。由 BattleSystem 在成功進場後呼叫。
 func mark_manual_fight() -> void:
 	var today := today_string()
-	if last_manual_fight_date == today:
-		return
-	last_manual_fight_date = today
+	if last_manual_fight_date != today:
+		last_manual_fight_date = today
+		manual_fights_today = 0
+	manual_fights_today += 1
 	_gm.call("mark_dirty")
 	progress_changed.emit(current_stage_index, highest_cleared)
 
 
-## 掃蕩是否可用。UI 直接拿 reason 顯示，不必自己組字串。
-func can_grind() -> Dictionary:
-	if not has_fought_today():
-		return {"ok": false, "reason": "今日尚未出戰"}
+## 這場手動戰鬥是否還在每日加成額度內（前 2 次）。
+func consume_daily_bonus() -> bool:
+	if last_manual_fight_date != today_string():
+		return true
+	return manual_fights_today <= daily_bonus_clears
+
+
+## 今日剩餘加成場次（UI 顯示用）。
+func daily_bonus_left() -> int:
+	var today := today_string()
+	var used := manual_fights_today if last_manual_fight_date == today else 0
+	return maxi(0, daily_bonus_clears - used)
+
+
+## 掃蕩是否可用：只要「歷史上曾經首通」該關卡就永久開放，不再要求當日出戰。
+## 不帶 stage_id 時回傳「是否有任何已通關關卡」，供舊呼叫端判斷。
+func can_grind(stage_id: String = "") -> Dictionary:
+	if highest_cleared < 0:
+		return {"ok": false, "reason": "尚未通關任何關卡"}
+	if stage_id.is_empty():
+		return {"ok": true, "reason": ""}
+	var index := stage_order.find(stage_id)
+	if index < 0:
+		return {"ok": false, "reason": "關卡不存在"}
+	if index > highest_cleared:
+		return {"ok": false, "reason": "尚未通關此關卡"}
 	return {"ok": true, "reason": ""}
 
 
@@ -328,13 +361,20 @@ func _reward_source(key: String) -> String:
 
 
 ## 回傳 {ok, stage_id, drops, first_clear, progress}。
-func complete_stage(stage_id: String, rolls_multiplier: float = 1.0) -> Dictionary:
+## bonus_mult：每日首勝加成。只放大「已擲出的掉落量」，
+## 不參與 rolls_multiplier（那個變數還被拿來判斷是不是掃蕩）。
+func complete_stage(
+	stage_id: String, rolls_multiplier: float = 1.0, bonus_mult: float = 1.0
+) -> Dictionary:
 	var index := stage_order.find(stage_id)
 	if index < 0:
 		return {"ok": false, "reason": "關卡不存在"}
 
 	var stage: Dictionary = stages[stage_id]
 	var drops := roll_drops(stage, rolls_multiplier)
+	if bonus_mult > 1.0:
+		for key: Variant in drops.keys():
+			drops[key] = int(round(float(int(drops[key])) * bonus_mult))
 
 	# 發放掉落資源。戰鬥只掉金幣與狩獵素材（肉類／皮革），
 	# 其他資源由各自的區塊產出——add_resource_from 會擋掉越界的掉寶。
@@ -347,8 +387,9 @@ func complete_stage(stage_id: String, rolls_multiplier: float = 1.0) -> Dictiona
 	# 放在一般掉落之後、卻不寫進 drop_table，才能跟日常素材分流。
 	var rare := _roll_rare_drops(stage, rolls_multiplier)
 	for key: Variant in rare.keys():
-		_gm.call("add_resource_from", "battle", str(key), int(rare[key]))
-		drops[str(key)] = int(drops.get(str(key), 0)) + int(rare[key])
+		var amount := int(round(float(int(rare[key])) * bonus_mult)) if bonus_mult > 1.0 else int(rare[key])
+		_gm.call("add_resource_from", "battle", str(key), amount)
+		drops[str(key)] = int(drops.get(str(key), 0)) + amount
 
 	var first_clear := index > highest_cleared
 
@@ -356,6 +397,8 @@ func complete_stage(stage_id: String, rolls_multiplier: float = 1.0) -> Dictiona
 	# 首次通關給較多（含關卡序號加成），重複則給較少；都由 stages.json 決定。
 	var token_block := _dictionary(stage, "war_token")
 	var tokens := int(_number(token_block, "clear" if first_clear else "repeat", 0.0))
+	if bonus_mult > 1.0:
+		tokens = int(round(float(tokens) * bonus_mult))
 	if tokens > 0:
 		_gm.call("add_resource_from", "battle", "war_token", tokens)
 		drops["war_token"] = int(drops.get("war_token", 0)) + tokens

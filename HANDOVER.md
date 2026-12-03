@@ -97,3 +97,16 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
   就被底部導覽列蓋住，等於沒有這個功能。順序固定為：
   深度卡 → 體力卡 → 模式列 → 礦坑 → 工具列（購買）→ 累計礦石。
 - 改動單點：`scripts/ui/modules/mine/page.gd` 的 `_build_body()` 呼叫順序。
+
+## 第 12 批（2026-12-03）：成就／特權／黃金時間
+
+- 新 autoload（已加入 `project.godot`，測試專案要自己補才吃得到）：
+  `FeverSystem`、`AchievementSystem`、`AutoPrivilegeSystem`。
+  三者都用 `get_node_or_null("/root/...")` 在呼叫端防守，舊套件缺 autoload 不會 parse error。
+- `data/achievements.json`：成就清單（metric／goal／badge{stat,percent}）。新增成就只改這裡。
+- `data/fever.json`：四域門檻／時長／冷卻。UI 用 `FeverBar.gd`（HBoxContainer，塞卡片即可）。
+- 特權：`AutoPrivilegeSystem.auto_speed_multiplier()`；四支生活系統的
+  `get_auto_rate_per_hour()` 都乘上它。等接金流時把 `grant_premium(days)` 接收據驗證即可。
+- 主頁徽章展示槽：`scripts/ui/shared/BadgeShelf.gd`（點擊開 `AchievementsModal`）。
+- 截圖工具有 `--modal=achievements` 可拍成就彈窗。
+- 新測試套件：`tests/project_batch11.godot` ＋ `tests/MainBatch11.tscn`（35 pass）。

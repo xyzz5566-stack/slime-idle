@@ -132,7 +132,7 @@ func _ready() -> void:
 			for _ir in range(3):
 				await get_tree().process_frame
 
-	# --feed=N：餵體型經驗（驗證立繪放大、體重／倍���顯示）。
+	# --feed=N：餵體型經驗（驗證立繪放大、體重／倍率顯示）。
 	if not _feed_arg.is_empty():
 		var slime_feed := get_node_or_null("/root/SlimeLevelSystem")
 		if slime_feed != null and slime_feed.has_method("add_shape_exp"):
@@ -162,7 +162,8 @@ func _ready() -> void:
 		var stage_page: Node = pages_p.get("stage", null) as Node
 		if stage_sys != null and stage_page != null:
 			var modal: Control = load("res://scripts/ui/modals/StagePickerModal.gd").new()
-			modal.call("setup", stage_sys, _picker_arg.to_int())
+			var pick := _picker_arg.to_int()
+			modal.call("setup", stage_sys, pick, pick + 1)
 			ui.call("show_modal", modal)
 			for _ip in range(6):
 				await get_tree().process_frame
@@ -184,6 +185,19 @@ func _ready() -> void:
 			], "win", "前往第 02 關", Callable())
 			ui.call("show_modal", result_modal)
 			for _ir in range(6):
+				await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "recipe_levels":
+			var rl: Control = load("res://scripts/ui/modals/RecipeLevelModal.gd").new()
+			ui.call("show_modal", rl)
+			for _irl in range(6):
+				await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "achievements":
+			# 驗證成就清單的版面（徽章方塊／進度條／裝備鍵）。
+			var ach_modal: Control = load("res://scripts/ui/modals/AchievementsModal.gd").new()
+			ui.call("show_modal", ach_modal)
+			for _ia in range(6):
 				await get_tree().process_frame
 			path = ""
 		if not path.is_empty() and ResourceLoader.exists(path):

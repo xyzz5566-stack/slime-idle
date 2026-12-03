@@ -91,6 +91,9 @@ func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
 	_rng.randomize()
 	_load_config()
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null and fever.has_signal("fever_triggered"):
+		fever.connect("fever_triggered", _on_fever_triggered)
 	_build_default_state()
 
 	if _gm != null:
@@ -423,11 +426,37 @@ func plant(index: int, crop_id: String) -> Dictionary:
 			return {"ok": false, "reason": "資源不足"}
 
 	var ready_at := _now() + float(crop["grow_minutes"]) * 60.0
+	# 黃金時間：新種作物同享 5 倍速（生長時間 ÷5）。
+	if _fever_active():
+		ready_at = _now() + float(crop["grow_minutes"]) * 60.0 / 5.0
 	plots[index] = {"crop_id": crop_id, "ready_at": ready_at}
 	crop_planted.emit(index, crop_id, ready_at)
 	crops_changed.emit()
 	homestead_changed.emit()
+	_charge_fever()
+	_check_mono_farm()
 	return {"ok": true, "ready_at": ready_at}
+
+
+## 彩蛋成就：整片（已解鎖的）農地同時都種同一種作物。
+func _check_mono_farm() -> void:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return
+	var planted_ids: Dictionary = {}
+	var filled := 0
+	var unlocked := get_plot_count()
+	for i in range(mini(unlocked, plots.size())):
+		var p: Dictionary = plots[i]
+		var plant_id := str(p.get("crop_id", ""))
+		if plant_id.is_empty():
+			return
+		planted_ids[plant_id] = true
+		filled += 1
+		if planted_ids.size() > 1:
+			return
+	if filled > 0 and planted_ids.size() == 1:
+		ach.call("bump", "mono_farm_done", 1)
 
 
 ## 種一格的實際扣款：優先扣該作物種子，沒有種子才扣金幣。
@@ -559,6 +588,10 @@ func harvest(index: int) -> Dictionary:
 	var gained: Dictionary = {}
 	var y: Dictionary = crop["yield"] as Dictionary
 	var mult := get_crop_yield_mult(crop_id)
+	# 黃金時間：收成數量 +50%。
+	var fever_on := _fever_active()
+	if fever_on:
+		mult *= 1.5
 	for key: Variant in y.keys():
 		gained[str(key)] = maxi(1, int(round(float(int(y[key])) * mult)))
 
@@ -576,7 +609,42 @@ func harvest(index: int) -> Dictionary:
 	crop_harvested.emit(index, crop_id, gained)
 	crops_changed.emit()
 	homestead_changed.emit()
-	return {"ok": true, "gained": gained, "crop": crop}
+	_charge_fever()
+	return {"ok": true, "gained": gained, "crop": crop, "fever": fever_on}
+
+
+## 黃金時間狀態（測試專案沒有 FeverSystem 時一律 false）。
+func _fever_active() -> bool:
+	var fever := get_node_or_null("/root/FeverSystem")
+	return fever != null and bool(fever.call("is_active", "homestead"))
+
+
+func _charge_fever() -> void:
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null:
+		fever.call("add_charge", "homestead", 1)
+
+
+## 觸發瞬間：場上所有生長中的作物剩餘時間 ÷5。
+func _on_fever_triggered(domain: String) -> void:
+	if domain != "homestead":
+		return
+	var now := _now()
+	var changed := false
+	for i in range(plots.size()):
+		var p: Dictionary = plots[i]
+		if str(p.get("crop_id", "")).is_empty():
+			continue
+		var ready_at := float(p.get("ready_at", 0.0))
+		if ready_at <= now:
+			continue
+		p["ready_at"] = now + (ready_at - now) / 5.0
+		changed = true
+	if changed:
+		crops_changed.emit()
+		homestead_changed.emit()
+		if _gm != null:
+			_gm.call("mark_dirty")
 
 
 ## 收成時的稀有伴生（變異黃金果實／香草葉）。
@@ -652,6 +720,7 @@ func rush_plot(index: int) -> Dictionary:
 	_gm.call("mark_dirty")
 	_check_crops_ready()
 	crops_changed.emit()
+	_charge_fever()
 	return {"ok": true, "spent": cost}
 
 
@@ -878,6 +947,14 @@ func get_auto_crop() -> Dictionary:
 	return best
 
 
+## 自動作業分級倍率（免費 1.0／特權 6.0）。
+func _auto_privilege_mult() -> float:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return 1.0
+	return float(priv.call("auto_speed_multiplier"))
+
+
 ## 每小時自動耕作產出（虛擬農地 × 每塊地收成量 ÷ 成長時間）。
 func get_auto_rate_per_hour() -> Dictionary:
 	if not auto_enabled:
@@ -886,6 +963,8 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if crop.is_empty():
 		return {}
 	var grow_seconds := maxf(60.0, float(crop["grow_minutes"]) * 60.0)
+	# 特權＝全自動托管：同樣時間內能跑更多輪。
+	grow_seconds /= _auto_privilege_mult()
 	var cycles_per_hour := 3600.0 / grow_seconds
 	var out: Dictionary = {}
 	var yields: Dictionary = crop["yield"] as Dictionary

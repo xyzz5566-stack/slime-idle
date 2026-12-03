@@ -280,7 +280,31 @@ func get_combat_stats() -> Dictionary:
 
 	stats["crit_rate"] = clampf(_read(stats, "crit_rate", 0.0), 0.0, 1.0)
 	stats["damage_reduction"] = clampf(_read(stats, "damage_reduction", 0.0), 0.0, 0.95)
+
+	# 徽章加成：攻擊與生命走乘法，讓徽章在後期也還有感覺。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null:
+		var atk_mult := float(ach.call("stat_multiplier", "battle_atk"))
+		if atk_mult > 1.0:
+			stats["atk"] = _read(stats, "atk", 0.0) * atk_mult
+		var hp_mult := float(ach.call("stat_multiplier", "battle_hp"))
+		if hp_mult > 1.0:
+			stats["max_hp"] = _read(stats, "max_hp", 0.0) * hp_mult
 	return stats
+
+
+## 戰鬥成就：毫髮無傷通關、殘血反殺 Boss。
+## 判定放在結算，因為只有打完才知道傷害與剩餘血量。
+func _record_achievements(battle: Dictionary) -> void:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return
+	if float(battle.get("damage_taken", 0.0)) <= 0.01:
+		ach.call("bump", "no_damage_clears", 1)
+	# 殘血 <10% 擊敗 Boss（最後一隻敵人 id 含 boss 或關卡標記 boss）。
+	var hp_ratio := float(battle.get("hp_ratio", 1.0))
+	if hp_ratio > 0.0 and hp_ratio < 0.1:
+		ach.call("bump", "clutch_wins", 1)
 
 
 ## 局內 Roguelike 加成（三選一）。戰鬥結束後由 UI/流程呼叫 clear_run_bonus()。
@@ -637,17 +661,25 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	}
 
 	if bool(battle.get("victory", false)):
-		var cleared: Dictionary = _stage.call("complete_stage", stage_id) as Dictionary
+		_record_achievements(battle)
+		# 每日首勝加成：今天前 2 次「手動」通關，掉落與經驗 +50%。
+		# 掃蕩不吃（它已經用 rolls_multiplier 打折，再乘上去會比手動還肥）。
+		var is_grind := bool(options.get("is_grind", false))
+		var bonus_mult := 1.0
+		if not is_grind and bool(_stage.call("consume_daily_bonus")):
+			bonus_mult = float(_stage.get("daily_bonus_multiplier"))
+		var cleared: Dictionary = _stage.call("complete_stage", stage_id, 1.0, bonus_mult) as Dictionary
 		result["cleared"] = bool(cleared.get("ok", false))
 		result["drops"] = cleared.get("drops", {})
 		result["first_clear"] = bool(cleared.get("first_clear", false))
 		result["progress"] = int(cleared.get("progress", 0))
+		result["daily_bonus"] = bonus_mult > 1.0
 		# 經驗只由戰鬥勝利提供（SlimeLevelSystem 的設計前提）；
 		# 掃蕩要走 sweep 這條，所以兩邊給的數值不同。
 		var slime := get_node_or_null("/root/SlimeLevelSystem")
 		if slime != null and slime.has_method("add_battle_exp"):
-			var source := "sweep" if bool(options.get("is_grind", false)) else "battle"
-			result["exp"] = slime.call("add_battle_exp", source)
+			var source := "sweep" if is_grind else "battle"
+			result["exp"] = slime.call("add_battle_exp", source, bonus_mult)
 
 	battle_finished.emit(stage_id, result)
 	return result
@@ -659,12 +691,12 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 	if _stage == null:
 		return {"ok": false, "reason": "StageSystem 未就緒", "runs": 0, "wins": 0, "total_drops": {}}
 
-	# 每日出戰鎖：今天沒手動出戰過就不准掃蕩，避免「開場直接掛機」跳過戰鬥樂趣。
-	var gate: Dictionary = _stage.call("can_grind") as Dictionary
+	# 掃蕩解鎖：歷史曾經首通該關卡就永久開放（不再要求當日出戰）。
+	var gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	if not bool(gate.get("ok", false)):
 		return {
 			"ok": false,
-			"reason": str(gate.get("reason", "今日尚未出戰")),
+			"reason": str(gate.get("reason", "尚未通關此關卡")),
 			"runs": 0,
 			"wins": 0,
 			"total_drops": {},

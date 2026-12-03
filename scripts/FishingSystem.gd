@@ -73,6 +73,8 @@ var net_max_level: int = 8
 var net_travel_speed: float = 420.0
 var net_base_radius: float = 130.0
 var net_radius_per_level: float = 18.0
+## 飛行中的碰撞判定半徑（小圈）：碰到魚才炸開，炸開後才用 net_base_radius。
+var net_hit_radius: float = 26.0
 var net_score_factor: float = 0.55
 var net_base_cost: Dictionary = {"fish": 60, "gold": 400}
 var net_cost_growth: float = 1.55
@@ -252,6 +254,7 @@ func _load_net_config(cfg: Dictionary) -> void:
 	net_travel_speed = maxf(60.0, _num(nt, "travel_speed", net_travel_speed))
 	net_base_radius = maxf(20.0, _num(nt, "base_radius", net_base_radius))
 	net_radius_per_level = maxf(0.0, _num(nt, "radius_per_level", net_radius_per_level))
+	net_hit_radius = maxf(6.0, _num(nt, "hit_radius", net_hit_radius))
 	net_score_factor = clampf(_num(nt, "score_factor", net_score_factor), 0.0, 1.0)
 	net_cost_growth = maxf(1.01, _num(nt, "cost_growth", net_cost_growth))
 	net_names = _read_names(nt)
@@ -489,10 +492,21 @@ func _refill(seconds: float) -> void:
 # ============================================================================
 
 func _spawn_logic(delta: float) -> void:
+	# 黃金時間：魚群刷新速度 ×3（縮短生成間隔，不改 max_alive）。
+	var fever := get_node_or_null("/root/FeverSystem")
+	var interval := spawn_interval
+	if fever != null and bool(fever.call("is_active", "fishing")):
+		interval = spawn_interval / 3.0
+	# 徽章加成：釣魚速度（縮短魚群生成間隔）。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null:
+		var speed_mult := float(ach.call("stat_multiplier", "fishing_speed"))
+		if speed_mult > 1.0:
+			interval /= speed_mult
 	_spawn_timer -= delta
 	if _spawn_timer > 0.0:
 		return
-	_spawn_timer = spawn_interval
+	_spawn_timer = interval
 	if alive.size() >= max_alive:
 		return
 	_spawn_one()
@@ -529,6 +543,14 @@ func rarity_weights(distance_norm: float) -> Dictionary:
 ## 依距離擲出稀有度 id。
 func roll_rarity(distance_norm: float) -> String:
 	var weights := rarity_weights(distance_norm)
+	# 黃金時間：稀有魚種出現率 +30%。
+	# 做法是把非 common 的權重全部乘 1.3，common 不動 —— 比直接改機率表
+	# 單純，而且「稀有更好出、雜魚不會消失」符合玩家預期。
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null and bool(fever.call("is_active", "fishing")):
+		for key: Variant in weights.keys():
+			if str(key) != "common":
+				weights[key] = float(weights[key]) * 1.3
 	var total := 0.0
 	for key: Variant in weights.keys():
 		total += float(weights[key])
@@ -659,6 +681,13 @@ func get_net_radius() -> float:
 		+ get_item_bonus("net_radius")
 
 
+## 黃金時間累計：一次撒網或一次魚叉命中算 1 次（不是每條魚都算）。
+func _charge_fever() -> void:
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null:
+		fever.call("add_charge", "fishing", 1)
+
+
 func can_fire_spear() -> Dictionary:
 	if get_spear_count() < 1:
 		return {"ok": false, "reason": "魚叉用完了（%d 秒後回 1 支）" % _seconds_per_spear()}
@@ -733,9 +762,14 @@ func throw_net(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
 		"speed": net_travel_speed,
 		"traveled": 0.0,
 		"max_dist": maxf(120.0, dist),
+		# radius＝爆開後的捕獲半徑；hit_radius＝飛行中的碰撞判定。
+		# 碰撞圈刻意做小：網子是一顆「網球」，碰到魚才炸開，
+		# 不是一路用捕獲半徑掃過去（那樣幾乎必定命中，撒網就變成無腦武器）。
 		"radius": get_net_radius(),
+		"hit_radius": net_hit_radius,
 	})
 	_next_id += 1
+	_charge_fever()
 	return {"ok": true, "remaining": get_net_count()}
 
 
@@ -750,10 +784,15 @@ func _move_projectiles(delta: float) -> void:
 		proj["pos"] = (proj["pos"] as Vector2) + (proj["dir"] as Vector2) * step
 		proj["traveled"] = float(proj["traveled"]) + step
 
-		var hit := _find_fish_at(proj["pos"] as Vector2, float(proj["radius"]))
+		# 網子飛行時用小碰撞圈；魚叉用命中半徑（＝子彈大小，可升級）。
+		var probe := float(proj["radius"])
+		if str(proj["kind"]) == "net":
+			probe = float(proj.get("hit_radius", net_hit_radius))
+		var hit := _find_fish_at(proj["pos"] as Vector2, probe)
 		if not hit.is_empty():
 			if str(proj["kind"]) == "spear":
 				_resolve_catch(hit, 1.0, proj["pos"] as Vector2)
+				_charge_fever()
 			else:
 				# 網子碰到第一隻魚 → 以「那隻魚」為圓心張網，整圈撈。
 				_explode_net(fish_position(hit), float(proj["radius"]))
@@ -800,7 +839,20 @@ func _explode_net(center: Vector2, radius: float) -> Dictionary:
 	# 每條魚各自飄一個小分數，再加一個「整網合計」；只飄單魚的話，
 	# 一網八條會疊在同一點看不出總共賺多少。
 	net_resolved.emit(center, radius, caught.size(), total)
+	_track_net_achievement(caught.size())
 	return {"caught": caught.size(), "gained": gained_total, "score": total}
+
+
+## 彩蛋成就：連續 5 次撒網全空。
+## 空網累加、有貨歸零；撈到 1 條以上就代表不是空網。
+func _track_net_achievement(caught_count: int) -> void:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return
+	if caught_count > 0:
+		ach.call("bump", "empty_net_streak", 0, true)
+		return
+	ach.call("bump", "empty_net_streak", 1)
 
 
 ## 結算一條魚：加分、圖鑑、掉落、移除。
@@ -834,6 +886,9 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	if not gained.has("fish"):
 		gained["fish"] = 0
 	total_fish_caught += int(gained.get("fish", 0))
+	var ach_fish := get_node_or_null("/root/AchievementSystem")
+	if ach_fish != null and int(gained.get("fish", 0)) > 0:
+		ach_fish.call("bump", "fish_caught", int(gained.get("fish", 0)))
 	total_changed.emit(total_fish_caught, total_score_earned)
 
 	var remaining: Array[Dictionary] = []
@@ -993,6 +1048,7 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if not auto_enabled or auto_base_fish_per_hour <= 0.0:
 		return {}
 	var mult := 1.0 + auto_net_yield_bonus_per_level * float(maxi(0, auto_net_level - 1))
+	mult *= _auto_privilege_mult()
 	var fish_per_hour := int(round(auto_base_fish_per_hour * mult))
 	var gold_per_hour := int(round(auto_gold_per_hour))
 	var out: Dictionary = {}
@@ -1001,6 +1057,14 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if gold_per_hour > 0:
 		out["gold"] = gold_per_hour
 	return out
+
+
+## 自動作業分級倍率（免費 1.0／特權 6.0）。
+func _auto_privilege_mult() -> float:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return 1.0
+	return float(priv.call("auto_speed_multiplier"))
 
 
 func get_auto_net_interval() -> float:

@@ -1,0 +1,228 @@
+extends Node
+
+## ============================================================================
+## TestBatch11.gd — 第 11 批：成就與徽章／自動作業分級／黃金時間
+##
+## 這批是「橫向系統」：不屬於任何單一玩法，所以每一項都要驗
+## 「真的接進玩法」而不是只有資料檔存在：
+##   炸彈 → bombs_thrown → 解鎖徽章 → 裝備後礦石產量變高
+##   撒網空手 → empty_net_streak → 5 次解鎖彩蛋徽章
+##   特權 tier → auto_speed_multiplier → 掛機產量倍率真的變
+##   黃金時間 add_charge → 觸發 → is_active 影響產出
+## ============================================================================
+
+var failures := 0
+var passes := 0
+
+var gm: Node
+var ach: Node
+var priv: Node
+var fever: Node
+var mining: Node
+var fishing: Node
+var cooking: Node
+var home: Node
+var battle: Node
+var stage: Node
+
+
+func check(label: String, cond: bool, extra: String = "") -> void:
+	if cond:
+		passes += 1
+		print("PASS  ", label, " ", extra)
+	else:
+		failures += 1
+		print("FAIL  ", label, " ", extra)
+
+
+func _ready() -> void:
+	gm = get_node("/root/GameManager")
+	ach = get_node_or_null("/root/AchievementSystem")
+	priv = get_node_or_null("/root/AutoPrivilegeSystem")
+	fever = get_node_or_null("/root/FeverSystem")
+	mining = get_node_or_null("/root/MiningSystem")
+	fishing = get_node_or_null("/root/FishingSystem")
+	cooking = get_node_or_null("/root/CookingSystem")
+	home = get_node_or_null("/root/HomesteadSystem")
+	battle = get_node_or_null("/root/BattleSystem")
+	stage = get_node_or_null("/root/StageSystem")
+
+	check("autoloads exist", gm != null and ach != null and priv != null and fever != null)
+
+	_test_achievement_data()
+	_test_achievement_unlock_and_badge()
+	_test_badge_bonus_applied()
+	_test_fun_achievements()
+	_test_privilege_tiers()
+	_test_privilege_affects_rate()
+	_test_fever_barriers()
+
+	print("=== RESULT passes=%d failures=%d ===" % [passes, failures])
+	if failures == 0:
+		print("BATCH11 ALL PASS")
+	else:
+		print("=== FAILURES: %d ===" % failures)
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+# ---------------------------------------------------------------------------
+# 資料層
+# ---------------------------------------------------------------------------
+
+func _test_achievement_data() -> void:
+	var order: Array = ach.get("order") as Array
+	check("achievements loaded", order.size() >= 9, str(order.size()))
+	check("equip slots capped 1..3", int(ach.get("max_equipped")) >= 1 and int(ach.get("max_equipped")) <= 3,
+		str(ach.get("max_equipped")))
+
+	# 每個成就都要有可顯示的徽章與一項有效的統計加成。
+	var bad := 0
+	for id: String in order:
+		var def: Dictionary = ach.call("definition_of", id) as Dictionary
+		var badge: Dictionary = def.get("badge", {}) as Dictionary
+		if badge.is_empty() or str(badge.get("stat", "")).is_empty() or float(badge.get("percent", 0.0)) <= 0.0:
+			bad += 1
+		if str(def.get("metric", "")).is_empty() or int(def.get("goal", 0)) <= 0:
+			bad += 1
+	check("every achievement has badge and goal", bad == 0, str(bad))
+
+
+# ---------------------------------------------------------------------------
+# 解鎖與徽章
+# ---------------------------------------------------------------------------
+
+func _test_achievement_unlock_and_badge() -> void:
+	check("starts locked", not bool(ach.call("is_unlocked", "bomb_100")))
+	ach.call("bump", "bombs_thrown", 99)
+	check("99 bombs not enough", not bool(ach.call("is_unlocked", "bomb_100")))
+	ach.call("bump", "bombs_thrown", 1)
+	check("100 bombs unlocks", bool(ach.call("is_unlocked", "bomb_100")))
+	check("progress full after unlock", float(ach.call("progress_of", "bomb_100")) >= 1.0)
+
+	# 徽章槽上限與卸下。
+	var equipped: Array = ach.get("equipped") as Array
+	equipped.clear()
+	ach.call("toggle_equip", "bomb_100")
+	check("equip adds badge", (ach.get("equipped") as Array).has("bomb_100"))
+	var second: Dictionary = ach.call("toggle_equip", "bomb_100") as Dictionary
+	check("toggle twice un-equips", bool(second.get("ok", false)) and not (ach.get("equipped") as Array).has("bomb_100"))
+	var locked_equip: Dictionary = ach.call("toggle_equip", "bomb_1000") as Dictionary
+	check("cannot equip locked badge", bool(locked_equip.get("ok", true)) == false, str(locked_equip.get("reason", "")))
+
+
+# ---------------------------------------------------------------------------
+# 徽章實際加成
+# ---------------------------------------------------------------------------
+
+func _test_badge_bonus_applied() -> void:
+	var base := float(ach.call("stat_multiplier", "mining_yield"))
+	check("no bonus without equip", is_equal_approx(base, 1.0), "%.3f" % base)
+	(ach.get("equipped") as Array).clear()
+	ach.call("bump", "bombs_thrown", 900)   # 順便解鎖 bomb_1000（礦石產量 +8%）
+	var r: Dictionary = ach.call("toggle_equip", "bomb_1000") as Dictionary
+	check("equip yield badge", bool(r.get("ok", false)), str(r.get("reason", "")))
+	var mult := float(ach.call("stat_multiplier", "mining_yield"))
+	check("mining yield badge multiplies", mult > 1.0, "%.3f" % mult)
+
+	# 實際入庫：直接走 _apply_gain，避免「不同格炸到不同礦量」干擾比較。
+	var inv: Dictionary = gm.get("inventory") as Dictionary
+	inv["ore"] = 1000
+	gm.call("emit_signal", "inventory_changed", inv)
+	mining.call("_apply_gain", {"ore": 100})
+	var with_badge := int((gm.get("inventory") as Dictionary).get("ore", 0)) - 1000
+	(ach.get("equipped") as Array).clear()
+	mining.call("_apply_gain", {"ore": 100})
+	var without_badge := int((gm.get("inventory") as Dictionary).get("ore", 0)) - 1000 - with_badge
+	check("badge increases mined ore", with_badge > without_badge,
+		"with=%d without=%d" % [with_badge, without_badge])
+
+
+# ---------------------------------------------------------------------------
+# 彩蛋成就
+# ---------------------------------------------------------------------------
+
+func _test_fun_achievements() -> void:
+	(ach.get("metrics") as Dictionary)["empty_net_streak"] = 0
+	for _i in range(4):
+		fishing.call("_track_net_achievement", 0)
+	check("4 empty nets not enough", not bool(ach.call("is_unlocked", "empty_net_5")),
+		str(ach.call("value_of", "empty_net_streak")))
+	fishing.call("_track_net_achievement", 0)
+	check("5 empty nets unlocks easter egg", bool(ach.call("is_unlocked", "empty_net_5")))
+
+	# 撈到魚要把連續空網歸零。
+	fishing.call("_track_net_achievement", 2)
+	check("catch resets empty streak", int(ach.call("value_of", "empty_net_streak")) == 0,
+		str(ach.call("value_of", "empty_net_streak")))
+
+
+# ---------------------------------------------------------------------------
+# 特權分級
+# ---------------------------------------------------------------------------
+
+func _test_privilege_tiers() -> void:
+	priv.call("revoke_premium")
+	priv.set("trial_expires_at", 0.0)
+	(priv.get("trial_granted_at") as Dictionary).clear()
+	check("starts free", str(priv.call("current_tier")) == "free", str(priv.call("current_tier")))
+	check("free interval 30s", is_equal_approx(float(priv.call("auto_interval")), 30.0),
+		str(priv.call("auto_interval")))
+	check("free no offline auto", not bool(priv.call("supports_offline_auto")))
+
+	var trial: Dictionary = priv.call("grant_trial_for", "mining") as Dictionary
+	check("trial granted", bool(trial.get("granted", false)), str(trial))
+	check("trial tier 5s", str(priv.call("current_tier")) == "trial"
+		and is_equal_approx(float(priv.call("auto_interval")), 5.0), str(priv.call("auto_interval")))
+	var again: Dictionary = priv.call("grant_trial_for", "mining") as Dictionary
+	check("trial refresh blocked", bool(again.get("granted", true)) == false)
+
+	priv.call("grant_premium", 30.0)
+	check("premium overrides trial", str(priv.call("current_tier")) == "premium")
+	check("premium offline auto", bool(priv.call("supports_offline_auto")))
+	check("premium speed x6", absf(float(priv.call("auto_speed_multiplier")) - 6.0) < 0.01,
+		str(priv.call("auto_speed_multiplier")))
+	priv.call("revoke_premium")
+	priv.set("trial_expires_at", 0.0)
+
+
+# ---------------------------------------------------------------------------
+# 特權 → 掛機產量
+# ---------------------------------------------------------------------------
+
+func _test_privilege_affects_rate() -> void:
+	priv.call("revoke_premium")
+	priv.set("trial_expires_at", 0.0)
+	mining.set("auto_enabled", true)
+	mining.set("auto_base_ore_per_hour", 100.0)
+	var free_rate := int((mining.call("get_auto_rate_per_hour") as Dictionary).get("ore", 0))
+	check("free auto rate positive", free_rate > 0, str(free_rate))
+
+	priv.call("grant_premium", 1.0)
+	var premium_rate := int((mining.call("get_auto_rate_per_hour") as Dictionary).get("ore", 0))
+	check("premium auto rate higher", premium_rate > free_rate,
+		"free=%d premium=%d" % [free_rate, premium_rate])
+	priv.call("revoke_premium")
+
+
+# ---------------------------------------------------------------------------
+# 黃金時間
+# ---------------------------------------------------------------------------
+
+func _test_fever_barriers() -> void:
+	check("fever has mining domain", bool(fever.call("has_domain", "mining")))
+	fever.set("charges", {})
+	fever.set("active_until", {})
+	fever.set("cooldown_until", {})
+
+	var need := int(fever.call("threshold_of", "mining"))
+	check("mining threshold from data", need > 0, str(need))
+	for _i in range(need):
+		fever.call("add_charge", "mining", 1)
+	check("fever triggers at threshold", bool(fever.call("is_active", "mining")))
+	check("fever reports seconds left", float(fever.call("seconds_left", "mining")) > 0.0)
+	check("fever status text non-empty", not str(fever.call("status_text", "mining")).is_empty(),
+		str(fever.call("status_text", "mining")))
+
+	# 狂熱中不重複累計，冷卻中也擋。
+	var blocked: Dictionary = fever.call("add_charge", "mining", 1) as Dictionary
+	check("no charge while active", bool(blocked.get("triggered", true)) == false)

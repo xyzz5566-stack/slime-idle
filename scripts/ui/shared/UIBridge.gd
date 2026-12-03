@@ -77,3 +77,12 @@ static func goto_page(from: Node, page_id: String) -> bool:
 		shell.call("goto_page", page_id)
 		return true
 	return false
+
+
+## 掛上一個自製彈窗（成就清單等）。沒有外殼時回傳 false，呼叫端自行退回 toast。
+static func open_modal(from: Node, modal: Control) -> bool:
+	var shell := _shell(from)
+	if shell == null or not shell.has_method("show_modal"):
+		return false
+	shell.call("show_modal", modal)
+	return true

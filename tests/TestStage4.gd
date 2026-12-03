@@ -365,8 +365,10 @@ func _ready() -> void:
 	check("toast visible", toast_label.visible == true)
 	check("toast text", toast_label.text == "測試訊息", toast_label.text)
 
-	# ---------- 每日出戰鎖與時長縮放（UI 層） ----------
-	print("--- 每日掃蕩鎖 UI ---")
+	# ---------- 掃蕩解鎖（UI 層）：歷史首通才亮 ----------
+	print("--- 掃蕩解鎖 UI ---")
+	stage_sys.call("debug_set_progress", -1)
+	stage_page.call("_refresh_detail")
 	var grind_text := ""
 	var grind_disabled := true
 	for c in _all_buttons(stage_page):
@@ -374,17 +376,18 @@ func _ready() -> void:
 		if b.text.contains("掃蕩"):
 			grind_text = b.text
 			grind_disabled = b.disabled
-	check("grind button locked before daily fight", grind_disabled and grind_text.contains("鎖定"), "%s / %s" % [grind_text, grind_disabled])
+	check("grind button locked before first clear", grind_disabled and grind_text.contains("鎖定"),
+		"%s / %s" % [grind_text, grind_disabled])
 
-	# 標記今日已出戰後重建詳情卡，鎖應該消失。
-	stage_sys.call("mark_manual_fight")
+	# 首通第 1 關後重建詳情卡，鎖應該消失（不再需要「今天手動出戰」）。
+	stage_sys.call("debug_set_progress", 0)
 	stage_page.call("_refresh_detail")
 	var unlocked_grind := false
 	for c in _all_buttons(stage_page):
 		var b := c as Button
 		if b.text.contains("掃蕩") and not b.disabled:
 			unlocked_grind = true
-	check("grind button unlocks after daily fight", unlocked_grind)
+	check("grind button unlocks after first clear", unlocked_grind)
 
 	print("--- 後追排名提示 ---")
 	ui.call("_show_page", "cook")

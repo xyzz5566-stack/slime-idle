@@ -32,6 +32,9 @@ HomesteadSystem="*res://scripts/HomesteadSystem.gd"
 TerritorySystem="*res://scripts/TerritorySystem.gd"
 DailySystem="*res://scripts/DailySystem.gd"
 AudioSystem="*res://scripts/AudioSystem.gd"
+FeverSystem="*res://scripts/FeverSystem.gd"
+AchievementSystem="*res://scripts/AchievementSystem.gd"
+AutoPrivilegeSystem="*res://scripts/AutoPrivilegeSystem.gd"
 
 [display]
 window/size/viewport_width=1080

@@ -29,10 +29,20 @@ func _build_body() -> void:
 	#   標題＋? → 池塘 → 次數列（魚叉／魚網／撒網）→ 升級 → 道具
 	# 說明文字全部收進 ? 彈窗，主畫面只留能操作的東西。
 	_build_field_card()
+	_build_fever_bar()
 	_build_action_row()
 	_build_upgrade_card()
 	_build_item_card()
 	enable_scroll()
+
+
+## 黃金時間能量條：池塘正下方，玩家撒網時視線就在這裡。
+func _build_fever_bar() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
+	content().add_child(card)
+	var bar: Control = load("res://scripts/ui/shared/FeverBar.gd").new()
+	bar.call("setup", "fishing")
+	card.add_child(bar)
 
 
 ## ? 緊貼「釣魚」標題右側（同一行對齊）。

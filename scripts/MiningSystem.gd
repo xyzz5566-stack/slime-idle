@@ -447,6 +447,11 @@ func get_miner_interval() -> float:
 	return maxf(miner_min_interval, interval)
 
 
+## 黃金時間系統（選用；測試專案可能沒有這個 autoload）。
+func _fever() -> Node:
+	return get_node_or_null("/root/FeverSystem")
+
+
 func get_miner_yield_mult() -> float:
 	return 1.0 + miner_yield_bonus_per_level * float(maxi(0, miner_level - 1))
 
@@ -535,10 +540,19 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if not tier.is_empty():
 		mult *= maxf(1.0, float(tier.get("ore", 1))) * 0.35
 	mult *= get_miner_yield_mult()
+	mult *= _auto_privilege_mult()
 	var ore_per_hour := int(round(auto_base_ore_per_hour * mult))
 	if ore_per_hour <= 0:
 		return {}
 	return {"ore": ore_per_hour}
+
+
+## 自動作業分級倍率（免費 1.0／特權 6.0）。沒有特權系統時回 1.0。
+func _auto_privilege_mult() -> float:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return 1.0
+	return float(priv.call("auto_speed_multiplier"))
 
 
 ## 目前累積的可領自動產出（受 cap_hours 限制）。
@@ -857,7 +871,10 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		return {"ok": false, "reason": "超出範圍"}
 	if y < map_top or y > bottom_row():
 		return {"ok": false, "reason": "超出範圍"}
-	if int(tool_counts.get("bomb", 0)) <= 0:
+	# 黃金時間：炸彈免費無限連發，不檢查也不扣數量。
+	var fever := _fever()
+	var fever_on := fever != null and bool(fever.call("is_active", "mining"))
+	if not fever_on and int(tool_counts.get("bomb", 0)) <= 0:
 		return {"ok": false, "reason": "沒有炸彈了"}
 
 	var gained: Dictionary = {}
@@ -866,12 +883,17 @@ func use_bomb(x: int, y: int) -> Dictionary:
 	var hit_special := false
 	if _special_cells.is_empty():
 		_special_cells = _load_special_cells()
+	# 十字的四根延伸格常常落在視窗邊界外（例如在推進列丟炸彈時，
+	# 正上方／正下方的延伸格會超出目前格線一格）。以前直接 continue 跳過，
+	# 玩家看到「十字少一根」、被擋住的路也打不穿。現在上下各放寬一格：
+	# 邊界外那一格照樣炸開並計入產出，挖到視窗底下時再自動把視窗往下推。
+	var lowest_dug: int = -(1 << 30)
 	for off: Vector2i in bomb_offsets():
 		var tx := x + off.x
 		var ty := y + off.y
 		if tx < 0 or tx >= width:
 			continue
-		if ty < map_top or ty > bottom_row():
+		if ty < map_top - 1 or ty > bottom_row() + 1:
 			continue
 		if is_dug(tx, ty):
 			continue
@@ -888,30 +910,48 @@ func use_bomb(x: int, y: int) -> Dictionary:
 			if not tier.is_empty():
 				pity_hit[str(tier.get("id", ""))] = true
 			var amount := maxi(1, int(tier.get("ore", 1)))
+			if fever_on:
+				amount = maxi(amount + 1, int(ceil(float(amount) * 1.5)))
 			gained["ore"] = int(gained.get("ore", 0)) + amount
 			total_ore_mined += amount
 			cell_gains.append([tx, ty, amount, str(tier.get("name", "")), str(tier.get("color", ""))])
 		dug["%d,%d" % [tx, ty]] = true
 		cleared.append([tx, ty])
+		if ty > lowest_dug:
+			lowest_dug = ty
 
-	tool_counts["bomb"] = int(tool_counts["bomb"]) - 1
+	if not fever_on:
+		tool_counts["bomb"] = int(tool_counts["bomb"]) - 1
+	_achievement_bump("bombs_thrown", 1)
 	_apply_gain(gained)
 
 	# 稀有掉落（鹽晶／火成岩核心）：炸到深層特殊岩塊才擲骰。
 	var rare := _roll_bomb_rare(hit_special, maxi(y, max_depth_reached))
 	for key: Variant in rare.keys():
 		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
-	# 炸到推進列 → 整體往下推（可能連推多列，所以用 while）
-	while _advance_if_bottom_touched():
-		pass
+	# 炸到推進列 → 整體往下推（可能連推多列，所以用 while）。
+	# lowest_dug 可能是視窗底下那格（延伸格），要把視窗推到它進得來為止，
+	# 否則剛炸開的那一格會立刻被 prune 掉，玩家等於白炸。
+	while true:
+		if lowest_dug > bottom_row():
+			map_top += 1
+			_prune_out_of_window()
+			continue
+		if _advance_if_bottom_touched():
+			continue
+		break
 	tools_changed.emit(tool_counts.duplicate())
 	mining_changed.emit()
+	# 主動投擲炸彈累計狂熱能量（黃金時間中不重複累計）。
+	if fever != null:
+		fever.call("add_charge", "mining", 1)
 	return {
 		"ok": true,
 		"gained": gained,
 		"cells": cleared,
 		"cell_gains": cell_gains,
 		"remaining": int(tool_counts["bomb"]),
+		"fever": fever_on,
 	}
 
 
@@ -1013,8 +1053,26 @@ func _add_gain(gained: Dictionary, key: String, amount: int) -> void:
 func _apply_gain(gained: Dictionary) -> void:
 	if _gm == null:
 		return
+	# 徽章加成：礦石產量（mining_yield）在這裡統一放大，炸彈／鑽頭／挖礦都吃到。
+	var yield_mult := _badge_multiplier("mining_yield")
+	if yield_mult > 1.0 and gained.has("ore"):
+		gained["ore"] = int(round(float(gained["ore"]) * yield_mult))
 	for key: Variant in gained.keys():
 		_gm.call("add_resource_from", "mining", str(key), int(gained[key]))
+
+
+## 成就計數（沒有 AchievementSystem 的測試專案直接略過）。
+func _achievement_bump(metric: String, n: int = 1) -> void:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null:
+		ach.call("bump", metric, n)
+
+
+func _badge_multiplier(stat: String) -> float:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return 1.0
+	return float(ach.call("stat_multiplier", stat))
 
 
 func _cells_to_arrays(cells: Array) -> Array:

@@ -17,11 +17,14 @@ var _hero_name: Label = null
 var _hero_status: Label = null
 var _hero_btn: Button = null
 var _detail_box: VBoxContainer = null
+var _carousel: Control = null
+var _action_box: VBoxContainer = null
 var _selected_index: int = 0
 var _busy: bool = false
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
+var _bonus_hint: Label = null
 
 
 func _build_body() -> void:
@@ -34,18 +37,14 @@ func _build_body() -> void:
 	# 玩家點「出戰」最常卡在這，藏在詳情卡底部等於要往下捲才看得到。
 	_build_energy_card()
 
-	# 中央：當前關卡大圖示（點一下開左右滑動選關）。
-	# 原本那條從 01 草原入口一路排到 10 史萊姆王座的長列表整個拿掉：
-	# 十列吃掉整頁高度，還沒開始玩就先看到一堆「尚未解鎖」。
-	content().add_child(_build_stage_hero())
+	# 主區：左邊關卡大圖、右邊「選關」＋縮小後的戰況卡（右上角）。
+	content().add_child(_build_top_block())
 
-	# 下：詳情 + 出戰
-	var detail_card := UIStyle.card_container(UIStyle.CARD, 28)
-	content().add_child(detail_card)
+	# 我方 vs 敵方的動態對戰畫面（原本在史萊姆分頁）。
+	content().add_child(_build_carousel_card())
 
-	_detail_box = VBoxContainer.new()
-	_detail_box.add_theme_constant_override("separation", 12)
-	detail_card.add_child(_detail_box)
+	# 出戰／掃蕩固定在下方：數字往上縮進右上角後，按鈕就近拇指。
+	_build_actions()
 
 	# 建好就先畫一次：不要等 on_page_shown。外框是預先建好所有頁面的，
 	# 沒被切到的那一頁永遠收不到 on_page_shown，會變成一張空白詳情卡。
@@ -65,11 +64,11 @@ func on_page_shown() -> void:
 # ============================================================================
 
 func _build_energy_card() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
 	content().add_child(card)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 4)
 	card.add_child(box)
 
 	var row := HBoxContainer.new()
@@ -83,7 +82,7 @@ func _build_energy_card() -> void:
 	row.add_child(_energy_label)
 
 	_energy_bar = ProgressBar.new()
-	_energy_bar.custom_minimum_size = Vector2(0, 26)
+	_energy_bar.custom_minimum_size = Vector2(0, 22)
 	_energy_bar.show_percentage = false
 	_energy_bar.max_value = 1.0
 	_energy_bar.value = 1.0
@@ -93,6 +92,90 @@ func _build_energy_card() -> void:
 
 	_energy_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
 	box.add_child(_energy_hint)
+
+	# 每日首勝加成：今天前 2 次手動通關 +50% 掉落與經驗。
+	# 這行跟體力放同一張卡，玩家進戰鬥頁第一眼就看得到還剩幾次。
+	_bonus_hint = UIStyle.label("", 22, UIStyle.GOLD)
+	box.add_child(_bonus_hint)
+
+
+# ============================================================================
+# 主區：關卡圖（左）＋選關與戰況（右上）
+# ============================================================================
+
+func _build_top_block() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+
+	var hero := _build_stage_hero()
+	hero.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(hero)
+
+	# 右上角：選關鍵在最上，下面接縮小後的戰況卡。
+	# 原本戰況是一整張奶油色大卡佔滿下方，把出戰鍵一路推到導覽列後面。
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(430, 0)
+	right.add_theme_constant_override("separation", 10)
+	row.add_child(right)
+
+	_hero_btn = UIStyle.button("選關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	_hero_btn.custom_minimum_size = Vector2(0, 68)
+	_hero_btn.pressed.connect(_open_picker)
+	right.add_child(_hero_btn)
+
+	var detail_card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	detail_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(detail_card)
+
+	_detail_box = VBoxContainer.new()
+	_detail_box.add_theme_constant_override("separation", 6)
+	detail_card.add_child(_detail_box)
+	return row
+
+
+## 下方出戰／掃蕩。結果摘要仍在彈窗，這裡只放按鈕。
+func _build_actions() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	content().add_child(card)
+	_action_box = VBoxContainer.new()
+	_action_box.add_theme_constant_override("separation", 10)
+	card.add_child(_action_box)
+
+
+func _build_carousel_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+
+	_carousel = load("res://scripts/ui/modules/home/BattleCarousel.gd").new()
+	_carousel.custom_minimum_size = Vector2(0, 260)
+	_carousel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(_carousel)
+	return card
+
+
+## 把目前選取關卡的敵人丟給對戰畫面。只讀資料，不呼叫戰鬥。
+func _refresh_carousel() -> void:
+	if _carousel == null or _stage == null or _battle == null:
+		return
+	var stage_data: Dictionary = _stage.call("get_stage_by_index", _selected_index) as Dictionary
+	var pool: Array = stage_data.get("enemy_pool", [])
+	var table: Dictionary = _battle.get("enemies") as Dictionary
+	var list: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for raw: Variant in pool:
+		var id := str(raw)
+		if seen.has(id) or not table.has(id):
+			continue
+		seen[id] = true
+		var e: Dictionary = table[id] as Dictionary
+		list.append({
+			"name": str(e.get("name", id)),
+			"color": str(e.get("color", "#ff8a7a")),
+		})
+	if not list.is_empty():
+		_carousel.call("set_opponents", list)
 
 
 func _refresh_energy() -> void:
@@ -104,6 +187,19 @@ func _refresh_energy() -> void:
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
 	_refresh_energy_hint()
+	_refresh_bonus_hint()
+
+
+func _refresh_bonus_hint() -> void:
+	if _bonus_hint == null or _stage == null:
+		return
+	var left := int(_stage.call("daily_bonus_left"))
+	if left > 0:
+		_bonus_hint.text = "每日首勝加成：今日還剩 %d 次（+50%% 掉落與經驗）" % left
+		_bonus_hint.add_theme_color_override("font_color", UIStyle.GOLD)
+	else:
+		_bonus_hint.text = "今日加成已用完　·　明天再來"
+		_bonus_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 
 func _refresh_energy_hint() -> void:
@@ -128,23 +224,19 @@ func _process(_delta: float) -> void:
 ## 一個大方塊：關卡主題圖（有就用，沒有就畫編號佔位）＋編號／名稱／狀態。
 ## 點整塊開左右滑動選關，避免直屏一次列出十列。
 func _build_stage_hero() -> Control:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 18)
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 14)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
 
 	var art_holder := Control.new()
-	# 520 → 360 → 200 一路實測下修：直屏 1080×1920 上「出戰」一直被推到
-	# 導覽列後面。200 才讓「體力卡＋關卡圖＋詳情表＋出戰／掃蕩」同屏。
-	art_holder.custom_minimum_size = Vector2(0, 200)
-
-	# 「選擇關卡」改成貼在編號列右側的小鍵，省下原本獨立一整列的 84 px。
-	# 整張卡本來就可點，這顆只是給「看得見的入口」。
+	# 關卡圖只負責「認得出是哪一關」，高度讓給下面的對戰畫面。
+	art_holder.custom_minimum_size = Vector2(0, 210)
 	art_holder.clip_contents = true
 	box.add_child(art_holder)
 
 	# 佔位：還沒給關卡圖時畫「02」大字，一眼知道是哪一關。
-	_hero_placeholder = UIStyle.title("", 140, Color(1, 1, 1, 0.16))
+	_hero_placeholder = UIStyle.title("", 120, Color(1, 1, 1, 0.16))
 	_hero_placeholder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hero_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hero_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -157,24 +249,23 @@ func _build_stage_hero() -> Control:
 	_hero_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art_holder.add_child(_hero_art)
 
+	# 編號與名稱分成兩行：橫排時「10 史萊姆王座」在 430px 寬的右欄旁邊
+	# 會被擠掉尾巴（實測第 5 關以後名稱都少一個字），改成直排。
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
+	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	_hero_num = UIStyle.title("", 56, UIStyle.MINT)
+	_hero_num = UIStyle.title("", 44, UIStyle.MINT)
 	head.add_child(_hero_num)
-	_hero_name = UIStyle.title("", 44, UIStyle.TEXT_LIGHT)
+	_hero_name = UIStyle.title("", 38, UIStyle.TEXT_LIGHT)
 	_hero_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hero_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# 名稱標籤不裁切：空間不夠時寧可換行，也不要顯示成「史萊姆王…」。
+	_hero_name.clip_text = false
+	_hero_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(_hero_name)
 
-	_hero_btn = UIStyle.button("選關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	_hero_btn.custom_minimum_size = Vector2(120, 64)
-	_hero_btn.pressed.connect(_open_picker)
-	head.add_child(_hero_btn)
-
-	_hero_status = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
+	_hero_status = UIStyle.label("", 24, UIStyle.TEXT_MUTED)
 	box.add_child(_hero_status)
-
 
 	# 整張卡都可點（按鈕以外的空白也算），手感比較好。
 	var catcher := Button.new()
@@ -192,6 +283,7 @@ func _refresh() -> void:
 	_refresh_energy()
 	_refresh_hero()
 	_refresh_detail()
+	_refresh_carousel()
 
 
 func _refresh_hero() -> void:
@@ -227,7 +319,7 @@ func _refresh_hero() -> void:
 func _stage_texture(stage_id: String) -> Texture2D:
 	if stage_id.is_empty():
 		return null
-	for ext: String in ["png", "svg", "webp", "jpg"]:
+	for ext: String in ["png", "webp", "jpg", "svg"]:
 		var path := "res://assets/stages/%s.%s" % [stage_id, ext]
 		if ResourceLoader.exists(path):
 			var res: Resource = load(path)
@@ -240,7 +332,7 @@ func _open_picker() -> void:
 	if _stage == null:
 		return
 	var modal := StagePickerModal.new()
-	modal.setup(_stage, _selected_index)
+	modal.setup(_stage, _selected_index, _selected_index + 1)
 	modal.picked.connect(_on_picker_picked)
 	var root := get_node_or_null("/root/UIRoot")
 	if root != null and root.has_method("show_modal"):
@@ -268,71 +360,76 @@ func _refresh_detail() -> void:
 		return
 
 	if int(_stage.call("get_stage_count")) <= 0:
-		_detail_box.add_child(UIStyle.label("請選擇關卡", 30, UIStyle.TEXT_MUTED))
+		_detail_box.add_child(UIStyle.label("請選擇關卡", 24, UIStyle.TEXT_MUTED))
 		return
 
 	var stage_data: Dictionary = _stage.call("get_stage_by_index", _selected_index) as Dictionary
 	var stage_id := str(stage_data.get("id", ""))
 	if stage_id.is_empty():
-		_detail_box.add_child(UIStyle.label("請選擇關卡", 30, UIStyle.TEXT_MUTED))
+		_detail_box.add_child(UIStyle.label("請選擇關卡", 24, UIStyle.TEXT_MUTED))
 		return
 
 	var preview: Dictionary = _battle.call("preview_battle", stage_id) as Dictionary
 	var ok_preview := bool(preview.get("ok", false))
 
-	# 標題列（顯示關卡名稱給玩家看，不直接露技術 id）
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
-	_detail_box.add_child(header)
-
-	var title := UIStyle.label(
-		"%02d　%s" % [_selected_index + 1, str(stage_data.get("name", stage_id))],
-		32, UIStyle.TEXT_DARK)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	# 這張卡現在只有右半邊（430px），所以標題與結論各佔一行，
+	# 不再並排擠成一條看不到尾巴的長字串。
+	var title := UIStyle.label("戰況", 24, UIStyle.TEXT_MUTED)
+	_detail_box.add_child(title)
 
 	if ok_preview:
 		var clearable := bool(preview.get("likely_clearable", false))
 		var will_survive := bool(preview.get("will_survive", true))
 		var tag_text := "預估可通關"
-		var tag_color := UIStyle.MINT_DARK
+		var tag_color := UIStyle.MINT
 		if not will_survive:
 			tag_text = "會被擊倒"
 			tag_color = UIStyle.CORAL
 		elif not clearable:
 			tag_text = "時間可能不足"
 			tag_color = UIStyle.CORAL
-		header.add_child(UIStyle.label(tag_text, 26, tag_color))
+		var tag := UIStyle.title(tag_text, 30, tag_color)
+		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_detail_box.add_child(tag)
 
 	if not ok_preview:
-		_detail_box.add_child(UIStyle.label(str(preview.get("reason", "無法預覽")), 28, UIStyle.CORAL))
+		var why := UIStyle.label(str(preview.get("reason", "無法預覽")), 22, UIStyle.CORAL)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_detail_box.add_child(why)
 		return
 
-	_detail_box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.08)))
+	_detail_box.add_child(UIStyle.hsep(2, Color(1, 1, 1, 0.10)))
 
-	# 數據列
-	var stats_row := HBoxContainer.new()
-	stats_row.add_theme_constant_override("separation", 24)
-	_detail_box.add_child(stats_row)
+	# 2×2 小格：直向排列在窄卡裡比四欄橫排好讀。
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 4)
+	_detail_box.add_child(grid)
 
-	stats_row.add_child(_stat_cell("敵人", "%d 隻" % int(preview.get("enemy_count", 0))))
-	stats_row.add_child(_stat_cell("總血量", UIStyle.fmt_num(int(preview.get("total_enemy_hp", 0)))))
-	stats_row.add_child(_stat_cell("我方 DPS", "%.0f" % float(preview.get("dps", 0.0))))
-	stats_row.add_child(_stat_cell("預估耗時", "%.1fs" % float(preview.get("estimated_clear_seconds", 0.0))))
+	grid.add_child(_stat_cell("敵人", "%d 隻" % int(preview.get("enemy_count", 0))))
+	grid.add_child(_stat_cell("總血量", UIStyle.fmt_num(int(preview.get("total_enemy_hp", 0)))))
+	grid.add_child(_stat_cell("我方 DPS", "%.0f" % float(preview.get("dps", 0.0))))
+	grid.add_child(_stat_cell("預估耗時", "%.1fs" % float(preview.get("estimated_clear_seconds", 0.0))))
 
-	# 玩家最在意的其實是「我會不會死」，這格直接把它寫出來。
+	# 玩家最在意的其實是「我會不會死」：塞進同一個 2 欄格子，
+	# 原本寫成一長行會在 430px 寬的卡裡折成兩行、還留一個孤零零的「·」。
 	var max_hp := float(preview.get("player_max_hp", 0.0))
 	var taken := float(preview.get("estimated_damage_taken", 0.0))
 	var hp_left := maxf(0.0, max_hp - taken)
-	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 24)
-	_detail_box.add_child(hp_row)
-	hp_row.add_child(_stat_cell("我方生命", "%.0f" % max_hp))
-	hp_row.add_child(_stat_cell("預期受傷", "%.0f" % taken))
-	hp_row.add_child(_stat_cell("預期剩餘", "%.0f" % hp_left,
-		UIStyle.MINT_DARK if hp_left > 0.0 else UIStyle.CORAL))
+	grid.add_child(_stat_cell("生命 / 受傷", "%.0f / %.0f" % [max_hp, taken], UIStyle.TEXT_LIGHT))
+	grid.add_child(_stat_cell("預估剩餘", "%.0f" % hp_left,
+		UIStyle.MINT if hp_left > 0.0 else UIStyle.CORAL))
 
-	_detail_box.add_child(UIStyle.spacer(6))
+	_refresh_actions(stage_id, preview, ok_preview)
+
+
+## 出戰／掃蕩按鈕：放在頁面下方獨立卡，不塞進右上角的戰況卡。
+func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -> void:
+	if _action_box == null:
+		return
+	for child in _action_box.get_children():
+		child.queue_free()
 
 	# 出戰按鈕
 	var can := _stage.call("can_challenge", stage_id) as Dictionary
@@ -358,34 +455,32 @@ func _refresh_detail() -> void:
 	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 36)
 	fight_btn.disabled = not can_go or _busy
 	fight_btn.pressed.connect(_on_fight_pressed.bind(stage_id))
-	_detail_box.add_child(fight_btn)
+	_action_box.add_child(fight_btn)
 
 	var grind_btn := UIStyle.button("連續掃蕩 ×5", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
-	# 每日出戰鎖：先手動打一場，今天才開放掃蕩。
-	var grind_gate: Dictionary = _stage.call("can_grind") as Dictionary
+	# 掃蕩解鎖：歷史曾首通就永久可掃蕩。
+	var grind_gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	var can_grind := bool(grind_gate.get("ok", false))
 	if not can_grind:
-		grind_btn.text = "掃蕩鎖定　·　今日先出戰一場"
+		grind_btn.text = "掃蕩鎖定　·　%s" % str(grind_gate.get("reason", "尚未通關"))
 		grind_btn.disabled = true
 		# 保留底色：灰底配灰字在深色背景上幾乎看不見，玩家會以為按鈕壞了。
 		UIStyle.apply_button_style(grind_btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, true)
 	else:
 		grind_btn.disabled = not can_go or _busy
 	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
-	_detail_box.add_child(grind_btn)
+	_action_box.add_child(grind_btn)
 
 
-func _stat_cell(title_text: String, value_text: String, value_color: Color = UIStyle.TEXT_DARK) -> Control:
+func _stat_cell(title_text: String, value_text: String, value_color: Color = UIStyle.TEXT_LIGHT) -> Control:
 	var cell := VBoxContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", 2)
 
-	var title := UIStyle.label(title_text, 22, UIStyle.TEXT_MUTED)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var title := UIStyle.label(title_text, 20, UIStyle.TEXT_MUTED)
 	cell.add_child(title)
 
-	var value := UIStyle.label(value_text, 30, value_color)
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var value := UIStyle.label(value_text, 26, value_color)
 	cell.add_child(value)
 
 	return cell
@@ -404,12 +499,12 @@ func _on_fight_pressed(stage_id: String) -> void:
 	_busy = false
 
 	_show_result(result)
-	_sync_selection_to_progress()
 	_refresh()
 
 
 ## 進度前進後把詳情卡帶到新解鎖的關卡。
 ## 否則通關第 1 關、第 2 關解鎖了，詳情卡還停在 01，玩家會以為沒生效。
+## 注意：只在玩家自己按「前往第 N 關」時才移動，勝利不再自動跳關。
 func _sync_selection_to_progress() -> void:
 	if _stage == null:
 		return
@@ -435,16 +530,15 @@ func _on_grind_pressed(stage_id: String) -> void:
 	var wins := int(summary.get("wins", 0))
 	var drops: Dictionary = summary.get("total_drops", {})
 
-	# 掃蕩中途戰敗：自動退回上一關並停止。手動挑戰失敗則停在原關（見 _show_result），
-	# 因為手動的人正在「調整數值重試」，把他踢回上一關只會更煩。
-	if bool(summary.get("lost", false)) and _selected_index > 0:
-		_selected_index -= 1
-		toast("掃蕩第 %d 場戰敗，已退回第 %02d 關" % [runs, _selected_index + 1])
+	# 掃蕩一律停在「當前選取的關卡」：不論成功或中途戰敗都不換關。
+	# 掃蕩是重複刷同一個關卡的手段，自動跳關會讓玩家下次點掃蕩時
+	# 莫名其妙打到另一關（而且剛跳過去通常還打不動）。
+	if bool(summary.get("lost", false)):
+		toast("掃蕩第 %d 場戰敗，已停止（勝 %d 場）" % [runs, wins])
 		_refresh()
 		return
 
 	toast("掃蕩 %d 場，勝 %d 場%s" % [runs, wins, _drops_summary(drops)])
-	_sync_selection_to_progress()
 	_refresh()
 
 

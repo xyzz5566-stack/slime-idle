@@ -159,12 +159,13 @@
     "_names_comment": "依等級區間給名字（每 2 級換一把）。純顯示用，不影響數值。"
   },
   "net": {
-    "_comment": "撒網：從槍口飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓。沒打到魚就在落點張網。升級只改半徑。",
+    "_comment": "撒網：網子（小碰撞圈）飛出去，碰到魚就以牠為圓心炸開、半徑內全抓。沒碰到就在落點張網。升級只改張網半徑。",
     "base_level": 1,
     "max_level": 8,
     "travel_speed": 420.0,
     "base_radius": 130.0,
     "radius_per_level": 18.0,
+    "hit_radius": 26.0,
     "score_factor": 0.55,
     "base_upgrade_cost": {
       "fish": 60,

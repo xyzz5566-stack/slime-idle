@@ -207,7 +207,7 @@ func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 			draw_rect(inset, COLOR_OBSIDIAN, true)
 			_draw_cross(inset, Color("#64748b"))
 		elif bool(system.call("cell_yields", x, y)):
-			# 深處（不可挖）也把礦脈顏色畫小一點：玩��看得到下一段有什麼，
+			# 深處（不可挖）也把礦脈顏色畫小一點：玩家看得到下一段有什麼，
 			# 才會有「再往下挖就會拿到藍晶」的期待。
 			_draw_ore_mark(inset, tint, x, y, 0.55)
 

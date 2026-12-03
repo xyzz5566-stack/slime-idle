@@ -68,7 +68,7 @@ func _ready() -> void:
 			_gm.connect("game_loaded", Callable(self, "_on_game_loaded"))
 		if _gm.has_signal("game_saving"):
 			_gm.connect("game_saving", Callable(self, "_on_game_saving"))
-		# GameManager 若已載入完（正常開機順序），先還原一次��
+		# GameManager 若已載入完（正常開機順序），先還原一次。
 		if _gm.has_method("is_save_loaded") and bool(_gm.call("is_save_loaded")):
 			_restore_from_save()
 

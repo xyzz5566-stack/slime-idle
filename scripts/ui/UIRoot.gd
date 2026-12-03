@@ -48,6 +48,9 @@ var _corner_keys: Array[String] = ["daily", "territory", "market", "shop"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
 var _corner_holder: Control = null
+## 右側功能頁（每日／地盤／市集／商店）的返回鍵：一律回到「史萊姆」主頁。
+## 這四頁沒有底部導覽可回，玩家只能按手機返回鍵，等於迷路。
+var _back_btn: Button = null
 var _modal_layer: Control = null
 var _toast: Label = null
 var _toast_timer: float = 0.0
@@ -327,6 +330,7 @@ func _build_layout() -> void:
 	add_child(_modal_layer)
 
 	_build_corner_buttons()
+	_build_back_button()
 
 	_toast = UIStyle.label("", 30, UIStyle.TEXT_LIGHT)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -391,10 +395,29 @@ func _build_corner_buttons() -> void:
 const CORNER_SIZE := Vector2(112, 112)
 
 
+## 右上角返回鍵：只在右側四個功能頁出現。
+func _build_back_button() -> void:
+	_back_btn = UIStyle.button("← 返回", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	_back_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT, true)
+	_back_btn.offset_left = -200.0
+	_back_btn.offset_right = -24.0
+	_back_btn.offset_top = float(UIStyle.SAFE_TOP - 42)
+	_back_btn.offset_bottom = float(UIStyle.SAFE_TOP - 42 + 68)
+	_back_btn.visible = false
+	_back_btn.pressed.connect(func() -> void: _show_page("home"))
+	add_child(_back_btn)
+
+
+## 哪些頁面需要返回鍵（右側快捷入口的那四頁）。
+const BACK_PAGES: Array[String] = ["daily", "territory", "market", "shop"]
+
+
 ## 主頁時三顆都在；其他頁面只留一顆「回主畫面」的圓形鍵，
 ## 免得快捷鍵一直浮在內容上擋字。
 func _refresh_corner_buttons() -> void:
 	var sub_page := not current_page.is_empty() and current_page != "home"
+	if _back_btn != null:
+		_back_btn.visible = BACK_PAGES.has(current_page)
 	for key: String in _corner_icons.keys():
 		var icon: UIIcon = _corner_icons[key]
 		icon.set_highlight(key == current_page)

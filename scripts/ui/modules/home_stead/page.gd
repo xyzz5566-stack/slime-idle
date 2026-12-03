@@ -33,11 +33,21 @@ func _build_body() -> void:
 	build_header()
 
 	_build_status_card()
+	_build_fever_bar()
 	_build_plots_card()
 	_build_seed_shop_card()
 	# 建築升級搬到「掛機」子分頁：玩法頁只留需要手動操作的農地，
 	# 同一份升級清單在兩個分頁各畫一次，玩家會不知道哪個才是最新的。
 	enable_scroll()
+
+
+## 黃金時間能量條：播種／收成／澆水累計，滿了整片田加速。
+func _build_fever_bar() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
+	content().add_child(card)
+	var bar: Control = load("res://scripts/ui/shared/FeverBar.gd").new()
+	bar.call("setup", "homestead")
+	card.add_child(bar)
 
 
 func _build_status_card() -> void:
@@ -70,6 +80,10 @@ func _build_status_card() -> void:
 func _build_plots_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
 	content().add_child(card)
+	# 測試套件可能沒掛 HomesteadSystem：沒有系統就整張卡跳過，
+	# 不要讓 _homestead.get() 在空值上爆錯（會把後面整頁建構拖垮）。
+	if _homestead == null:
+		return
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -77,7 +91,7 @@ func _build_plots_card() -> void:
 
 	# 種子列：直接點選「這次要種哪一種」，右側一鍵種滿。
 	# 原本只能點空格 → 彈窗選作物，一鍵種滿就沒有「已選作物」可依據。
-	# 八種作物塞一列會爆版（實測第 5 種之後被切掉、還壓到右側圓���鍵）。
+	# 八種作物塞一列會爆版（實測第 5 種之後被切掉、還壓到右側圓形鍵）。
 	# 改成 4 欄網格，兩列剛好，每顆仍夠大好按。
 	var pick_row := GridContainer.new()
 	pick_row.columns = 4
@@ -405,6 +419,8 @@ func _on_plant_all() -> void:
 func _build_seed_shop_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_DEEP, 16)
 	content().add_child(card)
+	if _homestead == null:
+		return
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)

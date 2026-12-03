@@ -210,7 +210,7 @@ func _test_slime_level_data() -> void:
 	_ok(sl.max_level == 60, "最高 60 級")
 	_ok(sl.preview_from_level == 3, "Lv.3 起顯示預告")
 	_ok(sl.per_battle_win == 16, "戰鬥勝利 16 經驗")
-	# 每 5 級一個節點：奇數 5 級是小節點（只吃素材），10 的倍數是大突��（多一道料理）。
+	# 每 5 級一個節點：奇數 5 級是小節點（只吃素材），10 的倍數是大突破（多一道料理）。
 	_ok(sl.breakthroughs.size() == 11, "11 個節點（5/10/15/…/55）")
 	for i: int in range(sl.breakthroughs.size()):
 		var b: Dictionary = sl.breakthroughs[i]

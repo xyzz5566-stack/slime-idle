@@ -129,6 +129,11 @@ func _ready() -> void:
 	_load_recipes()
 	_load_rank_snapshot()
 
+	# 黃金時間觸發瞬間：台上所有製作中的料理剩餘時間減半。
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null and fever.has_signal("fever_triggered"):
+		fever.connect("fever_triggered", _on_fever_triggered)
+
 	# GameManager 載入存檔後會發出 game_loaded，屆時再還原狀態。
 	_gm.game_loaded.connect(_on_game_loaded)
 	_gm.game_saving.connect(_on_game_saving)
@@ -938,12 +943,19 @@ func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			return {"ok": false, "reason": "材料不足"}
 
 	var duration := maxf(1.0, _number(recipe, "duration_seconds", 60.0))
+	# 徽章加成：烹飪速度（縮短製作時間）。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null:
+		var speed_mult := float(ach.call("stat_multiplier", "cooking_speed"))
+		if speed_mult > 1.0:
+			duration /= speed_mult
 	var finish_at := _now() + duration
 
 	slots[target] = {"recipe_id": recipe_id, "finish_at": finish_at, "ready": false}
 	_gm.call("mark_dirty")
 
 	slot_started.emit(target, recipe_id, finish_at)
+	_charge_fever()
 	return {"ok": true, "reason": "", "slot": target, "finish_at": finish_at}
 
 
@@ -1016,10 +1028,15 @@ func collect_slot(slot_index: int) -> Dictionary:
 		return {"ok": false, "reason": "配方已不存在"}
 
 	var base_gain := _dictionary(recipe, "base_gain")
+	# 黃金時間：完成／領取時 25% 機率大成功（份數翻倍）。
+	# 標記要在等級倍率之前，屬性、獎勵、體型經驗才會一起翻倍。
+	var fever_on := _fever_active()
+	var grand_success := fever_on and _rng.randf() < 0.25
+	var portion_mult := 2.0 if grand_success else 1.0
 
 	# 配方等級：這道料理做越多次越強，屬性與體型經驗等比提升。
 	# 在進後追計算前就先乘上，後追才不會把等級加成當成「憑空多給」。
-	var level_mult := get_recipe_mult(recipe_id)
+	var level_mult := get_recipe_mult(recipe_id) * portion_mult
 	for key: Variant in base_gain.keys():
 		base_gain[key] = float(base_gain[key]) * level_mult
 
@@ -1043,6 +1060,11 @@ func collect_slot(slot_index: int) -> Dictionary:
 		var amount := int(_number(bonus_rewards, key, 0.0))
 		if amount != 0:
 			_gm.call("add_resource_from", "cooking", str(key), amount)
+
+	# 成就計數：完成的份數（大成功算兩份）。
+	var ach_cook := get_node_or_null("/root/AchievementSystem")
+	if ach_cook != null:
+		ach_cook.call("bump", "dishes_cooked", int(portion_mult))
 
 	var report := {
 		"ok": true,
@@ -1084,6 +1106,7 @@ func collect_slot(slot_index: int) -> Dictionary:
 	_gm.call("mark_dirty")
 
 	slot_collected.emit(slot_index, report)
+	_charge_fever()
 	return report
 
 
@@ -1122,6 +1145,8 @@ func preview_gain(recipe_id: String) -> Dictionary:
 		return {}
 
 	var base_gain := _dictionary(recipe, "base_gain")
+	# 預覽不做隨機抽取（大成功是收成當下才決定），只標示目前是否在黃金時間。
+	var fever_on := _fever_active()
 	var level_mult := get_recipe_mult(recipe_id)
 	for key: Variant in base_gain.keys():
 		base_gain[key] = float(base_gain[key]) * level_mult
@@ -1138,6 +1163,7 @@ func preview_gain(recipe_id: String) -> Dictionary:
 		"catchup_applied": _gain_differs(base_gain, final_gain),
 		"recipe_level": get_recipe_level(recipe_id),
 		"recipe_mult": level_mult,
+		"fever": fever_on,
 	}
 
 
@@ -1151,6 +1177,37 @@ func _now() -> float:
 	if _gm != null and _gm.has_method("now_unix"):
 		return float(_gm.call("now_unix"))
 	return Time.get_unix_time_from_system()
+
+
+## 黃金時間狀態（測試專案沒有 FeverSystem 時一律 false）。
+func _fever_active() -> bool:
+	var fever := get_node_or_null("/root/FeverSystem")
+	return fever != null and bool(fever.call("is_active", "cooking"))
+
+
+func _charge_fever() -> void:
+	var fever := get_node_or_null("/root/FeverSystem")
+	if fever != null:
+		fever.call("add_charge", "cooking", 1)
+
+
+## 觸發瞬間：所有製作中的欄位剩餘時間減半（不是歸零，仍要看得到進度在跑）。
+func _on_fever_triggered(domain: String) -> void:
+	if domain != "cooking":
+		return
+	var now := _now()
+	var changed := false
+	for i in range(slots.size()):
+		var slot: Dictionary = slots[i]
+		if str(slot.get("recipe_id", "")).is_empty():
+			continue
+		var finish_at := float(slot.get("finish_at", 0.0))
+		if finish_at <= now:
+			continue
+		slot["finish_at"] = now + (finish_at - now) * 0.5
+		changed = true
+	if changed:
+		_gm.call("mark_dirty")
 
 
 # ============================================================================
@@ -1204,6 +1261,14 @@ func get_auto_recipe() -> Dictionary:
 	return {}
 
 
+## 自動作業分級倍率（免費 1.0／特權 6.0）。
+func _auto_privilege_mult() -> float:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return 1.0
+	return float(priv.call("auto_speed_multiplier"))
+
+
 ## 每小時產出：以「自動煮幾輪」換算獎勵資源（只算 bonus_rewards，屬性要靠玩家手動收成）。
 func get_auto_rate_per_hour() -> Dictionary:
 	if not auto_enabled:
@@ -1212,6 +1277,8 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if recipe.is_empty():
 		return {}
 	var interval := maxf(1.0, get_kitchen_interval())
+	# 特權把「自動煮一輪」的間隔縮短，換算成每小時輪數。
+	interval /= _auto_privilege_mult()
 	var batches := 3600.0 / interval
 	var out: Dictionary = {}
 	var rewards: Dictionary = _dictionary(recipe, "bonus_rewards")
