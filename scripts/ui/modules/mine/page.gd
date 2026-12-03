@@ -334,7 +334,9 @@ func _refresh_energy() -> void:
 	_energy_label.text = "%d / %d" % [cur, mx]
 	if _energy_title != null:
 		# 鎬子會隨最深深度換名字（木鎬→銅鎬→…），玩家看得出自己往下推進了。
-		_energy_title.text = "%s %d/%d" % [str(_mining.call("get_pickaxe_name")), cur, mx]
+		# 數值只印一次：右邊那顆 label 已經是「150 / 150」，
+		# 標題再寫一次會在 1080 寬的卡片裡擠成「木鎬 150/150 … 150 / 150」。
+		_energy_title.text = str(_mining.call("get_pickaxe_name"))
 
 	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:

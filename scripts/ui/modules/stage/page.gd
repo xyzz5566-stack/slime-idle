@@ -408,8 +408,8 @@ func _refresh_detail() -> void:
 	_detail_box.add_child(grid)
 
 	grid.add_child(_stat_cell("敵人", "%d 隻" % int(preview.get("enemy_count", 0))))
-	grid.add_child(_stat_cell("總血量", UIStyle.fmt_num(int(preview.get("total_enemy_hp", 0)))))
-	grid.add_child(_stat_cell("我方 DPS", "%.0f" % float(preview.get("dps", 0.0))))
+	grid.add_child(_stat_cell("總血量", _num(float(preview.get("total_enemy_hp", 0)))))
+	grid.add_child(_stat_cell("我方 DPS", _num(float(preview.get("dps", 0.0)))))
 	grid.add_child(_stat_cell("預估耗時", "%.1fs" % float(preview.get("estimated_clear_seconds", 0.0))))
 
 	# 玩家最在意的其實是「我會不會死」：塞進同一個 2 欄格子，
@@ -417,8 +417,8 @@ func _refresh_detail() -> void:
 	var max_hp := float(preview.get("player_max_hp", 0.0))
 	var taken := float(preview.get("estimated_damage_taken", 0.0))
 	var hp_left := maxf(0.0, max_hp - taken)
-	grid.add_child(_stat_cell("生命 / 受傷", "%.0f / %.0f" % [max_hp, taken], UIStyle.TEXT_LIGHT))
-	grid.add_child(_stat_cell("預估剩餘", "%.0f" % hp_left,
+	grid.add_child(_stat_cell("生命 / 受傷", "%s / %s" % [_num(max_hp), _num(taken)], UIStyle.TEXT_LIGHT))
+	grid.add_child(_stat_cell("預估剩餘", _num(hp_left),
 		UIStyle.MINT if hp_left > 0.0 else UIStyle.CORAL))
 
 	_refresh_actions(stage_id, preview, ok_preview)
@@ -470,6 +470,15 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 		grind_btn.disabled = not can_go or _busy
 	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
 	_action_box.add_child(grind_btn)
+
+
+## 戰況卡的數字一律壓成 K/M：
+## 「100 / 75107」在 430px 寬的右欄裡會把整格撐破、把旁邊那格擠掉。
+## 這裡不吃 int（預覽出來的 DPS／傷害都是 float）。
+func _num(value: float) -> String:
+	if absf(value) >= 1000.0:
+		return UIStyle.fmt_num(int(round(value)))
+	return "%.0f" % value
 
 
 func _stat_cell(title_text: String, value_text: String, value_color: Color = UIStyle.TEXT_LIGHT) -> Control:
