@@ -282,3 +282,6 @@
 - 新測試 `tests/TestBatch11.gd`（35 pass）；t3／t4 的舊「每日出戰鎖」斷言改寫成
   「歷史首通永久解鎖＋每日首勝加成」。
 - 全套件：t1/t2/t3/t4/t7/r2/t8 0 失敗、t5 76、t6 247、t9 178、b10 56、b11 35。
+
+- 部署：main `f8abcba`、gh-pages `cb71ac1`，`index.pck` 10084656 bytes、
+  sha256 `3bd67f3db27ca16761a80f436e196db1327ecf52a427c66cb94ed06d55778da8`，線上 curl 比對 MATCH。
