@@ -296,4 +296,5 @@
   NPC 列不掛（沒有徽章資料）。
 - 截圖工具新增 `--badges=demo`：直接解鎖並裝備前三枚徽章，驗證展示槽與排行榜。
 - 回歸：t1 0 失敗、b11 35 pass、t6 247 pass。
-- 部署：`index.pck` 10085856 bytes、sha256 `3fc852b7901133f0487aff3e1735cd66…`（見下）。
+- 部署：main `65f0285`、gh-pages `69fd546`，`index.pck` 10085856 bytes、
+  sha256 `3fc852b7901133f0487aff3e1735cd6645db4e0e1d7e0f3ff1c7b5fbb1f6a2ba`（前 32 碼 3fc852b7901133f0487aff3e1735cd66，線上 curl MATCH）。
