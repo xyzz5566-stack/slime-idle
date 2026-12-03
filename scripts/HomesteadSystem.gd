@@ -314,7 +314,13 @@ func get_crop_level(crop_id: String) -> int:
 
 ## 該作物的收成倍率（1 級 = 1.0，每級 +10%）。
 func get_crop_yield_mult(crop_id: String) -> float:
-	return 1.0 + crop_yield_per_level * float(get_crop_level(crop_id) - 1)
+	var mult := 1.0 + crop_yield_per_level * float(get_crop_level(crop_id) - 1)
+	# 徽章加成：作物產量（crop_yield）。收成與卡片上的產出預覽都吃同一個倍率，
+	# 玩家看到的數字才會等於實際拿到的量。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null:
+		mult *= float(ach.call("stat_multiplier", "crop_yield"))
+	return mult
 
 
 ## 已達成的稀有節點數（每 5 級 1 個）→ 額外加給稀有掉落機率。

@@ -118,3 +118,14 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
 - `territory/page.gd`：排行榜「1. 我」那一列會插入已裝備徽章小圓片（`_badge_chips()`）。
   圓形 `StyleBox` 一定要 `set_content_margin_all()`，不然 22px 字會被切掉。
 - 截圖工具新增 `--badges=demo`（解鎖並裝備前三枚徽章）。
+
+## 第 15 批（2026-12-03）：體驗券與作物徽章接線
+
+- **體驗券誰發**：`AutoPanel._maybe_grant_trial()`（掛機頁 `_ready` 時）。
+  子類別不用做事，`system_id` 自動取 `set_meta("current_page")`。
+- **體驗券規則**：同一時間只有一段 `trial_expires_at`；已在體驗中再開別的系統
+  只記錄已領、不延長（避免一天開四個系統換 96 小時特權）。
+  重複領取冷卻仍為 168 小時（`TRIAL_REFRESH_HOURS`）。
+- **作物產量徽章**：入口是 `HomesteadSystem.get_crop_yield_mult()`，
+  收成 / `get_crop_output_text` / 面板預覽三處共用，不要在別處再乘一次。
+- 測試：`tests/TestBatch11.gd` 新增 4 項斷言（39 pass）。

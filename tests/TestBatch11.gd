@@ -136,6 +136,20 @@ func _test_badge_bonus_applied() -> void:
 	check("badge increases mined ore", with_badge > without_badge,
 		"with=%d without=%d" % [with_badge, without_badge])
 
+	# 作物產量徽章：get_crop_yield_mult 要吃 crop_yield（收成與預覽共用同一條路）。
+	(ach.get("equipped") as Array).clear()
+	var crop_id := "wheat"
+	if home != null and not (home.get("crop_by_id") as Dictionary).is_empty():
+		crop_id = str(((home.get("crop_by_id") as Dictionary).keys() as Array)[0])
+	var base_mult := float(home.call("get_crop_yield_mult", crop_id))
+	ach.call("bump", "mono_farm_done", 1)
+	var mono: Dictionary = ach.call("toggle_equip", "mono_farm") as Dictionary
+	check("equip crop yield badge", bool(mono.get("ok", false)), str(mono.get("reason", "")))
+	var with_crop := float(home.call("get_crop_yield_mult", crop_id))
+	check("crop yield badge multiplies", with_crop > base_mult,
+		"%.3f vs %.3f" % [with_crop, base_mult])
+	(ach.get("equipped") as Array).clear()
+
 
 # ---------------------------------------------------------------------------
 # 彩蛋成就
@@ -175,6 +189,14 @@ func _test_privilege_tiers() -> void:
 		and is_equal_approx(float(priv.call("auto_interval")), 5.0), str(priv.call("auto_interval")))
 	var again: Dictionary = priv.call("grant_trial_for", "mining") as Dictionary
 	check("trial refresh blocked", bool(again.get("granted", true)) == false)
+	# 體驗中又解鎖第二個生活系統：不能把到期時間往後疊（否則一天開四個系統
+	# 就變成永久免費特權）。系統本身記為已領，但 granted=false。
+	var before_exp: float = float(priv.get("trial_expires_at"))
+	var other: Dictionary = priv.call("grant_trial_for", "fishing") as Dictionary
+	check("second system does not extend trial", bool(other.get("granted", true)) == false)
+	check("trial expiry unchanged",
+		is_equal_approx(float(priv.get("trial_expires_at")), before_exp),
+		"%.0f vs %.0f" % [float(priv.get("trial_expires_at")), before_exp])
 
 	priv.call("grant_premium", 30.0)
 	check("premium overrides trial", str(priv.call("current_tier")) == "premium")

@@ -155,6 +155,14 @@ func grant_trial_for(system_id: String) -> Dictionary:
 	var last := float(trial_granted_at.get(system_id, 0.0))
 	if last > 0.0 and (now - last) < TRIAL_REFRESH_HOURS * 3600.0:
 		return {"granted": false, "expires_at": trial_expires_at}
+	# 已經在體驗中（剛解鎖別的生活系統）：只記錄這個系統領過，
+	# 不把到期時間往後疊。否則一天內依序打開四個系統，
+	# 體驗券就會被無限延長，等於永久免費特權。
+	if is_trial_active():
+		trial_granted_at[system_id] = now
+		if _gm != null:
+			_gm.call("mark_dirty")
+		return {"granted": false, "expires_at": trial_expires_at}
 	trial_granted_at[system_id] = now
 	trial_expires_at = maxf(trial_expires_at, now + TRIAL_HOURS * 3600.0)
 	trial_announced[system_id] = true

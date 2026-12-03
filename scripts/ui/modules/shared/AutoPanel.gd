@@ -55,6 +55,26 @@ func _ready() -> void:
 	_build_cards(_body)
 	_connect_signals()
 	refresh()
+	# 首次解鎖這個生活系統：自動發一次 24 小時全自動體驗券（每 7 天可再領）。
+	# 放在進頁面時發，玩家一打開就真的在「體驗」，不必自己找按鈕。
+	_maybe_grant_trial()
+
+
+## 體驗券自動發放：每個生活系統「第一次被打開」時發一次。
+## 冷卻（168 小時）與是否已是特權由 AutoPrivilegeSystem 判斷；
+## 已在體驗中再開另一個系統不會重複跳提示，只會延長到期時間。
+func _maybe_grant_trial() -> void:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return
+	if str(priv.call("current_tier")) == "premium":
+		return
+	# system_id 用頁面 id（fish／mine／cook／home_stead），不用顯示標題：
+	# 標題之後改字才不會把「已經領過的體驗券」認成新的生活系統。
+	var system_id := str(get_meta("current_page", _panel_title()))
+	var r: Dictionary = priv.call("grant_trial_for", system_id) as Dictionary
+	if bool(r.get("granted", false)):
+		_refresh_privilege()
 
 
 # --- 子類別覆寫點 -----------------------------------------------------------
@@ -121,6 +141,7 @@ func _build_shell() -> void:
 
 
 var _priv_status: Label = null
+var _trial_btn: Button = null
 
 
 func _build_privilege_card() -> Control:
@@ -157,17 +178,18 @@ func _build_privilege_card() -> Control:
 	# 沒得領時按鈕自己隱藏（不顯示灰鍵，避免玩家一直點不動的東西）。
 	var tier := str(priv.call("current_tier"))
 	if tier == "free":
-		var trial_btn := UIStyle.button("領 24 小時全自動體驗", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-		trial_btn.custom_minimum_size = Vector2(0, 56)
-		trial_btn.pressed.connect(func() -> void:
-			var r: Dictionary = priv.call("grant_trial_for", _panel_title()) as Dictionary
+		_trial_btn = UIStyle.button("領 24 小時全自動體驗", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+		_trial_btn.custom_minimum_size = Vector2(0, 56)
+		_trial_btn.pressed.connect(func() -> void:
+			var sid := str(get_meta("current_page", _panel_title()))
+			var r: Dictionary = priv.call("grant_trial_for", sid) as Dictionary
 			if bool(r.get("granted", false)):
 				UIBridge.toast(self, "全自動體驗已開啟 24 小時")
 			else:
 				UIBridge.toast(self, "體驗券還在冷卻中")
 			_refresh_privilege()
 		)
-		box.add_child(trial_btn)
+		box.add_child(_trial_btn)
 	return card
 
 
@@ -176,6 +198,9 @@ func _refresh_privilege() -> void:
 	if priv == null or _priv_status == null:
 		return
 	_priv_status.text = str(priv.call("status_text"))
+	# 已經是體驗／特權時，那顆「領體驗券」的鍵要收起來（不重建整張卡）。
+	if _trial_btn != null:
+		_trial_btn.visible = str(priv.call("current_tier")) == "free"
 
 
 ## 這一頁的資源列要顯示哪些 key。預設「金幣 + 本頁產出」：

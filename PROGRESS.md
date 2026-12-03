@@ -317,3 +317,20 @@
   Web 匯出峰值（~730 MiB）＋Gateway 常駐太接近，直接跑會被 watchdog 砍。
   解法：外層包一個小 shell 迴圈追蹤 RSS 的 `measure` 腳本（見 /tmp/measure3.sh），
   或先砍掉 playwright chrome 子行程再匯出。
+
+## 第 15 批（2026-12-03）：特權體驗券自動發放與作物徽章
+
+- **生活系統首次解鎖自動發體驗券**：`AutoPanel._maybe_grant_trial()` 在掛機頁
+  `_ready` 時呼叫 `AutoPrivilegeSystem.grant_trial_for(<page id>)`。
+  `system_id` 用頁面 id（fish／mine／cook／home_stead），不用顯示標題——
+  之後改中文標題才不會把「已領過的體驗券」誤認成新的生活系統。
+- **體驗券不能被疊加延長**：原本 `grant_trial_for` 每開一個新系統就把
+  `trial_expires_at` 往後推 24 小時，一天內開四個系統＝96 小時免費特權。
+  改成「已在體驗中」只記錄該系統已領（`granted=false`），到期時間不動。
+- **體驗中不再顯示「領體驗券」鍵**：`_trial_btn` 由 `_refresh_privilege()`
+  依 `current_tier()=="free"` 切 visible，領完立刻收起來（原本要重開頁面）。
+- **作物產量徽章真的生效**：`HomesteadSystem.get_crop_yield_mult()` 原本只算
+  「等級 × 10%」，`crop_yield` 徽章（單一作物信仰 +5%）完全沒接上。
+  現在收成、種子卡「收成後產出」與預覽都吃同一個倍率。
+- 回歸：b11 39 pass（新增 4 項：體驗券不疊加、到期不變、作物徽章 ×倍率）、
+  t1／t3／t4／r2 0 失敗、t6 247 pass。
