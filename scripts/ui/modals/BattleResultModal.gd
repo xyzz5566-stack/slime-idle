@@ -45,7 +45,11 @@ func _build_content(box: VBoxContainer) -> void:
 		var text := str(line)
 		if text.is_empty():
 			continue
-		box.add_child(UIStyle.label(text, 30, UIStyle.TEXT_DARK))
+		var label := UIStyle.label(text, 30, UIStyle.TEXT_DARK)
+		# 掉落摘要是一整行「金幣 +133, 小麥種 +2, 胡蘿蔔種 +1, 魔物精華 +1…」，
+		# 不換行的話 Label 的最小寬度會把卡片撐破螢幕（實測 1000px 以上）。
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(label)
 
 	box.add_child(UIStyle.spacer(8))
 
