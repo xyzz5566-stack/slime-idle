@@ -18,6 +18,9 @@ func _ready() -> void:
 	_row = HBoxContainer.new()
 	_row.add_theme_constant_override("separation", 10)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	# HBoxContainer 是普通 Control 的子節點時不會自動撐滿父層，
+	# 只會待在左上角（實測徽章全擠在左邊）。用 full rect 讓它真正置中。
+	_row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_row)
 	custom_minimum_size = Vector2(0, 56)
 	mouse_filter = Control.MOUSE_FILTER_STOP

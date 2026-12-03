@@ -375,10 +375,48 @@ func _refresh_ranking() -> void:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(name_label)
 
+		# 排行榜名字旁掛玩家已裝備的徽章（1～3 枚）。
+		# 只掛自己那一列：別人是 NPC，沒有徽章資料。
+		if is_player:
+			for chip: Control in _badge_chips():
+				line.add_child(chip)
+
 		var cells_label := UIStyle.label("%d 格" % int(row.get("cells", 0)), 26, color)
 		line.add_child(cells_label)
 
 		_ranking_box.add_child(line)
+
+
+## 已裝備徽章的小圓片（排行榜名字旁用，比主頁展示槽小一號）。
+func _badge_chips() -> Array[Control]:
+	var out: Array[Control] = []
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return out
+	var equipped: Array = ach.get("equipped") as Array
+	for raw: Variant in equipped:
+		var def: Dictionary = ach.call("definition_of", str(raw)) as Dictionary
+		var badge: Dictionary = def.get("badge", {}) as Dictionary
+		if badge.is_empty():
+			continue
+		var panel := _chip(Color(str(badge.get("color", "#ffd166"))), str(badge.get("label", "★")))
+		out.append(panel)
+	return out
+
+
+## 排行榜用的小徽章圓片。內距要留在 StyleBox 上，否則 20px 的字會被 36px
+## 的圓形卡片切掉（實測字頭被裁掉）。
+func _chip(color: Color, text: String) -> Control:
+	var style := UIStyle.panel(color, 22)
+	style.set_content_margin_all(7.0)
+	var panel := UIStyle.panel_container(style)
+	panel.custom_minimum_size = Vector2(0, 44)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var label := UIStyle.label(text, 22, UIStyle.TEXT_DARK)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	panel.add_child(label)
+	return panel
 
 
 func _refresh_buttons() -> void:

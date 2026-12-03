@@ -285,3 +285,15 @@
 
 - 部署：main `f8abcba`、gh-pages `cb71ac1`，`index.pck` 10084656 bytes、
   sha256 `3bd67f3db27ca16761a80f436e196db1327ecf52a427c66cb94ed06d55778da8`，線上 curl 比對 MATCH。
+
+## 第 13 批（2026-12-03）：徽章展示槽修正與排行榜徽章
+
+- **主頁徽章展示槽置中**：`BadgeShelf.gd` 的 `HBoxContainer` 是普通 `Control` 的子節點，
+  不會自動撐滿父層，所以三枚徽章一直擠在左上角。改用 `PRESET_FULL_RECT`，
+  展示槽真正置中（截圖驗證）。
+- **地盤排行榜名字旁掛徽章**：`territory/page.gd` 在「1. 我」那一列插入已裝備徽章的
+  小圓片（36～44px，圓形 `StyleBox` 的內距必須留在 stylebox 上，否則字被裁掉）。
+  NPC 列不掛（沒有徽章資料）。
+- 截圖工具新增 `--badges=demo`：直接解鎖並裝備前三枚徽章，驗證展示槽與排行榜。
+- 回歸：t1 0 失敗、b11 35 pass、t6 247 pass。
+- 部署：`index.pck` 10085856 bytes、sha256 `3fc852b7901133f0487aff3e1735cd66…`（見下）。

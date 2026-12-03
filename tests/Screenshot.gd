@@ -17,6 +17,7 @@ var _modal_arg := ""    ## --modal=mining_help|fishing_help：開對應的 ? 說
 var _feed_arg := ""
 var _recipe_level := 0
 var _cooked_arg := ""
+var _badges_arg := ""    ## --badges=demo：解鎖並裝備幾枚徽章，驗證展示槽與排行榜小圓片
 var ui: Control = null
 
 
@@ -52,6 +53,8 @@ func _ready() -> void:
 			_picker_arg = arg.substr(9)
 		elif arg.begins_with("--modal="):
 			_modal_arg = arg.substr(8)
+		elif arg.begins_with("--badges="):
+			_badges_arg = arg.substr(9)
 
 	# 截圖時不要被離線收益彈窗蓋住版面。
 	var gm_node := get_node_or_null("/root/GameManager")
@@ -96,6 +99,23 @@ func _ready() -> void:
 					inv[kv[0]] = kv[1].to_int()
 			gm_res.emit_signal("inventory_changed", inv)
 			for _i3 in range(3):
+				await get_tree().process_frame
+
+	# --badges=demo：直接解鎖並裝備前三枚徽章（驗證展示槽／排行榜小圓片）。
+	if _badges_arg == "demo":
+		var ach := get_node_or_null("/root/AchievementSystem")
+		if ach != null:
+			var ids: Array = (ach.get("order") as Array).duplicate()
+			for i in range(mini(3, ids.size())):
+				var aid := str(ids[i])
+				var def: Dictionary = ach.call("definition_of", aid) as Dictionary
+				ach.call("bump", str(def.get("metric", "")), int(def.get("goal", 1)), true)
+				ach.call("toggle_equip", aid)
+			for _ib in range(3):
+				await get_tree().process_frame
+			# 徽章是在頁面建好後才裝備的：重刷一次頁面讓展示槽／排行榜重畫。
+			ui.call("_show_page", target_page)
+			for _ic in range(4):
 				await get_tree().process_frame
 
 	# --level=N：把史萊姆等級設成 N（驗證突破卡與經驗條）。
