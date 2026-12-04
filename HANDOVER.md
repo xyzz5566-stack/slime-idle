@@ -1,7 +1,30 @@
-# 交接（最後更新：2026-12-04 第 27 批後）
+# 交接（最後更新：2026-12-04 第 28 批後）
 
 ## 規範
 Godot 4.5/GDScript/1080×1920 直屏，Android+Web。禁改 .tscn/.tres（唯 Main.tscn），UI 動態生成走 `UIStyle.gd`。數值全在 `data/*.json`，資源真相 `resources.json`，金幣只由戰鬥產出。時間走 `GameManager.now_unix()`；上架前 `dev_config.json` enabled=false。存檔 JSON→XOR→Base64+SHA256。
+
+## 第 28 批（2026-12-04）：轉職被動真的生效
+
+- **騎士護盾原本是空的說明**：`jobs.json` 寫「15% 機率獲得護盾」、
+  `get_job_modifiers()` 也回傳了 `shield`，但 `BattleSystem` 從沒讀過——
+  戰鬥中永遠不會發生。現在 `resolve_battle()` 有獨立護盾池（先吸傷再扣血）、
+  觸發冷卻與 `shield_gain` / `shield_absorb` 事件。護盾**不寫回** `player_hp`
+  也不進 stats，所以不會與結算數字矛盾、重刷關卡也不會累積變硬。
+- **工匠掉落被覆蓋**：`loot_multiplier` 原本 `= 1.0 + loot`，會吃掉本場
+  `alchemy_bounty` 的技能加成；改成乘算。
+- `GameManager.get_player_combat_stats()` 現在把 `shield` 設定原樣傳給
+  `BattleSystem`（只搬運，不在 GM 判定觸發時機）。
+- `BattleView` 支援 `shield_gain`：護盾環閃光＋戰報；傷害全被吃掉時顯示
+  「護盾完全抵擋」而不是「受到 0 傷害」。
+- 測試新增 D2 段：護盾確實會在戰鬥中觸發、未轉職時沒有護盾、工匠掉落 > 1。
+  結果 battlejob **60/0**、tutorial 73/0、codex 52/0、主專案 0 failures。
+
+### 交付狀態（本批卡住）
+- commit `0ebbfe3` 已在 main 本地，但**推不上去**：容器沒有 GitHub 憑證
+  （`git push` 回 `could not read Username`）。需 owner 設定 token 或改用 PAT。
+- `--export-pack` 連 2 次被 820 MiB 上限 kill（前景與脫離前景都一樣），
+  依規範第 3 條停損，**index.pck 未更新**（仍是 `5270645` 的 10256076 bytes）。
+  要更新需在本機 Godot 執行 `--export-pack "Web" <gh-pages>/index.pck`。
 
 ## 第 27 批（2026-12-04）：對戰動畫 BattleView ＋ Lv.10 轉職覺醒
 
