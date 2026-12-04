@@ -46,6 +46,27 @@
       "name": "黃金發條護目鏡",
       "unlocked_by_default": false,
       "cost": {}
+    },
+    {
+      "id": "hat_knight_helm",
+      "name": "重裝騎士頭盔",
+      "unlocked_by_default": false,
+      "cost": {},
+      "_source": "job"
+    },
+    {
+      "id": "hat_mage_cap",
+      "name": "元素法師尖頂帽",
+      "unlocked_by_default": false,
+      "cost": {},
+      "_source": "job"
+    },
+    {
+      "id": "hat_artisan_goggle",
+      "name": "冒險工匠護目鏡",
+      "unlocked_by_default": false,
+      "cost": {},
+      "_source": "job"
     }
   ],
   "expression": [

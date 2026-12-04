@@ -516,11 +516,52 @@ func _on_fight_pressed(stage_id: String) -> void:
 		return
 	_busy = true
 
-	var result: Dictionary = _battle.call("fight_stage", stage_id, {}) as Dictionary
+	# 要動畫就一定要逐擊事件；record_events 只影響回傳大小，不影響數值。
+	var result: Dictionary = _battle.call(
+		"fight_stage", stage_id, {"record_events": true}) as Dictionary
 	_busy = false
 
-	_show_result(result)
-	_refresh()
+	# 失敗（體力不足／入場資源不足）沒有 battle 可播，直接走原本的提示。
+	if not bool(result.get("ok", false)):
+		_show_result(result)
+		_refresh()
+		return
+
+	_play_battle(result)
+
+
+## 播戰鬥動畫，播完才跳結果摘要。
+## 沒有外殼（單頁測試）或動畫建不起來時直接顯示結果，不能讓玩家卡在「按了沒反應」。
+func _play_battle(result: Dictionary) -> void:
+	var stage_id := str(result.get("stage_id", ""))
+	var enemy_list: Array = []
+	if _battle != null and _stage != null:
+		var stage_data: Dictionary = _stage.call("get_stage_by_id", stage_id) as Dictionary
+		if not stage_data.is_empty():
+			var table: Dictionary = _battle.get("enemies") as Dictionary
+			for inst: Variant in (_battle.call("build_enemies", stage_data) as Array):
+				if typeof(inst) != TYPE_DICTIONARY:
+					continue
+				var d: Dictionary = inst
+				var base: Dictionary = table.get(str(d.get("id", "")), {}) as Dictionary
+				enemy_list.append({
+					"id": str(d.get("id", "")),
+					"name": str(d.get("name", "敵人")),
+					"color": str(base.get("color", "#ff8a7a")),
+					"max_hp": float(d.get("max_hp", 1.0)),
+				})
+
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell == null or not shell.has_method("show_battle_view"):
+		_show_result(result)
+		_refresh()
+		return
+
+	shell.call("show_battle_view", _stage_name(result), enemy_list, result,
+		func() -> void:
+			_show_result(result)
+			_refresh()
+	)
 
 
 ## 進度前進後把詳情卡帶到新解鎖的關卡。

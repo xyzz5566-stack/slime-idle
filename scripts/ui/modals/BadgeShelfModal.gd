@@ -95,7 +95,9 @@ func _refresh_hats() -> void:
 	var current := ""
 	if _gm != null:
 		var cos: Dictionary = _gm.get("cosmetics") as Dictionary
-		current = str(cos.get("headwear", ""))
+		# 存檔欄位叫 headwear_id（GameManager.DEFAULT_COSMETICS）。
+		# 原本讀 "headwear" 永遠是空字串，造成「明明戴著帽子，這裡卻每頂都沒亮」。
+		current = str(cos.get("headwear_id", ""))
 	var hats: Array = _ach.call("unlocked_headgears") as Array
 	if hats.is_empty():
 		var none := UIStyle.label("尚未解鎖頭飾（完成職業里程碑可獲得）", 20, UIStyle.TEXT_MUTED)
@@ -105,23 +107,47 @@ func _refresh_hats() -> void:
 		_hat_row.add_child(none)
 		return
 	for hat: Variant in hats:
-		var hat_name := str(hat)
-		var active := hat_name == current
-		var btn := UIStyle.button(hat_name, UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
+		# unlocked_headgears() 回的是「外觀 id」（佩戴用的鍵），
+		# 顯示要翻成中文品名；按鈕直接印 hat_royal_helm 玩家看不懂。
+		var hat_id := str(hat)
+		var hat_label := _hat_display_name(hat_id)
+		var active := hat_id == current
+		var btn := UIStyle.button(hat_label, UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT, 20)
-		btn.pressed.connect(_on_hat.bind(hat_name))
+		btn.pressed.connect(_on_hat.bind(hat_id, hat_label))
 		_hat_row.add_child(btn)
 
 
-func _on_hat(hat_name: String) -> void:
+## 外觀 id → 中文品名（找不到就退回 id，至少不會空白）。
+func _hat_display_name(hat_id: String) -> String:
+	if _gm == null or not _gm.has_method("read_json_file"):
+		return hat_id
+	var catalog: Dictionary = _gm.call("read_json_file",
+		"res://data/cosmetics.json") as Dictionary
+	var list: Variant = catalog.get("headwear", [])
+	if typeof(list) != TYPE_ARRAY:
+		return hat_id
+	for item: Variant in (list as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = item
+		if str(entry.get("id", "")) == hat_id:
+			var nm := str(entry.get("name", ""))
+			if not nm.is_empty():
+				return nm
+	return hat_id
+
+
+func _on_hat(hat_id: String, hat_label: String = "") -> void:
 	if _gm == null:
 		return
-	var cos: Dictionary = (_gm.get("cosmetics") as Dictionary).duplicate(true)
-	cos["headwear"] = hat_name
-	_gm.set("cosmetics", cos)
-	if _gm.has_method("mark_dirty"):
-		_gm.call("mark_dirty")
-	UIBridge.toast(self, "已換上頭飾：%s" % hat_name)
+	# 一律走 equip_cosmetic()：直接改字典會繞過「是否已解鎖」的檢查，
+	# 也會漏發 cosmetics_changed，主頁那隻史萊姆不會立刻換帽子。
+	if not bool(_gm.call("equip_cosmetic", "headwear_id", hat_id)):
+		UIBridge.toast(self, "這頂頭飾尚未解鎖")
+		return
+	var label := hat_label if not hat_label.is_empty() else _hat_display_name(hat_id)
+	UIBridge.toast(self, "已換上頭飾：%s" % label)
 	_refresh()
 
 

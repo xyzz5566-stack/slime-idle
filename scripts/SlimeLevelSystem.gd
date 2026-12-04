@@ -97,7 +97,10 @@ func _ready() -> void:
 		if _gm.has_signal("game_saving"):
 			_gm.connect("game_saving", Callable(self, "_on_game_saving"))
 		# GameManager 若已載入完（正常開機順序），先還原一次。
-		if _gm.has_method("is_save_loaded") and bool(_gm.call("is_save_loaded")):
+		# 注意方法名是 is_game_ready()：原本寫成不存在的 is_save_loaded()，
+		# 導致 has_method 永遠 false，而 game_loaded 早在 GameManager._ready()
+		# 就發完了（那時這支還沒 connect）——結果等級／經驗／職業每次重開都歸零。
+		if _gm.has_method("is_game_ready") and bool(_gm.call("is_game_ready")):
 			_restore_from_save()
 
 
@@ -493,11 +496,30 @@ func choose_job(new_job_id: String) -> Dictionary:
 	if not job_history.has(new_job_id):
 		job_history.append(new_job_id)
 	job_prompt_pending = false
+	_grant_job_headgear(new_job_id)
 	_apply_bonus_to_gm()
 	if _gm != null:
 		_gm.call("mark_dirty")
 	job_changed.emit(job_id)
 	return {"ok": true, "job_id": job_id, "job": get_job()}
+
+
+## 轉職時發放該職業的專屬頭飾。
+## 為什麼一定要做：`jobs.json` 的 `headgear` 是「中文品名」，
+## 佩戴要的是 `cosmetics.json` 的外觀 id。只寫在資料裡等於
+## 「職業說明寫著送頭盔，玩家卻在徽章頁找不到」——實際踩過的 bug。
+## 舊存檔在 _restore_from_save() 補發，不必等玩家重轉一次。
+func _grant_job_headgear(jid: String) -> void:
+	if _gm == null or jid.is_empty():
+		return
+	var job: Variant = jobs.get(jid, {})
+	if typeof(job) != TYPE_DICTIONARY:
+		return
+	var hat := str((job as Dictionary).get("headgear_id", ""))
+	if hat.is_empty():
+		return
+	if _gm.has_method("unlock_cosmetic"):
+		_gm.call("unlock_cosmetic", hat)
 
 
 ## 重置職業：扣愛心幣後把 job_id 設回 none，等玩家重新選。
@@ -1014,6 +1036,9 @@ func _restore_from_save() -> void:
 	# 舊存檔沒有歷史欄位：至少把「現在的職業」補進去，不讓圖鑑突然變空。
 	if job_id != "none" and not job_history.has(job_id):
 		job_history.append(job_id)
+	# 舊存檔（職業系統上線前就轉過職）不會有頭飾：讀檔時補發一次。
+	if job_id != "none":
+		_grant_job_headgear(job_id)
 	job_prompt_pending = bool(section.get("job_prompt_pending", false)) and job_id == "none"
 	run_skills.clear()
 

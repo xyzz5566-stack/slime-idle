@@ -25,6 +25,7 @@ const MODULES_DIR: String = "res://scripts/ui/modules"
 ## 新手教學開場彈窗。用 preload 而不是 class_name：新加的 class_name 要等
 ## 編輯器重建 global_script_class_cache 才認得，headless／Web 匯出會 parse error。
 const TutorialIntroModalScript := preload("res://scripts/ui/modals/TutorialIntroModal.gd")## 匯出後 DirAccess 無法列舉 res://，改由這份清單註冊頁面。
+const BattleViewScript := preload("res://scripts/ui/shared/BattleView.gd")
 const MODULE_MANIFEST_PATH: String = "res://data/ui_modules.json"
 ## 超過這個頁數就改排兩列（一列最多幾個）。11 頁塞一列會窄到按不到。
 const NAV_SINGLE_ROW_MAX: int = 3
@@ -803,3 +804,22 @@ func show_battle_result(
 	var modal := BattleResultModal.new()
 	modal.setup(title, lines, tone, action_label, action)
 	_modal_layer.add_child(modal)
+
+
+## 戰鬥動畫：蓋滿整個畫面播完，播完才呼叫 on_finished（通常接結果摘要）。
+## 放在 UIRoot 而不是頁面裡：動畫要蓋住底部導覽與右上圓鍵，
+## 只有 ModalLayer 在它們之上（見 _build_layout 的 move_child）。
+func show_battle_view(
+	stage_name: String,
+	enemy_list: Array,
+	result: Dictionary,
+	on_finished: Callable = Callable()
+) -> Control:
+	var view: Control = BattleViewScript.new()
+	view.call("setup", stage_name, enemy_list, result)
+	view.connect("finished", func() -> void:
+		if on_finished.is_valid():
+			on_finished.call()
+	)
+	_modal_layer.add_child(view)
+	return view

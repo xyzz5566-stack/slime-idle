@@ -324,11 +324,38 @@ func _ready() -> void:
 			for _ijd in range(6):
 				await get_tree().process_frame
 			path = ""
-		elif _modal_arg == "job_select":
+		elif _modal_arg == "job_select" or _modal_arg == "job_spec":
 			var js: Control = load("res://scripts/ui/modals/JobSelectModal.gd").new()
 			ui.call("show_modal", js)
 			for _ijs in range(6):
 				await get_tree().process_frame
+			# --modal=job_spec：選好職業並切到「確認專精」那一步。
+			if _modal_arg == "job_spec":
+				var slime_js := get_node_or_null("/root/SlimeLevelSystem")
+				if slime_js != null:
+					slime_js.set("level", 10)
+					var claimed_js: Dictionary = slime_js.get("claimed") as Dictionary
+					claimed_js[10] = true
+					js.call("_on_card_input", _fake_click_event(), "knight")
+					js.call("_on_confirm")
+				for _ijs2 in range(8):
+					await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "battle_view":
+			# 對戰動畫：用真實戰鬥結果（含逐擊事件）播到中段截圖。
+			var bs := get_node_or_null("/root/BattleSystem")
+			var st := get_node_or_null("/root/StageSystem")
+			if bs != null and st != null:
+				var sd: Dictionary = st.call("get_stage_by_id", "stage_01_meadow") as Dictionary
+				var en: Array = bs.call("build_enemies", sd) as Array
+				var res: Dictionary = bs.call("resolve_battle", "stage_01_meadow",
+					{"seed": 2024, "record_events": true}) as Dictionary
+				var view: Control = ui.call("show_battle_view", "草原入口", en,
+					{"ok": true, "battle": res})
+				# 讓它播到中段（血條有變化、飄字還在）。
+				await get_tree().create_timer(1.6).timeout
+				if view != null and is_instance_valid(view):
+					view.set_process(false)
 			path = ""
 		elif _modal_arg == "achievements":
 			# 驗證成就清單的版面（徽章方塊／進度條／裝備鍵）。
@@ -401,6 +428,13 @@ func _scroll_page(node: Node, mode: String) -> bool:
 		if _scroll_page(child, mode):
 			hit = true
 	return hit
+
+
+func _fake_click_event() -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	return mb
 
 
 func _clear_offline_popups(node: Node) -> void:
