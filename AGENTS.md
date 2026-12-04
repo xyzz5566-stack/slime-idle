@@ -5,23 +5,22 @@
 
 ## 0. 自動化交付與防爆記憶體規範（最高優先級）
 
-1. **改完即自動更新測試包**：每次完成程式碼修改並通過單元測試後，
+1. **容器內完全不執行任何 Godot 匯出指令**：
+   禁止 `--export-pack`、`--export-release`、`--export-debug`
+   以及 APK/AAB 打包（含 Web）。本容器記憶體約 661 MiB，
+   連 `--export-pack` 都會被 kill，不必再嘗試。
+2. **改完即自動同步 GitHub**：每次完成程式碼修改並通過 headless 單元測試後，
    **不需詢問使用者**，直接自動執行：
 
    ```
-   godot --headless --export-pack "Web" <線上網頁目錄>/index.pck
+   git add -A && git commit -m "<變更摘要>" && git push origin main
    ```
 
-   線上網頁目錄 = gh-pages 工作樹（本機 `/tmp/ghp`）。
-   更新成功後在回覆末尾貼上測試網址，並提醒重新整理瀏覽器：
-   `https://xyzz5566-stack.github.io/slime-idle/`
-2. **嚴禁完整匯出**：禁止 `--export-release`、`--export-debug`
-   或 APK/AAB 打包，避免觸發 820 MiB OOM 記憶體限制。
-3. **兩次失敗即停損**：若 `--export-pack` 或任何指令**連續失敗 2 次**，
-   立刻停止嘗試並回報原因，嚴禁反覆試錯耗費額度。
-4. **自動同步 GitHub（選用）**：確認 `index.pck` 更新成功後，
-   自動執行 `git add`、`git commit`、`git push` 保存進度
-   （main 存原始碼、gh-pages 存部署產物）。
+   推完在回覆末尾告知 commit 短 hash 即可。
+3. **由使用者本機試玩**：owner 會自行 `git pull` 後用本機 Godot 匯出／執行，
+   容器不負責產出任何發行檔（`index.pck` / APK / AAB 一律不在這裡生成）。
+4. **兩次失敗即停損**：任何指令**連續失敗 2 次**立刻停止並回報原因，
+   嚴禁反覆試錯或自行猜測環境底層參數。
 5. **精簡回覆**：單輪回覆保持精簡，不要輸出冗長思考過程或貼出整份未修改的程式碼。
 
 ## 1. 純程式碼架構
