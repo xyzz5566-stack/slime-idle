@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slime Idle</title>
+<style>
+  body { margin: 0; background: #101418; color: #e8eef4;
+         font-family: -apple-system, "Noto Sans TC", "PingFang TC", sans-serif; }
+  .box { max-width: 640px; margin: 18vh auto; padding: 0 24px; line-height: 1.7; }
+  a { color: #7fe0c0; }
+  code { color: #ffd479; word-break: break-all; }
+</style>
+<script>
+/* 這個檔案只做一件事：把迷路的網址導回遊戲。
+ * 關鍵是「只導一次」——GitHub Pages 對任何不存在的路徑都會回這頁，
+ * 若這裡無條件 location.replace('./index.html')，深層路徑會自己餵自己：
+ *   /foo/bar.js → 404.html → /foo/index.html → 404.html → /foo/index.html → …
+ * 使用者看到的就是「一直重新載入」。所以用 sessionStorage 做時間鎖，
+ * 並先探測真正的站台根目錄，探不到就顯示提示，不再重導。 */
+(function () {
+  var KEY = 'slimeidle:404-redirect-at';
+  var now = Date.now();
+  var last = 0;
+  try { last = Number(sessionStorage.getItem(KEY) || 0) || 0; } catch (e) { last = 0; }
+
+  function showMessage(root) {
+    var p = document.createElement('div');
+    p.className = 'box';
+    p.innerHTML =
+      '<h2>找不到這個檔案</h2>' +
+      '<p><code>' + location.pathname.replace(/[<>&]/g, function (c) {
+        return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c];
+      }) + '</code></p>' +
+      '<p>遊戲本體沒事，只是這個網址不存在。' +
+      (root ? '<br><a href="' + root + '">回到遊戲</a>' : '') + '</p>';
+    document.body.appendChild(p);
+  }
+
+  // 由最深的目錄往上找，最多退 4 層，找出哪一層真的有 index.html。
+  // 注意：不能用 '/' + parts.join('/') + '/' 這種拼法，
+  // 空陣列會拼出 '//index.html'（協定相對路徑），瀏覽器會去找 http://index.html/。
+  async function findRoot() {
+    var candidates = [];
+    var dir = location.pathname;
+    for (var i = 0; i < 5; i++) {
+      var cut = dir.lastIndexOf('/');
+      if (cut < 0) break;
+      dir = dir.substring(0, cut);
+      candidates.push((dir || '') + '/index.html');
+    }
+    for (var j = 0; j < candidates.length; j++) {
+      try {
+        var res = await fetch(candidates[j], { method: 'HEAD', cache: 'no-store' });
+        if (res.ok) {
+          return candidates[j];
+        }
+      } catch (e) { /* 換下一層 */ }
+    }
+    return null;
+  }
+
+  if (now - last < 8000) {
+    // 剛剛才導過又回到 404，代表導去的位址也不存在：停手，直接說明。
+    showMessage(null);
+    return;
+  }
+  try { sessionStorage.setItem(KEY, String(now)); } catch (e) { /* 私密模式 */ }
+
+  findRoot().then(function (root) {
+    if (root) {
+      location.replace(root);
+    } else {
+      showMessage(null);
+    }
+  });
+})();
+</script>
+</head>
+<body></body>
+</html>
