@@ -420,3 +420,21 @@ for n in z.namelist():
 - **奶油底彈窗的字色**：`UIStyle.CARD` 上任何標題都要 `TEXT_DARK`；
   `TEXT_LIGHT` 在奶油底等於隱形。
 - 截圖：`--modal=badges`、`--jobach=demo:mid`（捲到職業里程碑區）。
+
+## 第 23 批（2026-12-04）：職業成就計數／彈窗圖層
+
+- **新增成就一定要有人 bump**：`data/achievements.json` 加 `metric` 不等於會動，
+  要在對應系統寫入。上一批的 10 個職業 metric 全部沒有寫入點，
+  玩家永遠卡在 0/5。新增成就時務必 `grep "<metric>"` 確認至少一處在 bump。
+- 各 metric 的寫入點：`job_<job>_wins` / `*_triple_max` → `BattleSystem`；
+  `knight_guard_triggered` → `_build_result.enemy_hits`（敵人命中次數）；
+  `mage_skill_kills` → 本場擊殺數；`artisan_turrets_deployed` →
+  戰鬥的砲台等級 ＋ `HomesteadSystem.collect_auto()` 每次 +1。
+- **`UIRoot.show_modal` 的圖層**：ModalLayer 原本加在 corner 按鈕之前，
+  右上「每日／地盤／市集／商店」四顆圓鍵會蓋在彈窗右緣並吃掉點擊。
+  現在在 `_build_corner_buttons()` 之後 `move_child(_modal_layer, -1)`，
+  只留 toast 在它上面。
+- **奶油底（`UIStyle.CARD`）文字色**：新增 `CARD_GOLD`（#9a6b12）。
+  `GOLD` #ffd166 在奶油底上對比 1.3:1，標題會淡到看不見；
+  `TEXT_MUTED` 同理，卡片內一律 `CARD_TEXT_MUTED`。
+  深色底的按鈕（如 `LOCKED`）反而要用淺字，兩者不要混用。
