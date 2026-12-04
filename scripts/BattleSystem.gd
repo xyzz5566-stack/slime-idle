@@ -334,7 +334,8 @@ func get_combat_stats() -> Dictionary:
 				var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
 				loot += _read_number_local(cm, "battle_loot_percent", 0.0)
 			if loot > 0.0:
-				stats["loot_multiplier"] = 1.0 + loot
+				# 乘算，不能覆蓋前面的技能掉落（alchemy_bounty）。
+				stats["loot_multiplier"] = _read(stats, "loot_multiplier", 1.0) * (1.0 + loot)
 
 	stats["crit_rate"] = clampf(_read(stats, "crit_rate", 0.0), 0.0, 1.0)
 	stats["damage_reduction"] = clampf(_read(stats, "damage_reduction", 0.0), 0.0, 0.95)
@@ -462,6 +463,18 @@ func _read_number_local(source: Dictionary, key: String, fallback: float = 0.0) 
 	if typeof(value) != TYPE_FLOAT and typeof(value) != TYPE_INT:
 		return fallback
 	return float(value)
+
+
+## 字典欄位保險讀取：型別不符一律回空字典（護盾設定可能缺漏）。
+func _read_dict(source: Dictionary, key: String) -> Dictionary:
+	var value: Variant = source.get(key, {})
+	if typeof(value) != TYPE_DICTIONARY:
+		return {}
+	return value as Dictionary
+
+
+func _num_local(source: Dictionary, key: String, fallback: float = 0.0) -> float:
+	return _read_number_local(source, key, fallback)
 
 
 func _read(source: Dictionary, key: String, fallback: float) -> float:
@@ -622,6 +635,17 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	# hp_regen = 每完成一場關卡的回血量（百分比與固定值並用，這裡以固定值計）。
 	var hp_regen := maxf(0.0, _read(stats, "hp_regen", 0.0))
 
+	# 重裝騎士被動【史萊姆硬化】：受擊後有機率獲得護盾。
+	# 護盾是本場獨立的一條吸收值，不寫回 stats、也不計入 player_hp；
+	# 戰鬥結束就消失（restart 不累積），否則重刷關卡會越打越硬。
+	var shield_cfg: Dictionary = _read_dict(stats, "shield")
+	var shield_chance := clampf(_num_local(shield_cfg, "chance", 0.0), 0.0, 1.0)
+	var shield_percent := maxf(0.0, _num_local(shield_cfg, "percent", 0.0))
+	var shield_cooldown := maxf(0.0, _num_local(shield_cfg, "cooldown", 0.0))
+	var shield_pool := 0.0
+	var shield_cd := 0.0
+	var shield_triggers := 0
+
 	var atk_timer := attack_interval
 	var enemy_timer := 0.0
 	var t := 0.0
@@ -694,9 +718,29 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 
 			var incoming := maxf(0.0, float(current["attack"])) * incoming_damage_factor
 			incoming *= (1.0 - reduction)
+
+			# 護盾先吸，剩下的才扣血。
+			if shield_pool > 0.0 and incoming > 0.0:
+				var absorbed := minf(shield_pool, incoming)
+				shield_pool -= absorbed
+				incoming -= absorbed
+
 			player_hp = maxf(0.0, player_hp - incoming)
 			damage_taken += incoming
 			enemy_hits += 1
+
+			# 受擊後判定是否觸發護盾（盾還在或冷卻中就不重抽）。
+			if shield_chance > 0.0 and shield_pool <= 0.0 and shield_cd <= 0.0 \
+					and rng.randf() < shield_chance:
+				shield_pool = player_max_hp * shield_percent
+				shield_cd = shield_cooldown
+				shield_triggers += 1
+				if record_events:
+					events.append({
+						"t": snappedf(t, 0.01),
+						"type": "shield_gain",
+						"shield": snappedf(shield_pool, 0.01),
+					})
 
 			if record_events:
 				events.append({
@@ -716,6 +760,9 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 		# --- 回血（hp_regen 每秒固定回復）---
 		if hp_regen > 0.0 and player_hp > 0.0 and player_hp < player_max_hp:
 			player_hp = minf(player_max_hp, player_hp + hp_regen * SIM_STEP)
+
+		if shield_cd > 0.0:
+			shield_cd = maxf(0.0, shield_cd - SIM_STEP)
 
 		t += SIM_STEP
 

@@ -60,6 +60,7 @@ var _player_shake: float = 0.0
 var _enemy_shake: float = 0.0
 var _crit_flash: float = 0.0
 var _death_flash: float = 0.0
+var _shield_flash: float = 0.0
 
 ## 飄字：{pos, vy, age, life, text, color, scale}
 var _floaters: Array[Dictionary] = []
@@ -249,6 +250,7 @@ func _process(delta: float) -> void:
 	_enemy_shake = maxf(0.0, _enemy_shake - delta * 3.0)
 	_crit_flash = maxf(0.0, _crit_flash - delta * 2.4)
 	_death_flash = maxf(0.0, _death_flash - delta * 2.0)
+	_shield_flash = maxf(0.0, _shield_flash - delta * 1.6)
 	# 戰報淡出：用真實時間（不看倍速），否則按加速時字會一閃就沒。
 	for entry: Dictionary in _log_entries:
 		entry["age"] = float(entry.get("age", 0.0)) + delta
@@ -290,9 +292,19 @@ func _apply_event(ev: Dictionary) -> void:
 			player_hp = clampf(float(ev.get("player_hp", 0.0)), 0.0, player_max_hp)
 			_player_shake = 1.0
 			var dmg2 := float(ev.get("damage", 0.0))
-			_spawn_float("-%s" % _fmt(dmg2), _player_pos() + Vector2(randf_range(-40, 40), -90),
-				UIStyle.CORAL, 1.0, false)
-			_push_log("受到 %s 傷害" % _fmt(dmg2), UIStyle.CORAL)
+			if dmg2 > 0.0:
+				_spawn_float("-%s" % _fmt(dmg2), _player_pos() + Vector2(randf_range(-40, 40), -90),
+					UIStyle.CORAL, 1.0, false)
+				_push_log("受到 %s 傷害" % _fmt(dmg2), UIStyle.CORAL)
+			else:
+				# 傷害全被護盾吃掉：畫面上不能顯示「受到 0 傷害」。
+				_push_log("護盾完全抵擋", Color("#9fd4ff"))
+		"shield_gain":
+			# 騎士【史萊姆硬化】觸發。只影響演出：護盾不是額外血量，
+			# 不改變 player_hp，也不畫進血條（那會跟結算數字矛盾）。
+			_shield_flash = 1.0
+			_spawn_float("護盾", _player_pos() + Vector2(0, -140), Color("#9fd4ff"), 1.2, false)
+			_push_log("獲得護盾 %s" % _fmt(float(ev.get("shield", 0.0))), Color("#9fd4ff"))
 		"enemy_died":
 			var idx2 := int(ev.get("enemy_index", 0))
 			if idx2 >= 0 and idx2 < enemies.size():
@@ -499,6 +511,10 @@ func _draw_combatants(_w: float) -> void:
 	_draw_slime(ppos, 205.0 * _body_scale(), PLAYER_COLOR, true)
 	if _player_shake > 0.0:
 		draw_circle(ppos, 238.0, Color(1, 0.3, 0.25, 0.18 * _player_shake))
+	# 護盾環：只在剛獲得護盾時閃一下，代表盾有在運作，但不會被誤讀成血量。
+	if _shield_flash > 0.0:
+		draw_arc(ppos, 232.0 + 42.0 * (1.0 - _shield_flash), 0.0, TAU, 64,
+			Color(0.62, 0.83, 1.0, 0.8 * _shield_flash), 8.0)
 
 	var epos := _enemy_pos()
 	var enemy: Dictionary = enemies[mini(_current_enemy, enemies.size() - 1)]

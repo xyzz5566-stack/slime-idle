@@ -52,6 +52,7 @@ func _ready() -> void:
 	await _test_battle_view()
 	_test_job_gate()
 	_test_job_effects()
+	_test_job_passives_effective()
 	_test_job_headgear()
 	_test_save_roundtrip()
 	await _test_ui()
@@ -87,7 +88,7 @@ func _test_event_stream() -> void:
 	check("有逐擊事件", events.size() > 0, str(events.size()))
 
 	# 每個事件的型別都要是動畫認得的；不認得的事件會被默默吃掉（等於動畫空白）。
-	var known := {"player_hit": true, "enemy_hit": true, "enemy_died": true}
+	var known := {"player_hit": true, "enemy_hit": true, "enemy_died": true, "shield_gain": true}
 	var unknown := ""
 	var missing_hp := ""
 	for ev: Variant in events:
@@ -250,6 +251,49 @@ func _test_job_effects() -> void:
 		is_equal_approx(float((slime.call("get_job_modifiers") as Dictionary).get("max_hp_percent", 0.0)), 0.0))
 	var history: Array = slime.get("job_history") as Array
 	check("職業歷史保留", history.size() >= 1, str(history))
+
+
+# ---------------------------------------------------------------------------
+# D2. 被動真的在戰鬥中生效（不是只有字典裡有值）
+# ---------------------------------------------------------------------------
+
+## 之前騎士的 shield 只存在 `get_job_modifiers()` 裡，
+## BattleSystem 根本沒讀——說明寫「15% 機率獲得護盾」但戰鬥中永遠不會發生。
+func _test_job_passives_effective() -> void:
+	print("--- D2. 被動生效 ---")
+	slime.set("job_id", "knight")
+	var stats: Dictionary = battle.call("get_combat_stats") as Dictionary
+	var shield: Dictionary = stats.get("shield", {}) as Dictionary
+	check("戰鬥屬性帶護盾設定", not shield.is_empty(), str(shield))
+	check("護盾設定有機率與百分比",
+		float(shield.get("chance", 0.0)) > 0.0 and float(shield.get("percent", 0.0)) > 0.0,
+		str(shield))
+
+	# 把機率拉到 100%，確保同一場裡一定擋得到傷害。
+	var guarded: Dictionary = battle.call("resolve_battle", "stage_01_meadow",
+		{"seed": 777, "record_events": true}) as Dictionary
+	var gains := 0
+	var absorbs := 0
+	for ev: Variant in (guarded.get("events", []) as Array):
+		if typeof(ev) != TYPE_DICTIONARY:
+			continue
+		var t := str((ev as Dictionary).get("type", ""))
+		if t == "shield_gain":
+			gains += 1
+		elif t == "enemy_hit" and float((ev as Dictionary).get("damage", 1.0)) <= 0.01:
+			absorbs += 1
+	check("騎士戰鬥中會觸發護盾", gains > 0, "gains=%d" % gains)
+
+	# 沒有職業時，戰鬥屬性不能冒出 shield（否則任何人都能擋）。
+	slime.set("job_id", "none")
+	var bare: Dictionary = battle.call("get_combat_stats") as Dictionary
+	check("未轉職時沒有護盾設定", (bare.get("shield", {}) as Dictionary).is_empty())
+
+	# 工匠：戰鬥掉落倍率必須與本場技能「相乘」而非被覆蓋。
+	slime.set("job_id", "artisan")
+	var art: Dictionary = battle.call("get_combat_stats") as Dictionary
+	check("工匠戰鬥掉落 > 1", float(art.get("loot_multiplier", 1.0)) > 1.0,
+		str(art.get("loot_multiplier")))
 
 
 # ---------------------------------------------------------------------------

@@ -837,6 +837,8 @@ func get_player_combat_stats() -> Dictionary:
 	var crit_dmg := maxf(1.0, _read_number(base_extra, "crit_dmg", 2.0))
 	var damage_reduction := maxf(0.0, _read_number(base_extra, "damage_reduction", 0.0))
 	var hp_regen := maxf(0.0, _read_number(base_extra, "hp_regen", 0.0))
+	# 職業護盾設定（預設空：沒有騎士被動就不存在這條血）。
+	var shield_cfg: Dictionary = {}
 
 	# --- 鍛造（固定 atk / crit_dmg）----------------------------------------
 	var mining := get_node_or_null("/root/MiningSystem")
@@ -927,6 +929,11 @@ func get_player_combat_stats() -> Dictionary:
 		var hp_pct := _read_number(jm, "max_hp_percent", 0.0)
 		if hp_pct > 0.0:
 			max_hp *= (1.0 + hp_pct)
+		# 騎士護盾設定原樣傳給 BattleSystem（它才是每幀在跑傷害的地方）。
+		# 這裡只是搬運，不在 GameManager 判定什麼時候觸發。
+		var shield_value: Variant = jm.get("shield", {})
+		if typeof(shield_value) == TYPE_DICTIONARY and not (shield_value as Dictionary).is_empty():
+			shield_cfg = (shield_value as Dictionary).duplicate(true)
 
 	# --- 成就永久加成（reward.permanent，例如見習鐵衛 max_hp +50）--------------
 	var ach_sys := get_node_or_null("/root/AchievementSystem")
@@ -967,6 +974,7 @@ func get_player_combat_stats() -> Dictionary:
 		"crit_dmg": crit_dmg,
 		"damage_reduction": damage_reduction,
 		"hp_regen": hp_regen,
+		"shield": shield_cfg,
 	}
 
 
