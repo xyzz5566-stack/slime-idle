@@ -1,0 +1,99 @@
+{
+  "_comment": "階段性新手教學。一次只開一個系統：完成當前步驟才解鎖下一個。metric 由 TutorialSystem 對應到各系統的查詢函式，改數字不必動程式。reward 只給愛心幣（金幣只能由戰鬥產出）。delta=true 的步驟比的是「相對起始值的增量」（例如地盤起始就有 4 格，不能拿絕對值當門檻）。veteran_skip_clears：已通關這麼多場的老帳號直接視為教學完成，不強迫回鍋玩家重跑。",
+  "enabled": true,
+  "veteran_skip_clears": 3,
+  "steps": [
+    {
+      "id": "battle",
+      "page": "stage",
+      "tab": "",
+      "title": "第一場戰鬥",
+      "goal": "到「戰鬥」頁打贏第 1 關，順便看看獎勵怎麼領。",
+      "tip": "戰鬥是金幣與經驗的唯一來源，之後掛機也靠它。",
+      "metric": "battle_clears",
+      "target": 1,
+      "reward": {
+        "heart_coins": 20
+      }
+    },
+    {
+      "id": "fish",
+      "page": "fish",
+      "tab": "",
+      "title": "釣魚入門",
+      "goal": "到「釣魚」頁射中 1 條魚。",
+      "tip": "魚叉有限量，但每 1.5 小時會自己補回來。",
+      "metric": "fish_caught",
+      "target": 1,
+      "reward": {
+        "heart_coins": 20
+      }
+    },
+    {
+      "id": "mine",
+      "page": "mine",
+      "tab": "",
+      "title": "挖礦入門",
+      "goal": "到「挖礦」頁挖開 5 格礦坑。",
+      "tip": "挖到的礦石是鍛造與料理的材料，深處還有保底礦脈。",
+      "metric": "mined_cells",
+      "target": 5,
+      "reward": {
+        "heart_coins": 20
+      }
+    },
+    {
+      "id": "homestead",
+      "page": "homestead",
+      "tab": "",
+      "title": "經營農場",
+      "goal": "到「農場」頁種下作物並收成 1 次，拿到第一批作物。",
+      "tip": "作物是烹飪的主要材料；種子可以從戰鬥掉落或種子商店買。",
+      "metric": "harvest_total",
+      "target": 1,
+      "reward": {
+        "heart_coins": 30
+      }
+    },
+    {
+      "id": "cook",
+      "page": "cook",
+      "tab": "",
+      "title": "開鍋煮飯",
+      "goal": "到「烹飪」頁用剛收成的作物煮好 1 道料理。",
+      "tip": "料理收成後會進食物欄，餵史萊姆可以永久加屬性。",
+      "metric": "cooked_total",
+      "target": 1,
+      "reward": {
+        "heart_coins": 30
+      }
+    },
+    {
+      "id": "territory",
+      "page": "territory",
+      "tab": "",
+      "title": "佔一塊地盤",
+      "goal": "到「爭奪」頁再佔 1 塊地盤（從你目前的地盤往外擴）。",
+      "tip": "地盤每小時產榮譽，內陸格還有加成。",
+      "metric": "owned_parcels",
+      "target": 1,
+      "delta": true,
+      "reward": {
+        "heart_coins": 40
+      }
+    },
+    {
+      "id": "codex",
+      "page": "home",
+      "tab": "codex",
+      "title": "翻開圖鑑",
+      "goal": "到「史萊姆 → 圖鑑」看看收集進度，解鎖 3 項圖鑑條目。",
+      "tip": "圖鑑會把收集加成永久算進戰力，解鎖後記得領愛心幣。",
+      "metric": "codex_unlocked",
+      "target": 3,
+      "reward": {
+        "heart_coins": 30
+      }
+    }
+  ]
+}

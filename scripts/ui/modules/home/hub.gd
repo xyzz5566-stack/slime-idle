@@ -39,6 +39,15 @@ func default_tab() -> String:
 	return "home"
 
 
+## 教學鎖：圖鑑要等「翻開圖鑑」那一步才會解鎖（掛在史萊姆頁底下，
+## 所以不是獨立頁面，得用分頁鎖處理）。
+func tab_locked(key: String) -> bool:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial == null or not tutorial.has_method("is_tab_unlocked"):
+		return false
+	return not bool(tutorial.call("is_tab_unlocked", page_id, key))
+
+
 ## 只有「史萊姆」那一頁顯示資源列；能力值／外觀／圖鑑保持乾淨。
 func resource_bar_visible_for(key: String) -> bool:
 	return key == "home"

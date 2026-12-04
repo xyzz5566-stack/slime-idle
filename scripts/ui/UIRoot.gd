@@ -22,7 +22,9 @@ extends Control
 ## ============================================================================
 
 const MODULES_DIR: String = "res://scripts/ui/modules"
-## 匯出後 DirAccess 無法列舉 res://，改由這份清單註冊頁面。
+## 新手教學開場彈窗。用 preload 而不是 class_name：新加的 class_name 要等
+## 編輯器重建 global_script_class_cache 才認得，headless／Web 匯出會 parse error。
+const TutorialIntroModalScript := preload("res://scripts/ui/modals/TutorialIntroModal.gd")## 匯出後 DirAccess 無法列舉 res://，改由這份清單註冊頁面。
 const MODULE_MANIFEST_PATH: String = "res://data/ui_modules.json"
 ## 超過這個頁數就改排兩列（一列最多幾個）。11 頁塞一列會窄到按不到。
 const NAV_SINGLE_ROW_MAX: int = 3
@@ -47,6 +49,7 @@ var _nav_panel: PanelContainer = null
 var _corner_keys: Array[String] = ["daily", "territory", "market", "shop"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
+var _corner_locks: Dictionary = {}   ## key -> PanelContainer（教學未解鎖的鎖頭）
 var _corner_holder: Control = null
 ## 右側功能頁（每日／地盤／市集／商店）的返回鍵：一律回到「史萊姆」主頁。
 ## 這四頁沒有底部導覽可回，玩家只能按手機返回鍵，等於迷路。
@@ -78,6 +81,31 @@ func _ready() -> void:
 	if _gm != null and _gm.has_method("settle_initial_offline"):
 		_gm.call("settle_initial_offline")
 	call_deferred("_maybe_show_offline_reward")
+	call_deferred("_maybe_show_tutorial_intro")
+
+
+## 新手教學開場說明：只跳一次。等離線獎勵彈窗先處理完再跳，
+## 兩個彈窗疊在一起會變成「關掉一個又冒出一個」，玩家以為當機。
+func _maybe_show_tutorial_intro() -> void:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial == null or not tutorial.has_method("should_show_intro"):
+		return
+	if not bool(tutorial.call("should_show_intro")):
+		return
+	# 離線彈窗優先：等它關掉再跳，兩個彈窗疊在一起會變成
+	# 「關掉一個又冒出一個」，玩家以為當機。最多等 20 秒，
+	# 等不到就放棄（下次啟動再試，intro_seen 還沒寫就不會漏掉）。
+	for _i in range(20):
+		if _modal_layer == null or _modal_layer.get_child_count() == 0:
+			break
+		await get_tree().create_timer(1.0).timeout
+	if _modal_layer != null and _modal_layer.get_child_count() > 0:
+		return
+	var modal := TutorialIntroModalScript.new()
+	var step: Dictionary = tutorial.call("current_step") as Dictionary
+	modal.setup(str(step.get("title", "")))
+	modal.closed.connect(func() -> void: tutorial.call("mark_intro_seen"))
+	_modal_layer.add_child(modal)
 
 
 func _process(delta: float) -> void:
@@ -396,6 +424,25 @@ func _build_corner_buttons() -> void:
 		_corner_icons[key] = icon
 		_corner_wrappers[key] = wrapper
 
+		# 教學鎖：右上圓形鍵也要有鎖頭，否則底部導覽顯示「鎖」、
+		# 右上卻還能點進去，兩邊規則不一致。
+		var lock := PanelContainer.new()
+		lock.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		lock.offset_left = -40.0
+		lock.offset_top = -40.0
+		lock.offset_right = -4.0
+		lock.offset_bottom = -4.0
+		lock.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.CORAL, 18))
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock.visible = false
+		var lock_label := UIStyle.label("鎖", 16, UIStyle.TEXT_DARK)
+		lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock.add_child(lock_label)
+		wrapper.add_child(lock)
+		_corner_locks[key] = lock
+
 
 const CORNER_SIZE := Vector2(112, 112)
 
@@ -423,12 +470,25 @@ func _refresh_corner_buttons() -> void:
 	var sub_page := not current_page.is_empty() and current_page != "home"
 	if _back_btn != null:
 		_back_btn.visible = BACK_PAGES.has(current_page)
+	var tutorial := get_node_or_null("/root/TutorialSystem")
 	for key: String in _corner_icons.keys():
 		var icon: UIIcon = _corner_icons[key]
 		icon.set_highlight(key == current_page)
 		var wrapper: Variant = _corner_wrappers.get(key, null)
 		if wrapper is Control:
 			(wrapper as Control).visible = not sub_page
+		# 鎖頭：只有教學管到的頁面才可能顯示（市集／商店／每日不受限）。
+		var lock: Variant = _corner_locks.get(key, null)
+		if lock is Control:
+			var locked := false
+			if tutorial != null and tutorial.has_method("is_page_unlocked"):
+				locked = not bool(tutorial.call("is_page_unlocked", key))
+			(lock as Control).visible = locked
+			if locked:
+				# 有鎖頭的圓鍵仍然點得下去（會跳提示），但視覺上要區分。
+				(wrapper as Control).modulate = Color(1, 1, 1, 0.55)
+			elif (wrapper as Control).visible:
+				(wrapper as Control).modulate = Color(1, 1, 1, 1.0)
 	# 五顆比四顆高，留白要跟著加，不然最下面那顆會壓到資源列。
 	_refresh_corner_geometry()
 
@@ -599,12 +659,28 @@ func _refresh_nav() -> void:
 		btn.add_theme_color_override("font_color",
 			UIStyle.MINT if active else UIStyle.TEXT_MUTED)
 		btn.modulate = Color(1, 1, 1, 1.0 if active else 0.75)
+		# 教學鎖：未解鎖的入口直接改寫成「戰鬥 鎖」並壓暗，
+		# 玩家在按下去之前就知道這頁還不能玩，不用先被 toast 打斷。
+		var tutorial := get_node_or_null("/root/TutorialSystem")
+		if tutorial != null and tutorial.has_method("is_page_unlocked"):
+			var unlocked := bool(tutorial.call("is_page_unlocked", page_id))
+			btn.text = _title_of(page_id) if unlocked else str(tutorial.call("nav_label", _title_of(page_id)))
+			if not unlocked and not active:
+				btn.add_theme_color_override("font_color", UIStyle.LOCKED)
 
 	# 導覽列現在所有頁籤都在畫面上，不需要再捲動；
 	# 留著 ensure_control_visible 反而會在切頁時把整列橫向推移，看起來像跳動。
 
 
 func _on_nav_pressed(page_id: String) -> void:
+	# 還沒解鎖的頁面：只提示要先完成哪一步，不切頁。
+	# 讓玩家「進去看得到、但什麼都不能按」比直接擋住更挫折。
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_method("is_page_unlocked"):
+		if not bool(tutorial.call("is_page_unlocked", page_id)):
+			show_toast(str(tutorial.call("lock_reason", page_id)))
+			return
+
 	# 已經在這一頁 → 再點一次回主頁（釣魚裡點釣魚、農場裡點農場都一樣）。
 	# 玩家不必先找右上角的圓形鍵，拇指留在下面就好。
 	if page_id == current_page:
@@ -614,7 +690,13 @@ func _on_nav_pressed(page_id: String) -> void:
 
 
 ## 供頁面互相導覽（例如戰敗後直接跳去烹煮）。
+## 教學還沒解鎖的頁面一律擋下並提示，避免玩家從側門跳進空白頁。
 func goto_page(page_id: String) -> void:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_method("is_page_unlocked"):
+		if not bool(tutorial.call("is_page_unlocked", page_id)):
+			show_toast(str(tutorial.call("lock_reason", page_id)))
+			return
 	_show_page(page_id)
 
 
@@ -647,6 +729,16 @@ func _connect_signals() -> void:
 
 	if _gm.has_signal("offline_rewards_calculated"):
 		_gm.connect("offline_rewards_calculated", _on_offline_rewards)
+
+	# 教學解鎖：導覽列與右上圓形鍵的鎖頭要即時更新。
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_signal("tutorial_changed"):
+		tutorial.connect("tutorial_changed", _on_tutorial_changed)
+
+
+func _on_tutorial_changed() -> void:
+	_refresh_nav()
+	_refresh_corner_buttons()
 
 
 func _on_offline_rewards(report: Dictionary) -> void:

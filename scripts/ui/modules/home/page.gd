@@ -23,7 +23,9 @@ var _break_box: VBoxContainer = null
 var _break_btn: Button = null
 var _feed_shelf: Control = null
 var _next_card: Control = null
+var _tutorial_card: Control = null
 var _badge_dot: PanelContainer = null
+var _codex_btn: Button = null
 var _job_badge: PanelContainer = null
 var _job_badge_label: Label = null
 
@@ -33,6 +35,9 @@ func _build_body() -> void:
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
 	column.add_child(_build_slime_area())
+	# 新手引導卡放最上面（在下一步推薦之前）：還在教學中的玩家
+	# 只需要讀「現在這一步」，不需要同時看到六條推薦規則。
+	column.add_child(_build_tutorial_card())
 	column.add_child(_build_next_step_card())
 	column.add_child(_build_level_card())
 	column.add_child(_build_badge_row())
@@ -113,6 +118,7 @@ func _build_slime_area() -> Control:
 	codex_btn.custom_minimum_size = Vector2(130, 72)
 	codex_btn.pressed.connect(func() -> void: _open_codex())
 	tools.add_child(codex_btn)
+	_codex_btn = codex_btn
 
 	var badge_btn := UIStyle.button("徽章／外觀", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
 	badge_btn.custom_minimum_size = Vector2(200, 72)
@@ -132,7 +138,13 @@ func _build_slime_area() -> Control:
 
 
 ## 主頁的圖鑑入口：直接切到圖鑑分頁（Hub 內建 tab 切換）。
+## 教學還沒解鎖圖鑑時只提示，不切頁（Hub 本身也會擋，這裡先講比較清楚）。
 func _open_codex() -> void:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_method("is_tab_unlocked"):
+		if not bool(tutorial.call("is_tab_unlocked", "home", "codex")):
+			toast(str(tutorial.call("lock_reason", "home")))
+			return
 	var hub := get_parent()
 	while hub != null and not hub.has_method("show_tab"):
 		hub = hub.get_parent()
@@ -231,6 +243,32 @@ func _build_breakthrough_card() -> PanelContainer:
 	_break_btn.pressed.connect(_on_breakthrough_pressed)
 	outer.add_child(_break_btn)
 	return card
+
+
+## 新手引導卡（教學完成後自動隱藏）。
+func _build_tutorial_card() -> Control:
+	var card: Control = load("res://scripts/ui/shared/TutorialCard.gd").new()
+	card.connect("action_pressed", _on_tutorial_action)
+	_tutorial_card = card
+	return card
+
+
+func _on_tutorial_action(step: Dictionary) -> void:
+	var page := str(step.get("page", "stage"))
+	var tab := str(step.get("tab", ""))
+	goto(page)
+	if tab.is_empty():
+		return
+	# 圖鑑掛在「史萊姆」頁的分頁：要再往內切一層。
+	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if root == null:
+		return
+	var pages: Dictionary = root.get("pages")
+	if not pages.has(page):
+		return
+	var hub: Control = pages[page]
+	if hub.has_method("show_tab"):
+		hub.call("show_tab", tab)
 
 
 ## 下一步推薦卡（含離線領取）。
@@ -419,6 +457,11 @@ func _connect_signals() -> void:
 	if _gm.has_signal("game_loaded"):
 		_gm.connect("game_loaded", _refresh)
 
+	# 教學推進時，引導卡要立刻換下一步（不能等玩家重進主頁）。
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_signal("tutorial_changed"):
+		tutorial.connect("tutorial_changed", _on_tutorial_changed)
+
 	# 排名隨戰力/進度變動，首頁的「排名 N」要跟著跑，不能等下次重進頁面。
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking != null and cooking.has_signal("rank_updated"):
@@ -444,6 +487,25 @@ func _on_rank_updated(_rank: int) -> void:
 	_refresh_rank()
 
 
+func _on_tutorial_changed() -> void:
+	if _tutorial_card != null and _tutorial_card.has_method("refresh"):
+		_tutorial_card.call("refresh")
+	_refresh_tutorial_visibility()
+	_refresh_codex_button()
+
+
+## 圖鑑鍵的鎖頭：教學還沒到那一步就壓暗並寫「圖鑑 鎖」。
+func _refresh_codex_button() -> void:
+	if _codex_btn == null:
+		return
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	var locked := false
+	if tutorial != null and tutorial.has_method("is_tab_unlocked"):
+		locked = not bool(tutorial.call("is_tab_unlocked", "home", "codex"))
+	_codex_btn.text = "圖鑑 鎖" if locked else "圖鑑"
+	_codex_btn.modulate = Color(1, 1, 1, 0.55) if locked else Color(1, 1, 1, 1)
+
+
 func _on_slot_collected_for_feed(_slot_index: int, _report: Dictionary) -> void:
 	_refresh_feed()
 
@@ -463,8 +525,22 @@ func _refresh() -> void:
 	_refresh_breakthrough()
 	_refresh_body()
 	_refresh_feed()
+	_refresh_tutorial_visibility()
+	_refresh_codex_button()
 	if _next_card != null and _next_card.has_method("refresh"):
 		_next_card.call("refresh")
+
+
+## 教學還在跑的時候，把「下一步推薦」收起來：
+## 兩張卡同時在講「你該做什麼」，新手只會互相抵銷。
+## 教學全部完成後才把它接回來當日常指引。
+func _refresh_tutorial_visibility() -> void:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	var teaching := tutorial != null and bool(tutorial.call("is_active"))
+	if _tutorial_card != null:
+		_tutorial_card.visible = teaching
+	if _next_card != null:
+		_next_card.visible = not teaching
 
 
 # ---------------------------------------------------------------------------

@@ -556,3 +556,46 @@
   騎士受擊累加 7、法師擊殺累加 4）。
 - 全套 11 個 suite 回歸全 0 失敗（main／stage2／stage3／stage4／round2 皆 0 failures；
   batch10 56、batch11 55、mining 76、newmods 247、feedjump 61、codex 52）。
+
+## 第 24 批（2026-12-04）：階段性新手教學（一次只開一個系統）
+
+### 問題
+一開場底部六格＋右上四顆圓鍵全部亮著，新手看到七個入口不知道從哪開始；
+HANDOVER 早就列了這個待辦，但一直沒動工。
+
+### 做法
+- 新 autoload `TutorialSystem`（`scripts/TutorialSystem.gd`）＋ `data/tutorial.json`。
+  七步：戰鬥 → 釣魚 → 挖礦 → 農場 → 烹飪 → 爭奪 → 圖鑑。
+- **進度不靠 UI 回報**：每秒去問各系統的既有計數
+  （`StageSystem.total_clears`／`FishingSystem.get_total_fish_caught`／
+  `MiningSystem.get_dug_count`／`HomesteadSystem.harvest_total`／
+  `CookingSystem.get_cooked_lifetime`／`TerritorySystem.get_owned_parcel_count`／
+  `CodexSystem.unlocked` 計數）。玩家用手動、掛機、離線哪條路完成都算數，
+  也不會出現「UI 忘了通報 → 教學卡死」。
+- 只往前推進：從第一步往後掃，遇到第一個沒達標的就停，順序永遠一致。
+- 獎勵只給愛心幣（20/20/20/30/30/40/30）。**金幣只能由戰鬥產出**，
+  教學不能開第二條金幣來源。
+- `delta: true` 的步驟比「相對起始值的增量」：地盤起始就有 2～4 格，
+  用絕對值當門檻會一開場就自動完成。基準值存進存檔，重開不會歸零。
+- 老帳號（`veteran_skip_clears` = 3 場）直接視為教學完成，不強迫回鍋玩家重跑。
+
+### UI
+- 底部導覽列：未解鎖的入口文字變「釣魚 鎖」並壓暗，點了只跳
+  「先完成「釣魚入門」教學」，不切頁。`goto_page()` 這條側門也一併擋。
+- 右上圓形鍵：未解鎖時右下角掛一顆珊瑚色「鎖」徽章並壓暗
+  （地盤要等爭奪那步、商店／每日／市集不受教學限制）。
+- 史萊姆頁：新增 `TutorialCard.gd` 引導卡（標題／目標／進度條／前往鍵），
+  放在最上面；教學期間「下一步推薦」卡整張收起來，避免兩張卡互相抵銷。
+  全部完成後引導卡自動隱藏、下一步推薦接手。
+- 圖鑑是「史萊姆」頁底下的分頁，不是獨立頁：`TabbedHub.tab_locked()` 讓
+  未解鎖分頁顯示「圖鑑 鎖」且切不過去；主頁的「圖鑑」鍵同步壓暗。
+- 開場說明 `TutorialIntroModal`（只跳一次，存檔記 `intro_seen`）：
+  先講清楚「一次只開一個」，玩家才不會以為遊戲壞了。
+
+### 測試
+- 新 `tests/TestTutorial.gd`（＋ `MainTutorial.tscn`、`project_tutorial.godot`）：
+  73 pass / 0 fail。涵蓋步驟順序、導覽鎖、各系統計數驅動、delta 基準、
+  老帳號跳過、老存檔補完、UI（引導卡換步／前往鍵導頁／完成後隱藏／圖鑑分頁鎖）、存檔往返。
+- 全套 16 個 suite 全 0 失敗（t1～t10；batch10 56、batch11 55、codex 52、
+  feedjump 61、mining 76、newmods 247、datalayer 178、round2 0 failures）。
+- 截圖新增 `--tut=<step_id|done|off>`，可拍任一步的引導卡與鎖頭狀態。

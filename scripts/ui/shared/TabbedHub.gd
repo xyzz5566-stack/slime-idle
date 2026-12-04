@@ -51,6 +51,12 @@ func resource_bar_visible_for(_key: String) -> bool:
 	return true
 
 
+## 子類別覆寫：這個分頁現在能不能點（教學鎖、等級鎖…）。
+## 預設全開；被鎖住的分頁按鈕會壓暗並在標題後加「鎖」。
+func tab_locked(_key: String) -> bool:
+	return false
+
+
 func _build_body() -> void:
 	_tabs = tabs()
 
@@ -109,14 +115,29 @@ func _build_body() -> void:
 		_tab_row.add_child(btn)
 		_buttons[key] = btn
 
+	_refresh_tab_locks()
+
 	var start := default_tab()
 	if start.is_empty() and not _tabs.is_empty():
 		start = str((_tabs[0] as Dictionary).get("key", ""))
 	switch_to(start)
 
+	# 教學推進時分頁鎖要即時更新（不然「圖鑑 鎖」會一直掛著）。
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_signal("tutorial_changed"):
+		tutorial.connect("tutorial_changed", _refresh_tab_locks)
+
 
 func switch_to(key: String) -> void:
 	if key.is_empty() or not _holders.has(key):
+		return
+	# 教學鎖：點到鎖住的分頁不切頁，只提示要先完成哪一步。
+	if tab_locked(key):
+		var tutorial := get_node_or_null("/root/TutorialSystem")
+		var reason := "尚未解鎖"
+		if tutorial != null and tutorial.has_method("lock_reason"):
+			reason = str(tutorial.call("lock_reason", page_id))
+		UIBridge.toast(self, reason)
 		return
 	_current = key
 
@@ -145,6 +166,28 @@ func switch_to(key: String) -> void:
 ## 供外部（測試／截圖／deep link）切換分頁。
 func show_tab(key: String) -> void:
 	switch_to(key)
+
+
+## 重算每個分頁的鎖定狀態（教學推進後呼叫）。
+func _refresh_tab_locks() -> void:
+	for key: String in _buttons.keys():
+		var btn: Button = _buttons[key]
+		var title := str((_title_map().get(key, key)))
+		if tab_locked(key):
+			btn.text = title + " 鎖"
+			btn.add_theme_color_override("font_color", UIStyle.LOCKED)
+		elif key != _current:
+			btn.text = title
+			btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
+		else:
+			btn.text = title
+
+
+func _title_map() -> Dictionary:
+	var out := {}
+	for entry: Dictionary in _tabs:
+		out[str(entry.get("key", ""))] = str(entry.get("title", ""))
+	return out
 
 
 func current_tab() -> String:

@@ -24,6 +24,7 @@ var _stock_arg := ""     ## --stock=id:count,...：塞料理庫存，驗證食�
 var _drain_arg := ""
 var _codex_arg := ""   ## --codex=jobs,knight|all：預先解鎖圖鑑條目
 var _jump_arg := ""      ## --jump=recipe_id：模擬「前往製作」跳轉（驗高亮與解鎖說明）
+var _tut_arg := ""       ## --tut=step_id|done|off：把教學推進到指定步驟（截圖用）
 var ui: Control = null
 
 
@@ -75,6 +76,8 @@ func _ready() -> void:
 			_jump_arg = arg.substr(7)
 		elif arg.begins_with("--drain="):
 			_drain_arg = arg.substr(8)
+		elif arg.begins_with("--tut="):
+			_tut_arg = arg.substr(6)
 
 	# 截圖時不要被離線收益彈窗蓋住版面。
 	var gm_node := get_node_or_null("/root/GameManager")
@@ -82,6 +85,11 @@ func _ready() -> void:
 		gm_node.set("offline_min_seconds_to_show", 99999999)
 		if gm_node.has_method("take_offline_report"):
 			gm_node.call("take_offline_report")
+
+	# --tut=step_id：把教學推進到指定步驟之前全部完成（截圖用）。
+	# done = 全部完成；off = 教學關閉。
+	if not _tut_arg.is_empty():
+		_apply_tutorial(_tut_arg)
 
 	var root_script: Script = load("res://scripts/ui/UIRoot.gd")
 	ui = Control.new()
@@ -397,8 +405,9 @@ func _scroll_page(node: Node, mode: String) -> bool:
 
 func _clear_offline_popups(node: Node) -> void:
 	var popup_script: Script = load("res://scripts/ui/modals/OfflineRewardPopup.gd")
+	var intro_script: Script = load("res://scripts/ui/modals/TutorialIntroModal.gd")
 	for child in node.get_children():
-		if child.get_script() == popup_script:
+		if child.get_script() == popup_script or child.get_script() == intro_script:
 			node.remove_child(child)
 			child.queue_free()
 		else:
@@ -448,3 +457,32 @@ func _apply_used_budget(used: float) -> void:
 	if cooking == null:
 		return
 	cooking.set("catchup_used", {"max_hp": used, "attack": used / 7.8})
+
+
+## --tut=<step_id|done|off>：把教學推進到指定步驟（截圖用）。
+## step_id = 該步之前全部完成，畫面會停在該步；done = 全完成；off = 關閉教學。
+func _apply_tutorial(spec: String) -> void:
+	var tut := get_node_or_null("/root/TutorialSystem")
+	if tut == null:
+		return
+	tut.set("veteran_skip_clears", 0)
+	tut.set("_veteran_checked", true)
+	tut.call("reset_all")
+	# 截圖不該被開場說明彈窗蓋住版面。
+	tut.call("mark_intro_seen")
+	if spec == "off":
+		tut.set("enabled", false)
+		return
+	if spec == "done":
+		tut.call("complete_all")
+		return
+	var steps: Array = tut.get("steps") as Array
+	var completed: Dictionary = tut.get("completed") as Dictionary
+	for step: Variant in steps:
+		if typeof(step) != TYPE_DICTIONARY:
+			continue
+		var sd: Dictionary = step
+		if str(sd.get("id", "")) == spec:
+			break
+		completed[str(sd.get("id", ""))] = true
+	tut.call("refresh")

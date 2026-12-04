@@ -35,6 +35,7 @@ FeverSystem="*res://scripts/FeverSystem.gd"
 AchievementSystem="*res://scripts/AchievementSystem.gd"
 AutoPrivilegeSystem="*res://scripts/AutoPrivilegeSystem.gd"
 CodexSystem="*res://scripts/CodexSystem.gd"
+TutorialSystem="*res://scripts/TutorialSystem.gd"
 
 [display]
 window/size/viewport_width=1080

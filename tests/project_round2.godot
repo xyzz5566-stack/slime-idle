@@ -32,6 +32,7 @@ TerritorySystem="*res://scripts/TerritorySystem.gd"
 DailySystem="*res://scripts/DailySystem.gd"
 AudioSystem="*res://scripts/AudioSystem.gd"
 CodexSystem="*res://scripts/CodexSystem.gd"
+TutorialSystem="*res://scripts/TutorialSystem.gd"
 
 [display]
 window/size/viewport_width=1080
