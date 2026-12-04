@@ -34,6 +34,9 @@ var _time: float = 0.0
 
 ## 目前為「撒網模式」：下一次點擊是丟網而非射魚叉
 var net_mode: bool = false
+## 拖曳撒網中：準心要畫「張網半徑」而不是魚叉命中圈。
+## 不能直接借用 net_mode——那會讓「點水面丟網」的舊操作同時被啟用。
+var net_preview: bool = false
 
 ## 拖曳判定：手指按住水面往下滑是「捲頁」，不是「射魚」。
 ## 為什麼要分：這一格是 MOUSE_FILTER_STOP，手機上按住滑動會被吃掉，
@@ -191,6 +194,35 @@ func add_pop(pos: Vector2, score: int, color: Color, text: String = "") -> void:
 
 func add_net_burst(pos: Vector2, radius: float) -> void:
 	_nets.append({"pos": pos, "radius": radius, "life": 0.0})
+
+
+## 拖曳施放時在落點畫一圈水波（沒有命中魚也要有「網子出去了」的回饋）。
+func add_ripple(pos: Vector2) -> void:
+	_ripples.append({"pos": pos, "life": 0.0})
+
+
+## 外部（拖曳撒網）指定目前瞄準點：直接畫準心與張網半徑。
+## local 用池塘本地座標；超出池塘就清掉，避免預覽框黏在畫面邊界。
+func preview_aim(local: Vector2) -> bool:
+	if not Rect2(Vector2.ZERO, size).has_point(local):
+		clear_aim()
+		return false
+	_aim = local
+	_show_aim = true
+	net_preview = true
+	queue_redraw()
+	return true
+
+
+func clear_aim() -> void:
+	_show_aim = false
+	net_preview = false
+	queue_redraw()
+
+
+## 本地座標是否在池塘內（放開時判斷要不要真的丟網）。
+func has_point_local(local: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(local)
 
 
 func _rarity_color(rarity: String) -> Color:
@@ -363,12 +395,12 @@ func _draw_aim() -> void:
 	draw_line(_aim + Vector2(0, 10), _aim + Vector2(0, 30), c, 2.0)
 	draw_line(_muzzle, _aim, Color(1, 1, 1, 0.10), 2.0)
 
-	if not net_mode and system != null:
+	if not net_mode and not net_preview and system != null:
 		# 魚叉模式：準心外圈＝實際命中半徑
 		var hit_radius := float(system.call("get_spear_radius"))
 		draw_arc(_aim, hit_radius, 0.0, TAU, 40, Color(1, 1, 1, 0.45), 2.0)
 
-	if net_mode and system != null:
+	if (net_mode or net_preview) and system != null:
 		# 撒網模式：外圈就是實際張網半徑
 		var radius := float(system.call("get_net_radius"))
 		draw_circle(_aim, radius, Color(0.62, 0.9, 0.78, 0.10))

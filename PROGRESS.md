@@ -358,3 +358,29 @@
 - **環境**：Gateway 重啟後 `~/.local/share/godot/export_templates/4.5.stable/` 不見了，
   Web 匯出直接失敗（`No export template found ... web_nothreads_release.zip`）。
   從 `tools/et/t.tpz` 解出 `templates/*` 到該目錄即可（見 HANDOVER）。
+
+## 第 17 批（2026-12-04）：魚叉易讀性／防連點、拖曳預覽施放
+
+### 魚叉
+- **剩餘量改成主角**：原本「木魚叉 40/40　下支 00:20／滿 08:00」26px 擠在兩行裡，
+  射到 0 才發現（實測回報）。改成獨立深底卡：72px 金色粗體大字（帶黑描邊）、
+  右上角顯示冷卻倒數、剩下 1/3 以下轉珊瑚紅。重複印的「下支 已滿 · 回滿 已滿」也收成一種。
+- **數值節奏**：`data/fishing.json` 的 `spear_max` 40→**20**、`spear_refill_hours` 4→**1.5**
+  （每 4.5 分回 1 支）。池子變小但回得快，玩家不會一次射完就卡半天。
+- **0.25 秒射擊冷卻**：`FishingSystem.FIRE_COOLDOWN`，`can_fire_spear()` 回
+  `{ok:false, cooldown:true}`（空字串 reason，UI 不跳錯誤），冷卻中不扣魚叉。
+  用 `Time.get_ticks_msec()` 真實時間，不吃開發時間加速。
+
+### 拖曳預覽施放
+- 新增 `scripts/ui/shared/DragToolChip.gd`：PanelContainer 自己接 `_gui_input`，
+  送出 `drag_started / drag_moved / drag_released / tapped` 四個訊號。
+  （Button 的 pressed 只在放開時觸發，拿不到軌跡，所以不用 Button。）
+- **礦坑**：炸彈／鑽頭變可拖曳晶片（顯示 ×N 與「按住拖曳」），純點一下仍切換模式。
+  拖曳期間由頁面層 `_input` 全域接手（Control 的 `_gui_input` 一離開晶片就收不到 Motion），
+  即時呼叫 `MineGrid.preview_local()` 畫範圍；放開在礦坑外 → `clear_preview()` 取消、不消耗。
+- **釣魚**：撒網晶片同樣可拖曳，`FishingField.preview_aim()` 畫張網半徑（新增 `net_preview`
+  旗標，不借用 `net_mode`，否則「點水面丟網」的舊操作會同時被啟用）。
+- **拖曳時鎖捲動**：`ScrollContainer` 光靠 `set_input_as_handled` 擋不乾淨（觸控在 Web 走另一條路），
+  改成 `_process` 每幀把 `scroll_vertical` 釘回按下時的值。
+- 切頁（`on_page_hidden`）會把拖曳狀態收乾淨，避免 `_input` 卡在半途。
+- 回歸：b11 55 pass（新增冷卻 5 項＋拖曳預覽 8 項）、t6 247、t9 178、t1/t3/t4/t5/t8/r2/b10 0 失敗。

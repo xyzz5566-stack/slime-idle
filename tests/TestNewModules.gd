@@ -598,25 +598,25 @@ func _test_fishing() -> void:
 	print("--- 釣魚 ---")
 	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
 		str((fish.get("fish_types") as Array).size()))
-	check("魚叉上限 40", int(fish.call("get_spear_max")) == 40,
+	check("魚叉上限 20", int(fish.call("get_spear_max")) == 20,
 		str(fish.call("get_spear_max")))
 	check("魚網上限 8", int(fish.call("get_net_max")) == 8,
 		str(fish.call("get_net_max")))
-	check("4 小時回滿魚叉",
-		absf(float(fish.call("_spear_per_second")) * 3600.0 * 4.0 - 40.0) < 0.01,
+	check("1.5 小時回滿魚叉",
+		absf(float(fish.call("_spear_per_second")) * 3600.0 * 1.5 - 20.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
 	check("8 小時回滿魚網",
 		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 8.0) < 0.01,
 		"%.6f/s" % float(fish.call("_net_per_second")))
 	# 回滿倒數：玩家在意「下一支還差幾秒」，不是整池回滿要多久。
-	fish.set("spear_count", 39.0)
+	fish.set("spear_count", 19.0)
 	var next_spear := int(fish.call("seconds_to_next_spear"))
 	var full_spear := int(fish.call("seconds_to_spear_full"))
 	check("缺 1 支時下一支很快到", next_spear > 0 and next_spear <= 400,
 		"%d / 滿 %d" % [next_spear, full_spear])
 	check("下一支一定快於回滿", next_spear <= full_spear,
 		"%d vs %d" % [next_spear, full_spear])
-	fish.set("spear_count", 40.0)
+	fish.set("spear_count", 20.0)
 	check("滿池時下一支為 0", int(fish.call("seconds_to_next_spear")) == 0,
 		str(fish.call("seconds_to_next_spear")))
 
@@ -658,7 +658,7 @@ func _test_fishing() -> void:
 	fish.set("field_size", Vector2(1000, 800))
 	(fish.get("alive") as Array).clear()
 	(fish.get("projectiles") as Array).clear()
-	fish.set("spear_count", 40.0)
+	fish.set("spear_count", 20.0)
 	fish.set("net_count", 8.0)
 	fish.set("score", 0)
 	fish.set("_next_id", 0)
@@ -840,7 +840,7 @@ func _test_fishing() -> void:
 	fish.set("total_fish_caught", 0)
 	fish.set("total_score_earned", 0)
 	fish.call("_restore_from_save")
-	check("還原魚叉數量", float(fish.get("spear_count")) >= 35.0,
+	check("還原魚叉數量", float(fish.get("spear_count")) >= 15.0,
 		"%.1f" % float(fish.get("spear_count")))
 	check("還原魚網數量", float(fish.get("net_count")) >= 3.0,
 		"%.1f" % float(fish.get("net_count")))

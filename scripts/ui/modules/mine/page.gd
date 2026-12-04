@@ -2,6 +2,7 @@ extends UIPage
 
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
 const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
+const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
 
 ## ============================================================================
 ## mine/page.gd — 挖礦頁模組
@@ -32,6 +33,15 @@ var _depth_label: Label = null
 var _depth_sub: Label = null
 
 var _mode: String = "dig"
+
+## 拖曳施放狀態（炸彈／鑽頭）。
+## 為什麼要用頁面層級的 _input 抓事件：Control 的 _gui_input 只在游標
+## 停在該 Control 上時才收到 Motion，手指一離開晶片就收不到，
+## 根本做不出「拖到礦坑裡預覽」。所以開始拖曳後改由 _input 全域接手。
+var _drag_kind: String = ""
+var _drag_global: Vector2 = Vector2.ZERO
+var _drag_valid: bool = false
+var _drag_chip: Control = null
 
 
 func _build_body() -> void:
@@ -232,22 +242,51 @@ func _build_tool_row() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
+	var tip := UIStyle.label("按住道具拖到礦坑、放開就施放（拖回這裡放開＝取消）", 22, UIStyle.TEXT_MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(tip)
+
 	for kind: String in ["bomb", "drill"]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		box.add_child(row)
 
 		var name_text := "炸彈" if kind == "bomb" else "鑽頭"
-		var icon := UIStyle.label(name_text, 28, UIStyle.TEXT_LIGHT)
-		icon.custom_minimum_size = Vector2(90, 0)
-		row.add_child(icon)
+		# 道具本身是可拖曳的晶片：按住就往礦坑拖，放開施放。
+		# 原本只是一行「炸彈 ×3」文字＋購買鍵，玩家要先點模式再點格子，
+		# 兩段操作還看不到範圍，常常按下去才後悔。
+		var chip: PanelContainer = DragToolChipScript.new()
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.custom_minimum_size = Vector2(0, 84)
+		chip.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL_HI, 16))
 
-		var count_label := UIStyle.label("×0", 28, UIStyle.GOLD)
-		count_label.custom_minimum_size = Vector2(70, 0)
-		row.add_child(count_label)
+		var chip_row := HBoxContainer.new()
+		chip_row.add_theme_constant_override("separation", 12)
+		chip.add_child(chip_row)
+
+		var icon := UIStyle.label(name_text, 28, UIStyle.TEXT_LIGHT)
+		icon.custom_minimum_size = Vector2(80, 0)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip_row.add_child(icon)
+
+		var count_label := UIStyle.label("×0", 30, UIStyle.GOLD)
+		count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip_row.add_child(count_label)
+
+		var hint := UIStyle.label("按住拖曳", 20, UIStyle.TEXT_MUTED)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip_row.add_child(hint)
+
+		chip.drag_started.connect(_on_drag_started.bind(kind))
+		chip.drag_released.connect(_on_drag_released.bind(kind))
+		# 純點一下＝切換到該道具模式（保留原本的操作習慣）。
+		chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
+		row.add_child(chip)
 
 		var buy := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
-		buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buy.custom_minimum_size = Vector2(260, 84)
 		buy.pressed.connect(func() -> void: _buy(kind))
 		row.add_child(buy)
 
@@ -271,6 +310,107 @@ func _buy(kind: String) -> void:
 
 
 # ---------------------------------------------------------------------------
+# 拖曳施放（炸彈／鑽頭）
+# ---------------------------------------------------------------------------
+
+## 訊號是 (card) + bind(kind) → 參數順序是 (card, kind)。
+func _on_drag_started(card: Control, kind: String) -> void:
+	if _mining == null or _grid == null:
+		return
+	if int(_mining.call("get_tool_count", kind)) <= 0:
+		toast("沒有%s了，先買一個" % ("炸彈" if kind == "bomb" else "鑽頭"))
+		return
+	_drag_kind = kind
+	_drag_chip = card
+	# 拖曳期間鎖住頁面捲動，否則手指一動整頁跟著跑，預覽框永遠對不上。
+	_set_scroll_locked(true)
+	# 拖曳時把模式切到對應道具，礦坑描邊／選取才會同步。
+	_set_mode(kind)
+
+
+func _input(event: InputEvent) -> void:
+	if _drag_kind.is_empty():
+		return
+	if not is_visible_in_tree():
+		return
+	if event is InputEventMouseMotion:
+		_drag_global = (event as InputEventMouseMotion).global_position
+		_update_drag_preview()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT or mb.pressed:
+			return
+		_drag_global = mb.global_position
+		_finish_drag()
+		get_viewport().set_input_as_handled()
+
+
+## 由 DragToolChip 的 drag_released 進來（正常路徑；_input 是保險）。
+## 訊號是 (card, global_pos) + bind(kind)。
+func _on_drag_released(_card: Control, global_pos: Vector2, kind: String) -> void:
+	if _drag_kind.is_empty() or _drag_kind != kind:
+		return
+	_drag_global = global_pos
+	_finish_drag()
+
+
+func _update_drag_preview() -> void:
+	if _grid == null:
+		return
+	var local := _grid.get_global_transform().affine_inverse() * _drag_global
+	var hit: Vector2i = _grid.call("preview_local", local)
+	_drag_valid = hit.x >= 0
+
+
+func _finish_drag() -> void:
+	var kind := _drag_kind
+	_drag_kind = ""
+	if _drag_chip != null:
+		_drag_chip.call("reset_state")
+		_drag_chip = null
+	if _grid != null:
+		_grid.call("clear_preview")
+	_set_scroll_locked(false)
+
+	# 鬆手位置在礦坑外（例如拖回道具列）→ 取消，不消耗。
+	if not _drag_valid or _grid == null:
+		_drag_valid = false
+		return
+	_drag_valid = false
+
+	var local := _grid.get_global_transform().affine_inverse() * _drag_global
+	var hit: Vector2i = _grid.call("cell_at_local", local)
+	if hit.x < 0:
+		return
+	# 直接把「拖到哪就炸哪」接到原本的施放路徑，不重寫一套規則。
+	_on_cell_pressed(hit.x, hit.y)
+	# 施放後維持該道具模式：跟原本「先選模式再點格子」的行為一致，
+	# 玩家想連續炸好幾顆時不用每顆都重新拖一次。
+
+
+## 鎖住／解鎖外層 ScrollContainer 的捲動（拖曳期間手指不該捲頁）。
+## ScrollContainer 收到拖曳會自己捲，光靠 set_input_as_handled 擋不乾淨
+## （觸控在 Web 上會走另一條路徑），所以直接把捲動位置釘住。
+var _lock_scroll: ScrollContainer = null
+var _lock_scroll_y: int = 0
+
+
+func _set_scroll_locked(locked: bool) -> void:
+	if not locked:
+		_lock_scroll = null
+		return
+	var node: Node = get_parent()
+	while node != null:
+		if node is ScrollContainer:
+			_lock_scroll = node as ScrollContainer
+			_lock_scroll_y = _lock_scroll.scroll_vertical
+			return
+		node = node.get_parent()
+
+
+# ---------------------------------------------------------------------------
 # 頁尾統計
 # ---------------------------------------------------------------------------
 
@@ -286,6 +426,13 @@ func _build_footer() -> void:
 
 func on_page_shown() -> void:
 	_refresh()
+
+
+## 切頁時把拖曳狀態收乾淨：不然 _input 會留在半途中，
+## 下一次進頁面手指一動就被當成還在拖曳。
+func on_page_hidden() -> void:
+	if not _drag_kind.is_empty():
+		_finish_drag()
 
 
 func _connect_signals() -> void:
@@ -463,6 +610,9 @@ func _report_gain(gained: Variant) -> void:
 func _process(_delta: float) -> void:
 	if _mining == null or _energy_hint == null:
 		return
+	# 拖曳期間把捲動位置釘住（手指一移動 ScrollContainer 就會自己捲）。
+	if _lock_scroll != null:
+		_lock_scroll.scroll_vertical = _lock_scroll_y
 	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:
 		if _energy_hint.text != "已滿":

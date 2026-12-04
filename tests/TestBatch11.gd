@@ -56,6 +56,8 @@ func _ready() -> void:
 	_test_privilege_tiers()
 	_test_privilege_affects_rate()
 	_test_fever_barriers()
+	_test_fishing_fire_cooldown()
+	_test_drag_preview()
 
 	print("=== RESULT passes=%d failures=%d ===" % [passes, failures])
 	if failures == 0:
@@ -254,3 +256,68 @@ func _test_fever_barriers() -> void:
 	# 狂熱中不重複累計，冷卻中也擋。
 	var blocked: Dictionary = fever.call("add_charge", "mining", 1) as Dictionary
 	check("no charge while active", bool(blocked.get("triggered", true)) == false)
+
+
+# ---------------------------------------------------------------------------
+# 魚叉防連點冷卻
+# ---------------------------------------------------------------------------
+
+func _test_fishing_fire_cooldown() -> void:
+	check("冷卻常數 0.25 秒", is_equal_approx(float(fishing.get("FIRE_COOLDOWN")), 0.25),
+		str(fishing.get("FIRE_COOLDOWN")))
+	fishing.set("spear_count", 20.0)
+	fishing.set("_last_shot_at", -999.0)
+	check("沒射過時冷卻為 0", float(fishing.call("cooldown_left")) == 0.0)
+
+	var muzzle := Vector2(500, 700)
+	var first: Dictionary = fishing.call("fire_spear", muzzle, Vector2(500, 100)) as Dictionary
+	check("第一發射出", bool(first.get("ok", false)), str(first))
+	check("射後進入冷卻", float(fishing.call("cooldown_left")) > 0.0,
+		"%.3f" % float(fishing.call("cooldown_left")))
+	# 冷卻中再點：不可扣魚叉，也不能被當成「沒魚叉」的錯誤訊息。
+	var before := int(fishing.call("get_spear_count"))
+	var second: Dictionary = fishing.call("fire_spear", muzzle, Vector2(500, 100)) as Dictionary
+	check("冷卻中不能射", not bool(second.get("ok", true)))
+	check("冷卻中不扣魚叉", int(fishing.call("get_spear_count")) == before,
+		"%d vs %d" % [int(fishing.call("get_spear_count")), before])
+	check("冷卻訊息不出現錯誤字串", str(second.get("reason", "")) == "",
+		str(second.get("reason", "")))
+	fishing.set("_last_shot_at", -999.0)
+	(fishing.get("projectiles") as Array).clear()
+
+
+# ---------------------------------------------------------------------------
+# 拖曳預覽（礦坑／釣魚）
+# ---------------------------------------------------------------------------
+
+func _test_drag_preview() -> void:
+	# 礦坑：拖曳預覽要跟「真的按下去」用同一份 bomb_offsets，
+	# 不然預覽框畫 9 格、實際炸 13 格，玩家會被騙。
+	var grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
+	grid.set("system", mining)
+	grid.size = Vector2(700, 620)
+	add_child(grid)
+	grid.set("mode", "bomb")
+	var local := Vector2(350, 310)
+	var hit: Vector2i = grid.call("preview_local", local) as Vector2i
+	check("拖曳預覽命中格子", hit.x >= 0, str(hit))
+	var cells: Array = grid.get("_preview_cells") as Array
+	check("預覽格數等於炸彈範圍", cells.size() > 0 and cells.size() <= 13, str(cells.size()))
+	grid.call("clear_preview")
+	check("取消後預覽清空", (grid.get("_preview_cells") as Array).is_empty())
+	# 拖到礦坑外＝無效區，不能有格子。
+	var outside: Vector2i = grid.call("cell_at_local", Vector2(-40, -40)) as Vector2i
+	check("礦坑外不算有效落點", outside.x < 0, str(outside))
+	grid.queue_free()
+
+	# 釣魚：池塘外放開要判定無效（不消耗魚網）。
+	var field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
+	field.set("system", fishing)
+	field.size = Vector2(600, 500)
+	add_child(field)
+	check("池塘內有效", bool(field.call("has_point_local", Vector2(300, 250))))
+	check("池塘外無效", not bool(field.call("has_point_local", Vector2(300, 900))))
+	check("預覽瞄準會回報有效", bool(field.call("preview_aim", Vector2(300, 250))))
+	field.call("clear_aim")
+	check("取消後不畫準心", not bool(field.get("_show_aim")))
+	field.queue_free()

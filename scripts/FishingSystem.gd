@@ -5,7 +5,7 @@ extends Node
 ##
 ## v2 玩法（owner 定案）：
 ##   - 沒有「一局 45 秒」，進去就是一座一直在游魚的池塘
-##   - 魚叉 40 支 / 4 小時、魚網 8 張 / 8 小時各自回滿 → 這是唯一的節流
+##   - 魚叉 20 支 / 1.5 小時、魚網 8 張 / 8 小時各自回滿 → 這是唯一的節流
 ##   - 魚叉從槍口飛出去，碰到第一隻魚結算
 ##   - 撒網也是飛出去，碰到第一隻魚就以牠為圓心張網，半徑內全抓
 ##   - 離槍口越遠 → 稀有度權重越高（近距離仍有極低機率出大物）
@@ -38,13 +38,20 @@ var max_alive: int = 9
 var spawn_interval: float = 0.65
 
 # --- 次數池（唯一節流）------------------------------------------------------
-var spear_max: int = 40
+var spear_max: int = 20
 var net_max: int = 8
-var spear_refill_hours: float = 8.0
+var spear_refill_hours: float = 1.5
 var net_refill_hours: float = 8.0
 
-var spear_count: float = 40.0
+var spear_count: float = 20.0
 var net_count: float = 8.0
+
+## 射擊冷卻（秒）：0.25 秒內只能射一發。
+## 為什麼要加：手機上拇指連點很容易在兩秒內把 20 支全噴光，
+## 玩家其實不是想空射，只是手指抖了一下。冷卻讓一發有一個明確的節奏，
+## 也讓「瞄準」重新變得有意義（沒有冷卻時根本不需要瞄）。
+const FIRE_COOLDOWN: float = 0.25
+var _last_shot_at: float = -999.0
 
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
@@ -691,7 +698,19 @@ func _charge_fever() -> void:
 func can_fire_spear() -> Dictionary:
 	if get_spear_count() < 1:
 		return {"ok": false, "reason": "魚叉用完了（%d 秒後回 1 支）" % _seconds_per_spear()}
+	if cooldown_left() > 0.0:
+		# 冷卻不算「失敗」，UI 會直接吞掉這一發（不跳錯誤訊息、不扣魚叉）。
+		return {"ok": false, "reason": "", "cooldown": true}
 	return {"ok": true, "reason": ""}
+
+
+## 距離下一發還能射多快（秒）。用真實時間，不吃 GameManager 的開發時間加速——
+## 冷卻講的是「手指連點」的體感，不是遊戲內時鐘。
+func cooldown_left() -> float:
+	if _last_shot_at < 0.0:
+		return 0.0
+	var elapsed := float(Time.get_ticks_msec()) / 1000.0 - _last_shot_at
+	return maxf(0.0, FIRE_COOLDOWN - elapsed)
 
 
 func _seconds_per_spear() -> int:
@@ -719,6 +738,7 @@ func fire_spear(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
 		dir = Vector2(0, -1)
 	dir = dir.normalized()
 
+	_last_shot_at = float(Time.get_ticks_msec()) / 1000.0
 	spear_count = maxf(0.0, spear_count - 1.0)
 	shots += 1
 	spears_changed.emit(get_spear_count(), get_spear_max())

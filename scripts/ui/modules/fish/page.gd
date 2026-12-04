@@ -1,5 +1,7 @@
 extends UIPage
 
+const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
+
 ## ============================================================================
 ## fish/page.gd — 釣魚頁（無限池塘，v2）
 ##
@@ -13,7 +15,9 @@ var _field: Control = null
 var _spear_label: Label = null
 var _net_label: Label = null
 var _score_label: Label = null
-var _net_btn: Button = null
+var _net_btn: Control = null
+var _spear_count_big: Label = null
+var _spear_cd_hint: Label = null
 var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
 var _help_btn: Button = null
@@ -66,35 +70,72 @@ func _build_field_card() -> void:
 
 
 func _build_action_row() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	# 魚叉是這一頁最需要「一眼看到」的數字：射乾了就沒得玩。
+	# 原本 26px 擠在兩行文字裡，玩家常常射到 0 才發現（實測回報）。
+	# 改成獨立高對比卡：深底、金色粗體大字，右上角才是倒數。
+	var card := UIStyle.card_container(UIStyle.BG_DEEP, 16)
 	content().add_child(card)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	card.add_child(row)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
 
-	# 兩行直排：魚叉與魚網各自一行。
-	# 併成一行的話「祕銀魚叉 40/40　下支 00:20（滿 08:00）」在 1080 寬會被按鈕擠掉尾巴。
-	var counts := VBoxContainer.new()
-	counts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	counts.add_theme_constant_override("separation", 2)
-	row.add_child(counts)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
 
-	_spear_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
-	counts.add_child(_spear_label)
+	var cap := UIStyle.label("魚叉", 24, UIStyle.TEXT_MUTED)
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(cap)
 
-	_net_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
-	counts.add_child(_net_label)
+	_spear_cd_hint = UIStyle.label("", 22, UIStyle.MINT)
+	_spear_cd_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_spear_cd_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spear_cd_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_spear_cd_hint)
 
-	# 得分與累計魚獲原本印在上方說明卡，現在改成這裡的一行小字，
-	# 主畫面仍然看得到今天钓得順不順。
+	var big_row := HBoxContainer.new()
+	big_row.add_theme_constant_override("separation", 12)
+	box.add_child(big_row)
+
+	_spear_count_big = UIStyle.label("0", 72, UIStyle.GOLD)
+	_spear_count_big.add_theme_constant_override("outline_size", 8)
+	_spear_count_big.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	# 大字要自己佔住左邊的寬度，否則右欄文字會貼上來黏成一團。
+	_spear_count_big.custom_minimum_size = Vector2(140, 0)
+	_spear_count_big.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	big_row.add_child(_spear_count_big)
+
+	var big_sub := VBoxContainer.new()
+	big_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	big_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	big_sub.add_theme_constant_override("separation", 2)
+	big_row.add_child(big_sub)
+
+	_spear_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
+	big_sub.add_child(_spear_label)
+
+	_net_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
+	big_sub.add_child(_net_label)
+
 	_score_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	counts.add_child(_score_label)
+	big_sub.add_child(_score_label)
 
-	_net_btn = UIStyle.button("撒網", Color("#7ee0b0"), UIStyle.TEXT_DARK, 28)
-	_net_btn.custom_minimum_size = Vector2(180, 84)
-	_net_btn.pressed.connect(_on_net_pressed)
-	row.add_child(_net_btn)
+	# 撒網：可點（切換撒網模式）也可按住拖到水面直接指定落點。
+	var chip: PanelContainer = DragToolChipScript.new()
+	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chip.custom_minimum_size = Vector2(0, 76)
+	chip.add_theme_stylebox_override("panel", UIStyle.panel(Color("#7ee0b0"), 16))
+	var chip_label := UIStyle.label("撒網　按住拖到水面", 26, UIStyle.TEXT_DARK)
+	chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.add_child(chip_label)
+	chip.set_meta("caption", chip_label)
+	chip.connect("tapped", Callable(self, "_on_net_chip_tapped"))
+	chip.connect("drag_started", Callable(self, "_on_net_drag_started"))
+	chip.connect("drag_released", Callable(self, "_on_net_drag_released"))
+	_net_btn = chip
+	box.add_child(chip)
 
 
 func _build_upgrade_card() -> void:
@@ -127,6 +168,15 @@ func on_page_shown() -> void:
 	_refresh()
 
 
+func on_page_hidden() -> void:
+	if _net_dragging:
+		_net_dragging = false
+		_net_drag_valid = false
+		_set_scroll_locked(false)
+		if _field != null:
+			_field.call("clear_aim")
+
+
 func _connect_signals() -> void:
 	if _fishing == null:
 		return
@@ -149,6 +199,8 @@ func _connect_signals() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _lock_scroll != null:
+		_lock_scroll.scroll_vertical = _lock_scroll_y
 	_refresh_status()
 
 
@@ -169,14 +221,32 @@ func _refresh_status() -> void:
 	if _spear_label != null:
 		var spear_full := int(_fishing.call("seconds_to_spear_full"))
 		var next_spear := int(_fishing.call("seconds_to_next_spear"))
-		_spear_label.text = "%s %d/%d　%s" % [
+		var cur := int(_fishing.call("get_spear_count"))
+		var cap := int(_fishing.call("get_spear_max"))
+		# 只留一個時間：滿了就「已滿」，否則「下支 03:20」。
+		# 原本同時印「下支 已滿　·　回滿 已滿」，同一件事寫兩次。
+		_spear_label.text = "%s　%s" % [
 			str(_fishing.call("get_spear_name")),
-			int(_fishing.call("get_spear_count")),
-			int(_fishing.call("get_spear_max")),
-			"已滿" if spear_full <= 0 else "下支 %s／滿 %s" % [
-				UIStyle.fmt_clock(float(next_spear)), UIStyle.fmt_clock(float(spear_full))
-			],
+			"已滿" if spear_full <= 0 else UIStyle.fmt_clock(float(next_spear)),
 		]
+		if _spear_count_big != null:
+			_spear_count_big.text = "%d" % cur
+			# 剩不到 1/3 就轉紅，玩家不用讀數字也知道快沒了。
+			var low := cap > 0 and float(cur) <= float(cap) * 0.34
+			_spear_count_big.add_theme_color_override(
+				"font_color", UIStyle.CORAL if low else UIStyle.GOLD
+			)
+		if _spear_cd_hint != null:
+			var cd := float(_fishing.call("cooldown_left"))
+			if cur < 1:
+				_spear_cd_hint.text = "用完了"
+				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.CORAL)
+			elif cd > 0.0:
+				_spear_cd_hint.text = "冷卻 %.2fs" % cd
+				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+			else:
+				_spear_cd_hint.text = "／ %d 支" % cap
+				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.MINT)
 	if _net_label != null:
 		var net_full := int(_fishing.call("seconds_to_net_full"))
 		var next_net := int(_fishing.call("seconds_to_next_net"))
@@ -184,9 +254,7 @@ func _refresh_status() -> void:
 			str(_fishing.call("get_net_name")),
 			int(_fishing.call("get_net_count")),
 			int(_fishing.call("get_net_max")),
-			"已滿" if net_full <= 0 else "下張 %s／滿 %s" % [
-				UIStyle.fmt_clock(float(next_net)), UIStyle.fmt_clock(float(net_full))
-			],
+			"已滿" if net_full <= 0 else "下張 %s" % UIStyle.fmt_clock(float(next_net)),
 		]
 	if _score_label != null:
 		_score_label.text = "得分 %d　·　累計魚獲 %d 條" % [
@@ -199,16 +267,19 @@ func _refresh_net_button() -> void:
 	if _net_btn == null or _fishing == null:
 		return
 	var ok := int(_fishing.call("get_net_count")) >= 1
+	var caption: Label = _net_btn.get_meta("caption", null) as Label
 	if _field != null and _field.get("net_mode") == true:
-		_net_btn.text = "點水面"
-		UIStyle.apply_button_style(_net_btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
+		if caption != null:
+			caption.text = "點水面丟網"
+		_net_btn.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 16))
 		return
-	_net_btn.text = "撒網 Lv.%d" % int(_fishing.get("net_level"))
-	UIStyle.apply_button_style(
-		_net_btn,
-		Color("#7ee0b0") if ok else UIStyle.LOCKED,
-		UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED,
-		true
+	if caption != null:
+		caption.text = "撒網 Lv.%d　按住拖到水面" % int(_fishing.get("net_level"))
+		caption.add_theme_color_override(
+			"font_color", UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED
+		)
+	_net_btn.add_theme_stylebox_override(
+		"panel", UIStyle.panel(Color("#7ee0b0") if ok else UIStyle.LOCKED, 16)
 	)
 
 
@@ -389,6 +460,100 @@ func _on_net_pressed() -> void:
 	if _field != null:
 		_field.set("net_mode", not bool(_field.get("net_mode")))
 		_refresh_net_button()
+
+
+# ---------------------------------------------------------------------------
+# 撒網拖曳（按住晶片 → 拖到水面看張網圈 → 放開就丟）
+# ---------------------------------------------------------------------------
+
+var _net_dragging: bool = false
+var _net_drag_local: Vector2 = Vector2.ZERO
+var _net_drag_valid: bool = false
+var _lock_scroll: ScrollContainer = null
+var _lock_scroll_y: int = 0
+
+
+func _on_net_chip_tapped(_card: Control) -> void:
+	# 純點一下＝原本的「切換撒網模式」，老玩家習慣不用改。
+	_on_net_pressed()
+
+
+func _on_net_drag_started(_card: Control) -> void:
+	if _fishing == null:
+		return
+	var check: Dictionary = _fishing.call("can_throw_net") as Dictionary
+	if not bool(check.get("ok", false)):
+		toast(str(check.get("reason", "現在不能撒網")))
+		return
+	_net_dragging = true
+	_net_drag_valid = false
+	_set_scroll_locked(true)
+
+
+func _input(event: InputEvent) -> void:
+	if not _net_dragging:
+		return
+	if not is_visible_in_tree():
+		return
+	if event is InputEventMouseMotion:
+		_update_net_preview((event as InputEventMouseMotion).global_position)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT or mb.pressed:
+			return
+		_update_net_preview(mb.global_position)
+		_finish_net_drag()
+		get_viewport().set_input_as_handled()
+
+
+func _on_net_drag_released(card: Control, global_pos: Vector2) -> void:
+	if not _net_dragging:
+		return
+	_update_net_preview(global_pos)
+	_finish_net_drag()
+
+
+func _update_net_preview(global_pos: Vector2) -> void:
+	if _field == null:
+		return
+	_net_drag_local = _field.get_global_transform().affine_inverse() * global_pos
+	_net_drag_valid = bool(_field.call("preview_aim", _net_drag_local))
+
+
+func _finish_net_drag() -> void:
+	_net_dragging = false
+	_set_scroll_locked(false)
+	if _field != null:
+		_field.call("clear_aim")
+	if not _net_drag_valid:
+		# 拖回道具列或池塘外放開＝取消，不扣魚網。
+		_net_drag_valid = false
+		return
+	_net_drag_valid = false
+	var r: Dictionary = _fishing.call("throw_net", Vector2(_field.size.x * 0.5, _field.size.y - 26.0), _net_drag_local) as Dictionary
+	if bool(r.get("ok", false)):
+		var field := _field
+		if field != null and field.has_method("add_ripple"):
+			field.call("add_ripple", _net_drag_local)
+	else:
+		toast(str(r.get("reason", "無法撒網")))
+	_refresh_status()
+	_refresh_net_button()
+
+
+func _set_scroll_locked(locked: bool) -> void:
+	if not locked:
+		_lock_scroll = null
+		return
+	var node: Node = get_parent()
+	while node != null:
+		if node is ScrollContainer:
+			_lock_scroll = node as ScrollContainer
+			_lock_scroll_y = _lock_scroll.scroll_vertical
+			return
+		node = node.get_parent()
 
 
 func _on_upgrade_spear() -> void:

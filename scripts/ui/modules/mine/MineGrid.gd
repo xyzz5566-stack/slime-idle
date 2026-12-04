@@ -29,6 +29,8 @@ var _origin: Vector2 = Vector2.ZERO
 ## 滑鼠移到格子上就顯示，玩家才知道按下去會打到哪裡。
 var _preview_cells: Array[Vector2i] = []
 var _preview_color: Color = Color("#ffd166")
+## 拖曳預覽：按住道具晶片拖進礦坑時，由頁面呼叫 preview_local() 更新。
+var _drag_preview: bool = false
 
 
 func _ready() -> void:
@@ -81,6 +83,32 @@ func _gui_input(event: InputEvent) -> void:
 				cell_pressed.emit(hit.x, hit.y)
 				queue_redraw()
 			accept_event()
+
+
+## 拖曳預覽入口：把「礦坑本地座標」換成格子後更新預覽。
+## 手指還在道具列上（尚未進入礦坑）時回 (-1,-1) 並清空預覽。
+func preview_local(local: Vector2) -> Vector2i:
+	if _cell_size <= 0.0:
+		_recalc_layout()
+	var hit := _cell_at(local)
+	_drag_preview = true
+	_update_preview(hit.x, hit.y)
+	queue_redraw()
+	return hit
+
+
+## 結束拖曳：清掉預覽（放開或拖回道具列）。
+func clear_preview() -> void:
+	_drag_preview = false
+	_preview_cells.clear()
+	queue_redraw()
+
+
+## 這個本地座標是否落在礦坑格子上（放開時判斷「有沒有效」）。
+func cell_at_local(local: Vector2) -> Vector2i:
+	if _cell_size <= 0.0:
+		_recalc_layout()
+	return _cell_at(local)
 
 
 ## 依目前模式算出「這次會破壞哪些格」，只做顯示，不動資料。
