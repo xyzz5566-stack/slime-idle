@@ -138,3 +138,20 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
   注意 Homestead 只擋「佃農自動耕作」那一段，`get_hourly_output()` 的建築被動產出
   免費版照給——不然免費玩家離線等於完全沒收益，體感過苛。
 - **UI**：`AutoPanel._refresh_priv_hint()` 產生那一行說明，不要另寫死文案。
+
+## 匯出模板重建（Gateway 重啟後必做）
+
+`~/.local/share/godot/export_templates/4.5.stable/` 在容器重啟後會消失，
+Web 匯出會報 `No export template found ... web_nothreads_release.zip`。
+重建：
+```
+mkdir -p ~/.local/share/godot/export_templates/4.5.stable
+python3 -c "
+import zipfile,os
+dest=os.path.expanduser('~/.local/share/godot/export_templates/4.5.stable')
+z=zipfile.ZipFile('/home/node/.openclaw/workspace/tools/et/t.tpz')
+for n in z.namelist():
+    if n.startswith('templates/') and not n.endswith('/'):
+        open(os.path.join(dest,os.path.basename(n)),'wb').write(z.read(n))
+"
+```

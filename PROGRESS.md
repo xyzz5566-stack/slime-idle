@@ -353,3 +353,8 @@
   原本只寫「基礎版　·　自動 30 秒／次」，玩家看不出買特權差在哪。
 - 回歸：b11 40 pass（新增「免費礦坑離線結算必須為空」）、t1／t3／t4／r2 0 失敗、
   t6 247 pass。
+- 部署：main `9a500be`、gh-pages `c163b17`，`index.pck` 10090204 bytes、
+  sha256 `729377e2a05b4bbce9caf63c22b8aedb6837d960b599768a3baf06d846ad6054`，線上 curl 比對 MATCH。
+- **環境**：Gateway 重啟後 `~/.local/share/godot/export_templates/4.5.stable/` 不見了，
+  Web 匯出直接失敗（`No export template found ... web_nothreads_release.zip`）。
+  從 `tools/et/t.tpz` 解出 `templates/*` 到該目錄即可（見 HANDOVER）。
