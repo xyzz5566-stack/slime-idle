@@ -3,6 +3,95 @@
 ## 規範
 Godot 4.5/GDScript/1080×1920 直屏，Android+Web。禁改 .tscn/.tres（唯 Main.tscn），UI 動態生成走 `UIStyle.gd`。數值全在 `data/*.json`，資源真相 `resources.json`，金幣只由戰鬥產出。時間走 `GameManager.now_unix()`；上架前 `dev_config.json` enabled=false。存檔 JSON→XOR→Base64+SHA256。
 
+## 本輪交接（2026-12-04 結算）：先做對戰動畫 BattleView
+
+### Owner 決策（優先級已定案）
+**下一步做「戰鬥動畫 BattleView」，其餘暫緩：**
+
+| 項目 | 狀態 |
+|---|---|
+| 對戰動畫 `BattleView`（戰鬥主畫面動態演出） | **下一批做這個** |
+| 金流 IAP（Google Play 內購／驗證據） | 暫緩（`grant_premium()` 已就緒，缺的只有收據驗證） |
+| 雙人解鎖支線（不對稱帶飛副本等） | 暫緩（規格已寫完，見下方設計備忘錄） |
+| 美工圖檔（紅圈圖／綠圈內容／九圓鍵 PNG） | 暫緩，等 owner 素材 |
+| APK／AAB 打包、Play 商店上架 | 暫緩（owner 明確說先不做） |
+
+`stage/page.gd` 目前只做「結果摘要」，開頭註解就寫了動畫重播留給 BattleView ——
+那是這次要接的位置，不是新頁面。
+
+### 本輪已完成（第 21～26 批，含驗證）
+
+1. **料理入庫與食物欄餵食**：廚房收取改「只入庫」（`collect_slot(i, true)`，新增
+   `dish_stock`），史萊姆頁新增 `FeedShelf.gd` 食物欄（單擊餵 1、長按連餵、顯示保留量）。
+   連餵先加總再一次 `apply_cooking_gain`，避免 N 次 `stats_changed` 卡頓。
+2. **突破料理提前 2 級預告 ＋ 一鍵跳廚房**：`get_preview()` 顯示「距節點 ≤ 2 級」，
+   `get_breakthrough_dish_need()` 回 `{recipe_id, need, have, unlocked}`；
+   不足那列可點 → `open_cook_recipe()` → 切 cook 頁 → 捲到配方並金框高亮。
+   保留量走即時查詢（`CookingSystem.get_feed_reserve()` 直接問 SlimeLevelSystem），不存副本。
+3. **鎬子／魚叉「每日金幣限購＋愛心接續」**：`scripts/RefillShop.gd` 純函式
+   （500/800/1200/1800/2500，第 6～10 次 20 心，第 11 次起 30 心，每次 +10）；
+   挖礦能量卡與釣魚魚叉卡各有「補充」鍵，滿了顯示「能量已滿／魚叉已滿」並禁用。
+4. **成就獎勵改手動領取**：`AchievementsModal` 可領取時多一顆金色「領取」鍵，
+   列內先寫明獎勵內容；摘要列加「● N 項可領取」。
+5. **職業頭飾戴得上了（真 bug）**：`reward.headgear`（中文品名）與 `reward.headgear_id`
+   （`cosmetics.json` 外觀 id）是兩個欄位，只寫品名會「解鎖了但找不到帽子」。
+   三頂帽子已補進 `cosmetics.json`，`_grant_headgear()` 解鎖當下發放，讀檔時補發老存檔。
+6. **`BadgeShelfModal`（徽章／外觀頁）**：一次戴 1 枚徽章、可切換職業頭飾，
+   加成由屬性計算器現算不疊加。
+7. **職業成就計數接線（原本全斷）**：`data/achievements.json` 的 10 個職業 metric
+   原本**沒有任何寫入點**。補上：`job_<job>_wins`（`BattleSystem`）、
+   `knight_guard_triggered` ← `_build_result.enemy_hits`、`mage_skill_kills` ← 本場擊殺、
+   `artisan_turrets_deployed` ← 砲台等級 ＋ `HomesteadSystem.collect_auto()` 每次 +1。
+8. **階段性新手教學（一次只開一個系統）**：`scripts/TutorialSystem.gd` ＋ `data/tutorial.json`，
+   七步 `battle → fish → mine → homestead → cook → territory → codex`。
+   **進度靠查詢不靠通報**（每秒問各系統既有計數），UI 忘了通報也不會卡死；
+   只往前推進；`delta: true` 步驟比增量（地盤起始就有 2～4 格）；
+   老帳號 3 場以上直接視為完成；獎勵只給愛心幣（金幣仍只由戰鬥產出）。
+   導覽列未解鎖顯示「釣魚 鎖」並壓暗，`goto_page()` 側門也擋；右上圓鍵掛「鎖」徽章；
+   圖鑑是分頁不是頁面（`TabbedHub.tab_locked()`）；主頁 `TutorialCard.gd` 引導卡置頂，
+   教學期間「下一步推薦」整張收起；開場 `TutorialIntroModal` 只跳一次。
+9. **商店賣自動作業特權**：`data/shop.json` 新增 `auto` 區（1 天 60 心、7 天 300 心），
+   `grant.privilege_hours` 是「時間」不是資源，`_do_buy()` 看到就改走 `grant_premium()`；
+   區頂即時狀態並訂閱 `privilege_changed`。
+10. **黃金時間烹飪／農場接線修復（真 bug）**：`fever_triggered(domain, duration)` 送兩個參數，
+    兩個 handler 只收一個 → 只在執行期印錯、效果完全沒生效，但 UI 跑條照樣在跑。
+    修法：handler 補 `_duration: float = 0.0`。順手掃過全部 106 個 signal／101 個 connect。
+11. **戰鬥頁按鈕並排**：出戰／掃蕩改同列各 50%（原本上下堆疊，掃蕩被導覽列蓋掉），
+    鎖住文案縮成「掃蕩 鎖定」。
+12. **市集改雙鍵並排**：全賣／賣 10 各 104×64，五種素材一頁看完（原本每卡 230px 要滑三下）。
+13. **彈窗圖層**：`move_child(_modal_layer, -1)`，右上四顆圓鍵不再蓋住彈窗右緣吃掉點擊。
+14. **奶油底字色**：新增 `UIStyle.CARD_GOLD`（#9a6b12）與 `CARD_TEXT_MUTED`；
+    `GOLD`／`TEXT_LIGHT` 在奶油底上是隱形的。深色底按鈕（`LOCKED`）反而要淺字。
+
+### 驗證結果（本輪實跑，非沿用舊紀錄）
+
+- **測試 15 個 suite 全 0 失敗**：`TestMain` 0、`TestStage2` 0、`TestStage3` 0、`TestStage4` 0、
+  `TestDevClock` 0、`TestRound2` 0、`TestMining` 76、`TestNewModules` 247、`TestDataLayer` 178、
+  `TestEconomy` 0、`TestTutorial` 73、`TestBatch10` 56、`TestBatch11` 72、`TestCodex` 52、
+  `TestFeedJump` 61。
+- 注意：重跑前必須清 `~/.local/share/godot/app_userdata/<config/name>`，
+  否則會讀到上一輪存檔，出現「完成戰鬥步發愛心幣 20 120」「下一步變釣魚 territory」
+  這類**假紅燈**（我第一次跑就中，清掉後 73 pass）。
+- **截圖實拍**：主頁／烹飪／農場／挖礦／釣魚／每日／市集／戰鬥／爭奪／圖鑑／外觀共 12 頁
+  （`/tmp/smoke_*.png`，Xvfb :99 + opengl3，1080×1920）。市集頁目視確認：
+  五種素材各一列、右側兩顆鍵並排、一頁到底不需捲動。
+
+### 部署狀態
+- main `d6f72a2`（市集列改雙鍵並排）已推送。
+- gh-pages `5270645`，`index.pck` 10256076 bytes、
+  sha256 `9d4a2b167ef9aefdb5c2901201de363910af6c20d629a7b1acf24a5dfc823581`；
+  線上 `curl` 抓回同一 hash（MATCH，含教學／商店特權／市集改版）。
+
+### 環境踩雷（重開機後必看）
+- `tools/run_all_tests.sh` 一次跑 15 套會撞 Gateway 記憶體上限（752 MiB）被 kill，
+  連 `cp -r` 的 prepare 都吃記憶體。改**單套跑**：直接覆蓋已 import 的 `/tmp/ui4`
+  的 `scripts/data/tests/scenes/assets`，換 `project.godot` 後跑單一 suite；
+  不要在 `/tmp` 新建目錄再 `--import`（會被 kill）。
+- `git fetch origin gh-pages` 前，本地 `origin/gh-pages` 參照可能是舊的，
+  會誤判「deploy 沒推上去」。先 fetch 再比對。
+
+---
+
 ## 已完成
 1. 離線上限 12 小時；彈窗只留「歡迎回來／離線時長／各系統收益」。
 2. 釣魚：魚叉（木魚叉→星塵魚叉，40 支／4h 回滿）、魚網（麻網→鋼絲網，8 張／8h 回滿）、魚價上調、下一支回滿倒數、撒網以第一隻為圓心整圈結算並飄合計分。
@@ -65,11 +154,19 @@ DISPLAY=:99 LD_LIBRARY_PATH=$HOME/.openclaw/workspace/tools/lib \
 `/tmp/smoke` 由 `tools/run_all_tests.sh` 的 prepare 邏輯複製：`cp -r scripts data scenes assets tests`，再把 `tests/project_shot.godot` 複製成 `project.godot`。
 
 ## 下次開工
-PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標題／資源列圖示／首頁輪播＋離線說明）。剩下的都是「等 owner 素材」：
-1. 紅圈那張的離線說明要不要縮短（目前四件事一句話）。
-2. 綠圈的釣魚稀有度表要不要併進「?」說明彈窗。
-3. 九圓鍵 PNG（`assets/ui/icons/<key>.png` 丟進去自動換）。
-4. 上架前 `dev_config.json` 的 `enabled` 改 false，再做 APK/AAB（目前 owner 明確說先不做）。
+
+**第一步：實作 `BattleView`（戰鬥動畫）**——owner 2026-12-04 定案先做這個。
+`scripts/ui/modules/stage/page.gd` 目前打完只彈結果摘要；動畫重播要接在這裡
+（不要另開新頁／新導覽格）。建議拆成 `scripts/ui/shared/BattleView.gd`，
+吃 `BattleSystem.fight_stage()` 回傳的 `_build_result`（含每回合事件、`enemy_hits`）重播，
+播完再呼叫既有的結果摘要。傷害／掉落仍全部由 `BattleSystem` 算，View 只讀不算。
+
+**以下明確暫緩（等 owner 再說）：**
+1. 金流 IAP／Play 內購收據驗證（`grant_premium()` 已就緒，只缺驗證入口）。
+2. 雙人解鎖支線（規格見下方設計備忘錄，第一階段是單機 AI 助戰模擬）。
+3. 美工素材：紅圈離線說明要不要縮短、綠圈釣魚稀有度表要不要併進「?」彈窗、
+   九圓鍵 PNG（`assets/ui/icons/<key>.png` 丟進去自動換）。
+4. APK／AAB 打包與上架（上架前 `dev_config.json` 的 `enabled` 要改 false）。
 
 ## 第 10 批追加（2026-12-02）：無限愛心／戰鬥體力／掃蕩退回／礦坑保底／種子
 
@@ -178,7 +275,8 @@ for n in z.namelist():
 
 # 待辦規劃：雙人解謎支線與大課長商業化系統
 
-> 狀態：**純規劃，尚未動工**（owner 2026-12-04 指定，暫不更動現有程式碼）
+> 狀態：**純規劃，尚未動工、目前暫緩**（owner 2026-12-04 指定先做對戰動畫 BattleView；
+> 金流 IAP、雙人解鎖支線、美工圖檔、APK 打包全部排在 BattleView 之後）
 > 目的：在「單機放置」的既有架構上，規劃一條需要兩名玩家分工的解謎支線，
 > 讓高戰力玩家（課長）有「帶人」的社交價值，同時避免過早引入即時連線風險。
 

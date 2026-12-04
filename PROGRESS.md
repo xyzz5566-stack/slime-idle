@@ -57,11 +57,11 @@
 - [x] 釣魚次數列移到池塘上方（原本被導覽列切掉，1080×1920 截圖確認）（`22492ff`）
 - [x] 農地 3×3 九宮格：未開墾佔位格（`933529b`）、烹飪台同樣補未擴充佔位格（`fd57919`）
 
-### 下一步（尚未做）
+### 下一步（owner 2026-12-04 定案）
+- **優先：對戰動畫 `BattleView`**（戰鬥主畫面動態演出），`stage/page.gd` 目前只做結果摘要。
+- 暫緩（排在 BattleView 之後）：金流 IAP／收據驗證、雙人解鎖支線、美工圖檔（紅圈圖、綠圈內容、九圓鍵 PNG）、APK／AAB 打包與 Play 商店上架。
 - 第 5 批：每 5／10 級節點改耗戰鬥產出（目前 `slime_level.json` 只有 10 級間隔）
 - 第 6 批：每日寶箱階梯驗收（20／40／60 + 100 分 8 心，UI 已存在）
-- 第 7 批：市集移右上（已達成）、右上改首頁輪播、刪左上史萊姆（已完成）、資源列改圖示（已完成）
-- 待 owner：紅圈圖、綠圈內容、九圓鍵 PNG
 
 
 ### 之後
@@ -650,3 +650,33 @@ HANDOVER 早就列了這個待辦，但一直沒動工。
 ### 測試
 全套 16 個 suite 全 0 失敗（t1～t10；batch10 56、batch11 72、codex 52、
 feedjump 61、mining 76、newmods 247、datalayer 178、round2 0 failures）。
+
+## 第 26 批（2026-12-04）：交接文件結算與優先級定案
+
+### Owner 定案：先做對戰動畫 BattleView
+「先執行對戰動畫（BattleView），暫緩金流 IAP、雙人解鎖支線、美工圖檔與 APK 打包。」
+已寫進 `HANDOVER.md`「本輪交接」與「下次開工」兩處，避免下次開工又從素材／金流開始。
+
+`scripts/ui/modules/stage/page.gd` 開頭註解原本就寫「動畫重播留給之後的 BattleView」，
+所以這是接線位置、不是新頁面：建議 `scripts/ui/shared/BattleView.gd`，
+只讀 `BattleSystem` 算好的回合事件重播，播完才進結果摘要。
+
+### 本輪文件補齊
+- `HANDOVER.md` 新增「本輪交接（2026-12-04 結算）」：14 項已完成、驗證數字、部署 hash、
+  環境踩雷（15 套一次跑會撞 752 MiB、`origin/gh-pages` 需先 fetch）。
+- 「待辦規劃：雙人解謎支線」與「下次開工」都標明目前暫緩，排在 BattleView 之後。
+- `PROGRESS.md` 的「下一步」改成 owner 定案版本。
+
+### 驗證（本輪重跑，非沿用）
+15 個 suite 全 0 失敗：main／stage2／stage3／stage4／devclock／round2 皆 0、
+mining 76、newmods 247、datalayer 178、economy 0、tutorial 73、batch10 56、
+batch11 72、codex 52、feedjump 61。
+
+> 重跑踩雷：`tools/run_all_tests.sh` 一次 15 套會超過 Gateway 752 MiB 被 kill，
+> 連 prepare 的 `cp -r` 都算在內。改成覆蓋已 import 的 `/tmp/ui4` 再單套跑；
+> 且**必須清 `app_userdata/<config/name>`**，否則會讀到舊存檔產生假紅燈
+> （實例：tutorial 66 pass / 7 fail → 清掉後 73 pass / 0 fail）。
+
+### 部署
+main `d6f72a2` 已推送；gh-pages `5270645`，`index.pck` 10256076 bytes、
+sha256 `9d4a2b167ef9aefdb5c2901201de363910af6c20d629a7b1acf24a5dfc823581`，線上 MATCH。
