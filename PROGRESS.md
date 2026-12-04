@@ -386,3 +386,25 @@
 - 回歸：b11 55 pass（新增冷卻 5 項＋拖曳預覽 8 項）、t6 247、t9 178、t1/t3/t4/t5/t8/r2/b10 0 失敗。
 - 部署：main `309d8d8`、gh-pages `c4442a6`，`index.pck` 10100712 bytes、
   sha256 `eac2517fb38cc90106ad7e40ea330dc4de7ddebae64a0ef9a28ccbbe5180b2ac`，線上 curl 比對 MATCH。
+
+## 第 18 批（2026-12-04）：手機式捲動、深度貼齊礦坑、教學待辦
+
+### 捲動
+- **隱藏捲動條**：挖礦／釣魚頁改 `SCROLL_MODE_SHOW_NEVER`（原本是預設的
+  右側 12px bar），仍可捲動、只是不畫那條。`UIPage.hide_scroll_bar()`。
+- **空白處按住拖曳捲頁**：`UIPage.enable_blank_drag_scroll()`。
+  原本 ScrollContainer 在桌面／Web 不吃滑鼠拖曳，而池塘與礦格又被標成不能拖，
+  整頁只剩細縫能滑，玩家體感就是「卡住」。現在按在卡片／留白上就能上下拖；
+  按在按鈕、道具晶片、池塘、礦格上則完全不影響（`no_drag_scroll` meta 標記）。
+- **事件攔截點改為 `_extra_input`**：`UIPage._input` 已被空白拖曳佔用，
+  子類別若再覆寫 `_input` 會整組蓋掉父類（GDScript 不會呼叫 super 的 _input），
+  拖曳道具就再也收不到 Motion。挖礦／釣魚的拖曳改走 `_extra_input`。
+
+### 深度
+- 96px 大深度卡（約 200px）→ 礦坑卡片**內部最上方**一行：
+  左邊「深度 7 m」30px 金色帶描邊、右邊「最深 8 m · 煤炭」22px 灰字。
+  貼著格子但不重疊，不影響點擊。
+
+### 待辦（記錄用）
+- **階段性新手教學流程**：初次進入先帶一小段基礎戰鬥，再依序解鎖並引導
+  釣魚、挖礦等六大系統，避免一開場資訊過載。

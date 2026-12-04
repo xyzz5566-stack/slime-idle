@@ -38,6 +38,9 @@ func _build_body() -> void:
 	_build_upgrade_card()
 	_build_item_card()
 	enable_scroll()
+	# 手機式操作：右邊不畫捲動條，空白處按住就能上下拖。
+	hide_scroll_bar()
+	enable_blank_drag_scroll()
 
 
 ## 黃金時間能量條：池塘正下方，玩家撒網時視線就在這裡。
@@ -63,6 +66,8 @@ func _build_field_card() -> void:
 
 	_field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
 	_field.set("system", _fishing)
+	# 池塘自己處理點擊射魚與拖曳捲頁，不能被空白拖曳搶走。
+	_field.set_meta("no_drag_scroll", true)
 	# 說明卡拿掉後池塘可以放大：直屏上「水面」才是這一頁的主角。
 	_field.custom_minimum_size = Vector2(0, 700)
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -490,7 +495,7 @@ func _on_net_drag_started(_card: Control) -> void:
 	_set_scroll_locked(true)
 
 
-func _input(event: InputEvent) -> void:
+func _extra_input(event: InputEvent) -> void:
 	if not _net_dragging:
 		return
 	if not is_visible_in_tree():

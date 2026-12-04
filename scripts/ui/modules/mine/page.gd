@@ -49,7 +49,6 @@ func _build_body() -> void:
 
 	build_header()
 
-	_build_depth_card()
 	_build_energy_card()
 	_build_fever_bar()
 	# 模式切換放在礦坑上方：原本排在格子下面，1080×1920 一開頁就被
@@ -62,6 +61,9 @@ func _build_body() -> void:
 	# 礦坑／地圖都是固定高度大區塊，小螢幕上整頁會超出可視高度，
 	# 改成可捲動才不會被底部導覽列蓋住。
 	enable_scroll()
+	# 手機式操作：右邊不畫捲動條，空白處按住就能上下拖。
+	hide_scroll_bar()
+	enable_blank_drag_scroll()
 
 
 # ---------------------------------------------------------------------------
@@ -70,35 +72,40 @@ func _build_body() -> void:
 
 ## 深度是玩家唯一在追的數字（換鎬子、換礦種都看它），所以放在礦坑正上方
 ## 大字顯示；原本縮在頁尾小字，挖了半天不知道自己多深。
-func _build_depth_card() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
-	content().add_child(card)
+func _build_depth_card(parent_box: VBoxContainer = null) -> void:
+	# 96px 的大深度卡（約 200px 高）已經被玩家反映「吃掉版面」：
+	# 礦坑才是主角，深度只是輔助資訊。改成緊貼礦坑上緣的一行小字，
+	# 金色數字一眼可讀，其餘（最深／礦脈）用灰色小字帶過。
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	if parent_box != null:
+		parent_box.add_child(row)
+	else:
+		content().add_child(row)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
-	card.add_child(box)
+	_depth_label = UIStyle.label("深度 0 m", 30, UIStyle.GOLD)
+	_depth_label.add_theme_constant_override("outline_size", 5)
+	_depth_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.45))
+	row.add_child(_depth_label)
 
-	_depth_label = UIStyle.title("0 m", 96, UIStyle.GOLD)
-	_depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_depth_label)
-
-	_depth_sub = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
-	_depth_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_depth_sub)
+	_depth_sub = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	_depth_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_depth_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_depth_sub)
 
 
 func _refresh_depth() -> void:
 	if _depth_label == null or _mining == null:
 		return
 	var depth := int(_mining.call("get_deepest_dug"))
-	_depth_label.text = "%d m" % depth
+	_depth_label.text = "深度 %d m" % depth
 	var tier: Dictionary = _mining.call("current_tier") as Dictionary
 	var tier_name := str(tier.get("name", "礦脈"))
 	var deepest := int(_mining.call("get_max_depth_reached"))
 	if deepest > 0:
-		_depth_sub.text = "最深 %d m　·　目前礦脈：%s" % [maxi(deepest, depth), tier_name]
+		_depth_sub.text = "最深 %d m　·　%s" % [maxi(deepest, depth), tier_name]
 	else:
-		_depth_sub.text = "目前礦脈：%s" % tier_name
+		_depth_sub.text = tier_name
 
 
 # ---------------------------------------------------------------------------
@@ -183,8 +190,15 @@ func _build_grid_card() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
+	# 深度貼在礦坑正上方（卡片內、格子之上）：
+	# 挖的時候視線就在礦坑，深度貼著它才叫「邊挖邊看」，
+	# 又不會像原本那張 200px 高的大卡一樣把礦坑往下擠。
+	_build_depth_card(box)
+
 	_grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
 	_grid.set("system", _mining)
+	# 礦格要自己接點擊／拖曳預覽，不能被「空白拖曳捲頁」搶走。
+	_grid.set_meta("no_drag_scroll", true)
 	# 圖例移除後可以放大回 620：7 列 × 88，格子在直屏上更好點。
 	_grid.custom_minimum_size = Vector2(0, 620)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -328,7 +342,7 @@ func _on_drag_started(card: Control, kind: String) -> void:
 	_set_mode(kind)
 
 
-func _input(event: InputEvent) -> void:
+func _extra_input(event: InputEvent) -> void:
 	if _drag_kind.is_empty():
 		return
 	if not is_visible_in_tree():

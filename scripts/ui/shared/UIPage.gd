@@ -172,6 +172,118 @@ func enable_scroll() -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
+## 隱藏捲動條：行動版用整片手指拖曳捲頁，右邊那條 12px 的 bar
+## 在 1080 直屏上又細又礙眼，還常常誤觸。
+## SCROLL_MODE_SHOW_NEVER＝仍可捲動、只是不畫 bar（DISABLED 會連捲動都關掉）。
+func hide_scroll_bar() -> void:
+	var sc := scroll_container()
+	if sc == null:
+		return
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+
+
+## 這一頁的捲動容器（沒改成捲動頁時回 null）。
+func scroll_container() -> ScrollContainer:
+	if _content == null:
+		return null
+	var parent := _content.get_parent()
+	return parent as ScrollContainer if parent is ScrollContainer else null
+
+
+# ---------------------------------------------------------------------------
+# 空白處拖曳捲頁
+# ---------------------------------------------------------------------------
+#
+# 為什麼要自己做：ScrollContainer 在桌面／Web 上不吃滑鼠拖曳（手機原生才吃），
+# 而池塘／礦坑那幾塊又被標成「不能拖」（要留給點擊與拖曳道具），
+# 結果整頁只剩一條細縫能滑，玩家會覺得「卡住」。
+#
+# 規則：按在空白處（卡片、留白）→ 上下拖＝捲頁；
+# 按在互動元件（按鈕、道具晶片、池塘、礦格）→ 交給該元件自己處理。
+
+const DRAG_SCROLL_THRESHOLD: float = 12.0
+var _ds_enabled: bool = false
+var _ds_pressed: bool = false
+var _ds_dragging: bool = false
+var _ds_start_y: float = 0.0
+var _ds_last_y: float = 0.0
+
+
+## 開啟「空白處按住拖曳捲頁」。可與 hide_scroll_bar() 一起用。
+func enable_blank_drag_scroll() -> void:
+	_ds_enabled = true
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	# 子類別要攔事件請覆寫 _extra_input，不要覆寫 _input：
+	# 一旦覆寫，這裡的空白拖曳捲頁就整個失效（GDScript 不呼叫父類 _input）。
+	if _ds_enabled and _handle_drag_scroll(event):
+		return
+	_extra_input(event)
+
+
+## 子類別的事件攔截點（可覆寫）。
+func _extra_input(_event: InputEvent) -> void:
+	pass
+
+
+## 回傳 true 表示這個事件已經被「空白拖曳捲頁」吃掉。
+func _handle_drag_scroll(event: InputEvent) -> bool:
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if mb.pressed:
+			# 按在按鈕／道具晶片／池塘／礦格上 → 不是空白，放手。
+			if not _ds_is_blank():
+				return false
+			if scroll_container() == null:
+				return false
+			_ds_pressed = true
+			_ds_dragging = false
+			_ds_start_y = mb.position.y
+			_ds_last_y = mb.position.y
+			return false
+		else:
+			var was := _ds_dragging
+			_ds_pressed = false
+			_ds_dragging = false
+			return was
+		return false
+
+	if event is InputEventMouseMotion and _ds_pressed:
+		var mm := event as InputEventMouseMotion
+		if not _ds_dragging and absf(mm.position.y - _ds_start_y) > DRAG_SCROLL_THRESHOLD:
+			_ds_dragging = true
+		if not _ds_dragging:
+			return false
+		var sc := scroll_container()
+		if sc == null:
+			return false
+		sc.scroll_vertical = int(round(float(sc.scroll_vertical) - (mm.position.y - _ds_last_y)))
+		_ds_last_y = mm.position.y
+		# 拖曳捲頁時不要讓下面的池塘／礦格同時收到移動事件。
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
+
+## 目前的指標位置是不是「空白處」。
+## 由目前滑鼠所在的 Control 往上找，碰到互動元件就回 false。
+func _ds_is_blank() -> bool:
+	var node: Node = get_viewport().gui_get_hovered_control()
+	while node != null and node != self:
+		if node is BaseButton or node is ScrollBar or node is LineEdit or node is TextEdit:
+			return false
+		if node is Control and bool((node as Control).get_meta("no_drag_scroll", false)):
+			return false
+		node = node.get_parent()
+	return true
+
+
 
 ## 在標題列與內容之間插入（例如資源列）。
 ## slot：指定插入位置（1 = 緊接標題列）。省略時一律放到標題列正下方。
