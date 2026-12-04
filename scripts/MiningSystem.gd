@@ -62,6 +62,8 @@ var max_depth_reached: int = 0
 var pickaxe_tiers: Array[Dictionary] = []
 ## 歷史累計挖到的礦石（掛機頁顯示）。
 var total_ore_mined: int = 0
+## 曾經挖到過的礦階 id（圖鑑永久解鎖）。
+var mined_tiers: Array[String] = []
 ## 保底進度：tier_id -> true 表示這一階的「保底深度」已經兌現過了。
 ## 每階只保底一次（pity_depth 那一列），否則深層就變成無限白給。
 var pity_hit: Dictionary = {}
@@ -773,6 +775,8 @@ func dig_cell(x: int, y: int) -> Dictionary:
 			total_ore_mined += amount
 			if not tier_id.is_empty():
 				pity_hit[tier_id] = true
+				if not mined_tiers.has(tier_id):
+					mined_tiers.append(tier_id)
 			_apply_gain(gained)
 
 	_tick_tool_gain(1, 0)
@@ -1071,10 +1075,23 @@ func _apply_gain(gained: Dictionary) -> void:
 		return
 	# 徽章加成：礦石產量（mining_yield）在這裡統一放大，炸彈／鑽頭／挖礦都吃到。
 	var yield_mult := _badge_multiplier("mining_yield")
+	# 職業（冒險工匠）後場產出加成。
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("get_backfield_mult"):
+		yield_mult *= float(slime.call("get_backfield_mult"))
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		yield_mult *= 1.0 + _num(cm, "mine_yield_percent", 0.0)
 	if yield_mult > 1.0 and gained.has("ore"):
 		gained["ore"] = int(round(float(gained["ore"]) * yield_mult))
 	for key: Variant in gained.keys():
 		_gm.call("add_resource_from", "mining", str(key), int(gained[key]))
+
+
+## 圖鑑用：曾經挖到過的礦階。
+func get_mined_tiers() -> Array[String]:
+	return mined_tiers.duplicate()
 
 
 ## 成就計數（沒有 AchievementSystem 的測試專案直接略過）。
@@ -1272,6 +1289,12 @@ func _restore_from_save() -> void:
 		for key: Variant in (saved_pity as Dictionary).keys():
 			pity_hit[str(key)] = bool((saved_pity as Dictionary)[key])
 
+	mined_tiers.clear()
+	for item: Variant in (section.get("mined_tiers", []) as Array):
+		var tid := str(item)
+		if not tid.is_empty() and not mined_tiers.has(tid):
+			mined_tiers.append(tid)
+
 	_digs_since_tool = maxi(0, int(_num(section, "digs_since_tool", 0.0)))
 	_rows_since_tool = maxi(0, int(_num(section, "rows_since_tool", 0.0)))
 
@@ -1334,6 +1357,7 @@ func _push_save_section() -> void:
 		"max_depth": max_depth_reached,
 		"total_ore": total_ore_mined,
 		"pity": pity_hit.duplicate(),
+		"mined_tiers": mined_tiers.duplicate(),
 		"digs_since_tool": _digs_since_tool,
 		"rows_since_tool": _rows_since_tool,
 		"energy": energy,

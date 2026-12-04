@@ -34,6 +34,7 @@ DailySystem="*res://scripts/DailySystem.gd"
 AudioSystem="*res://scripts/AudioSystem.gd"
 FeverSystem="*res://scripts/FeverSystem.gd"
 AchievementSystem="*res://scripts/AchievementSystem.gd"
+CodexSystem="*res://scripts/CodexSystem.gd"
 AutoPrivilegeSystem="*res://scripts/AutoPrivilegeSystem.gd"
 
 [display]

@@ -1,450 +1,367 @@
 extends UIPage
 
 ## ============================================================================
-## codex/page.gd — 圖鑑頁
+## codex/page.gd — 圖鑑（4 分頁）
 ##
-## 存在的理由：魚拓圖鑑與美食圖鑑的永久加成早就在 GameManager 裡算進戰力，
-## 但玩家看不到。沒有這一頁，玩家只會覺得「數字自己變大了」，
-## 收集這件事就完全沒有回饋。
+## 資料全部來自 CodexSystem（永久進度，重置職業不會清）。
+## 這一頁只負責顯示與呼叫 claim()，不自己判斷解鎖條件——
+## 條件只有一份（CodexSystem），UI 自己再判一次必定會不同步。
 ##
-## 這一頁只讀資料，不改任何狀態：
-##   - 魚拓：FishingSystem.fish_types + discovered_species
-##   - 美食：CookingSystem.recipes + GameManager.has_cooking_discovery()
-##   - 加成：data/progression.json 的 permanent_bonus（實際套用的數字）
-## 未解鎖的項目用灰字剪影呈現，讓玩家知道「還有幾個沒拿到」。
+## 分頁：職業與外觀 / 戰鬥技能 / 料理食譜 / 採集與魚礦
 ## ============================================================================
 
-const RARITY_NAMES: Dictionary = {
-	"common": "普通",
-	"uncommon": "少見",
-	"rare": "稀有",
-	"legendary": "傳說",
-}
+const TABS: Array[Dictionary] = [
+	{"id": "jobs", "name": "職業"},
+	{"id": "skills", "name": "技能"},
+	{"id": "recipes", "name": "食譜"},
+	{"id": "gathering", "name": "採集"},
+]
 
 const RARITY_COLORS: Dictionary = {
-	"common": UIStyle.TEXT_MUTED,
-	"uncommon": UIStyle.MINT,
-	"rare": UIStyle.GOLD,
-	"legendary": UIStyle.CORAL,
+	"N": "#9aa7b4",
+	"R": "#6ee7b7",
+	"SR": "#8ecae6",
+	"SSR": "#c9a4ff",
+	"UR": "#ffd166",
 }
 
-var _fish: Node = null
-var _cook: Node = null
-var _db: Node = null
-var _progression: Dictionary = {}
-
-## 摘要文字（進度 N/M 與目前總加成）。
-var _fish_summary: Label = null
-var _recipe_summary: Label = null
-var _bonus_box: VBoxContainer = null
-var _fish_grid: GridContainer = null
-var _recipe_grid: GridContainer = null
+var _codex: Node = null
+var _active_tab: String = "jobs"
+var _tab_buttons: Dictionary = {}
+var _list_box: VBoxContainer = null
+var _summary_label: Label = null
+var _set_label: Label = null
 
 
 func _build_body() -> void:
-	_fish = get_node_or_null("/root/FishingSystem")
-	_cook = get_node_or_null("/root/CookingSystem")
-	_db = get_node_or_null("/root/ResourceDB")
-	_progression = _read_progression()
-
+	_codex = get_node_or_null("/root/CodexSystem")
 	build_header()
+	_build_top()
+	_build_tabs()
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content().add_child(scroll)
 
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", UIStyle.GAP)
-	scroll.add_child(column)
+	_list_box = VBoxContainer.new()
+	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_box.add_theme_constant_override("separation", 10)
+	scroll.add_child(_list_box)
 
-	column.add_child(_build_bonus_card())
-	column.add_child(_build_fish_card())
-	column.add_child(_build_recipe_card())
+	# 圖鑑資料可能在玩家逛別的頁面時變動（戰鬥抽到新技能、收成新作物）。
+	# 沒有這個連線，玩家得自己切換分頁才會看到新條目亮起來。
+	if _codex != null and _codex.has_signal("codex_changed"):
+		_codex.connect("codex_changed", _on_codex_changed)
+	_refresh_all()
 
 
-# ============================================================================
-# 加成總覽
-# ============================================================================
+func _on_codex_changed() -> void:
+	if is_visible_in_tree():
+		_refresh_all()
 
-func _build_bonus_card() -> Control:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 22)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	card.add_child(box)
 
-	box.add_child(UIStyle.label("圖鑑加成（已計入戰力）", 30, UIStyle.TEXT_LIGHT))
+# ----------------------------------------------------------------------------
+# 頂部：進度摘要 + 總加成按鈕
+# ----------------------------------------------------------------------------
 
-	_bonus_box = VBoxContainer.new()
-	_bonus_box.add_theme_constant_override("separation", 6)
-	box.add_child(_bonus_box)
+func _build_top() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	content().add_child(card)
 
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	row.add_child(col)
+
+	_summary_label = UIStyle.label("", 26, UIStyle.TEXT_LIGHT)
+	col.add_child(_summary_label)
+
+	_set_label = UIStyle.label("", 22, UIStyle.MINT)
+	_set_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_set_label)
+
+	# 按鈕往左收：右上角有四顆圓形快捷鍵（每日/地盤/市集/商店），
+	# 貼齊右緣會被蓋掉（實測截圖就是這樣）。
+	var bonus_btn := UIStyle.button("圖鑑總加成", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	bonus_btn.custom_minimum_size = Vector2(200, 70)
+	bonus_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bonus_btn.add_theme_constant_override("outline_size", 0)
+	bonus_btn.pressed.connect(_open_bonus_modal)
+
+	var btn_holder := MarginContainer.new()
+	btn_holder.add_theme_constant_override("margin_right", 96)
+	btn_holder.add_theme_constant_override("margin_top", 4)
+	btn_holder.add_child(bonus_btn)
+	row.add_child(btn_holder)
+
+
+func _build_tabs() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var tab_holder := MarginContainer.new()
+	tab_holder.add_theme_constant_override("margin_right", 130)
+	tab_holder.add_child(row)
+	content().add_child(tab_holder)
+
+	for tab: Dictionary in TABS:
+		var key := str(tab.get("id", ""))
+		var btn := UIStyle.button(str(tab.get("name", key)), UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 74)
+		btn.pressed.connect(_on_tab.bind(key))
+		row.add_child(btn)
+		_tab_buttons[key] = btn
+
+
+func _on_tab(key: String) -> void:
+	_active_tab = key
+	_refresh_all()
+
+
+func _refresh_all() -> void:
+	_refresh_tabs()
+	_refresh_summary()
+	_refresh_list()
+
+
+func _refresh_tabs() -> void:
+	for key: Variant in _tab_buttons.keys():
+		var btn: Button = _tab_buttons[key] as Button
+		var active := str(key) == _active_tab
+		UIStyle.apply_button_style(
+			btn,
+			UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
+			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
+			false)
+
+
+func _refresh_summary() -> void:
+	if _codex == null or _summary_label == null:
+		return
+	var total := 0
+	var got := 0
+	var claimable := 0
+	for tab: Dictionary in TABS:
+		for entry: Dictionary in (_codex.call("entries_of", str(tab.get("id", ""))) as Array):
+			total += 1
+			if bool(entry.get("unlocked", false)):
+				got += 1
+				if not bool(entry.get("claimed", false)):
+					claimable += 1
+	var text := "圖鑑進度 %d / %d" % [got, total]
+	if claimable > 0:
+		text += "　·　🔴 %d 項可領取" % claimable
+	_summary_label.text = text
+
+	var sets := _codex.call("active_sets") as Array
+	if sets.is_empty():
+		_set_label.text = "尚未啟動任何套裝加成"
+		_set_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	else:
+		var names: Array[String] = []
+		for s: Variant in sets:
+			names.append("【%s】" % str((s as Dictionary).get("name", "")))
+		_set_label.text = "已啟動：%s" % "".join(names)
+		_set_label.add_theme_color_override("font_color", UIStyle.MINT)
+
+
+func _refresh_list() -> void:
+	if _list_box == null or _codex == null:
+		return
+	for child in _list_box.get_children():
+		child.queue_free()
+
+	var entries: Array = _codex.call("entries_of", _active_tab) as Array
+	if entries.is_empty():
+		_list_box.add_child(UIStyle.label("這一頁還沒有資料", 26, UIStyle.TEXT_MUTED))
+		return
+
+	# 有可領取的排前面：玩家一打開就看到「有事可做」。
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ca := bool(a.get("unlocked", false)) and not bool(a.get("claimed", false))
+		var cb := bool(b.get("unlocked", false)) and not bool(b.get("claimed", false))
+		if ca != cb:
+			return ca
+		if bool(a.get("unlocked", false)) != bool(b.get("unlocked", false)):
+			return bool(a.get("unlocked", false))
+		return str(a.get("name", "")) < str(b.get("name", ""))
+	)
+
+	for entry: Dictionary in entries:
+		_list_box.add_child(_entry_row(entry))
+
+
+func _entry_row(entry: Dictionary) -> Control:
+	var unlocked := bool(entry.get("unlocked", false))
+	var claimed := bool(entry.get("claimed", false))
+	var rarity := str(entry.get("rarity", "N"))
+	var color := Color(str(RARITY_COLORS.get(rarity, "#9aa7b4")))
+
+	var card := PanelContainer.new()
+	var bg := UIStyle.BG_PANEL if unlocked else UIStyle.BG_DEEP
+	card.add_theme_stylebox_override("panel", UIStyle.panel(bg, 16))
+
+	var pad := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 14)
+	card.add_child(pad)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	pad.add_child(row)
+
+	# 左：稀有度色塊（沒有圖時就是剪影位）
+	var chip := PanelContainer.new()
+	chip.custom_minimum_size = Vector2(76, 76)
+	chip.add_theme_stylebox_override("panel",
+		UIStyle.panel(color if unlocked else UIStyle.LOCKED, 14))
+	row.add_child(chip)
+	var chip_label := UIStyle.label(rarity, 24,
+		UIStyle.TEXT_DARK if unlocked else UIStyle.TEXT_MUTED)
+	chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	chip.add_child(chip_label)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 2)
+	row.add_child(col)
+
+	var name_text := str(entry.get("name", ""))
+	var name_label := UIStyle.label(
+		name_text if unlocked else "？？？", 26,
+		UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED)
+	col.add_child(name_label)
+
+	# 未解鎖只給「怎麼解鎖」，不顯示定位描述——不然「？？？」旁邊
+	# 直接寫「遠程爆發／控場清怪」，等於把答案講出來了。
+	var desc_text := str(entry.get("desc", ""))
+	if not unlocked:
+		desc_text = str(entry.get("unlock_hint", "尚未解鎖"))
+	var desc := UIStyle.label(desc_text, 20,
+		UIStyle.TEXT_MUTED if not unlocked else UIStyle.TEXT_LIGHT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(desc)
+
+	# 技能條目顯示歷史最高等級。
+	var progress := int(entry.get("progress", 0))
+	var max_progress := int(entry.get("max_progress", 1))
+	if max_progress > 1:
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 12)
+		bar.show_percentage = false
+		bar.max_value = float(max_progress)
+		bar.value = float(progress)
+		bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 6))
+		bar.add_theme_stylebox_override("fill", UIStyle.panel(color, 6))
+		col.add_child(bar)
+
+	# 右：領取鍵 / 紅點
+	var reward := int(entry.get("reward", 0))
+	if unlocked:
+		if claimed:
+			row.add_child(UIStyle.label("已領取", 22, UIStyle.TEXT_MUTED))
+		elif reward > 0:
+			var btn := UIStyle.button("領取 +%d" % reward, UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+			btn.custom_minimum_size = Vector2(190, 70)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			btn.pressed.connect(_on_claim.bind(str(entry.get("id", "")), reward))
+			row.add_child(btn)
+			# 紅點：一眼看到有東西可領。
+			var dot := PanelContainer.new()
+			dot.custom_minimum_size = Vector2(16, 16)
+			dot.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.CORAL, 8))
+			btn.add_child(dot)
 	return card
 
 
-## 把 progression.json 的 permanent_bonus 換算成「目前實際拿到多少」。
-## 不重算公式，只把已知的規則乘上當前數量——與 GameManager 同一份資料來源。
-func _refresh_bonus() -> void:
-	if _bonus_box == null:
+func _on_claim(entry_id: String, reward: int) -> void:
+	if _codex == null:
 		return
-
-	# 先把每一行算成 (文字, 顏色) 再重建。
-	# 不能一邊 queue_free 一邊用 get_child_count() 判斷「有沒有內容」——
-	# queue_free 是延後的，剛清掉的子節點還算在數量裡，結果就是整張卡空白。
-	var lines: Array[Dictionary] = []
-	var bonus: Dictionary = _read_dict(_progression, "permanent_bonus")
-
-	# --- 美食圖鑑：每個首次製作的料理 + 每 3 道再加一份 ---
-	var cooking_rules: Dictionary = _read_dict(bonus, "cooking")
-	var per_recipe: Dictionary = _read_dict(cooking_rules, "per_recipe_discovered")
-	var discovered := _cooking_discovered_count()
-	if discovered > 0 and not per_recipe.is_empty():
-		var hp := _num(per_recipe, "max_hp", 0.0) * float(discovered)
-		var regen := _num(per_recipe, "hp_regen", 0.0) * float(discovered)
-		var parts: Array[String] = []
-		if hp > 0.0:
-			parts.append("最大生命 +%s" % _fmt(hp))
-		if regen > 0.0:
-			parts.append("回血 +%s" % _fmt(regen))
-		if not parts.is_empty():
-			lines.append({
-				"text": "美食圖鑑 %d 道：%s" % [discovered, "、".join(parts)],
-				"size": 24,
-				"color": UIStyle.MINT,
-			})
-
-	var milestone_every := int(_num(cooking_rules, "milestone_every", 0.0))
-	if milestone_every > 0 and discovered >= milestone_every:
-		var tiers := discovered / milestone_every
-		var milestone: Dictionary = _read_dict(cooking_rules, "milestone_bonus")
-		var mhp := _num(milestone, "max_hp", 0.0) * float(tiers)
-		if mhp > 0.0:
-			lines.append({
-				"text": "　里程碑 ×%d：最大生命 +%s" % [tiers, _fmt(mhp)],
-				"size": 22,
-				"color": UIStyle.TEXT_MUTED,
-			})
-
-	# --- 魚拓圖鑑：每種魚一份，稀有度再加碼 ---
-	var fishing_rules: Dictionary = _read_dict(bonus, "fishing")
-	var per_species: Dictionary = _read_dict(fishing_rules, "per_species")
-	var species := _fish_discovered_count()
-	if species > 0 and not per_species.is_empty():
-		var speed := _num(per_species, "atk_speed", 0.0) * float(species)
-		var move := _num(per_species, "move_speed", 0.0) * float(species)
-		var parts: Array[String] = []
-		if speed > 0.0:
-			parts.append("攻速 +%s" % _fmt(speed))
-		if move > 0.0:
-			parts.append("移速 +%s" % _fmt(move))
-		if not parts.is_empty():
-			lines.append({
-				"text": "魚拓圖鑑 %d 種：%s" % [species, "、".join(parts)],
-				"size": 24,
-				"color": UIStyle.MINT,
-			})
-
-	# 稀有度加碼逐項列出，讓玩家知道「釣到傳說魚」為什麼特別。
-	var rarity_bonus: Dictionary = _read_dict(fishing_rules, "rarity_bonus")
-	var rarity_counts := _rarity_counts()
-	for rarity: String in ["legendary", "rare", "uncommon"]:
-		var count := int(rarity_counts.get(rarity, 0))
-		if count <= 0:
-			continue
-		var r: Dictionary = _read_dict(rarity_bonus, rarity)
-		if r.is_empty():
-			continue
-		var parts: Array[String] = []
-		if _num(r, "atk_speed", 0.0) > 0.0:
-			parts.append("攻速 +%s" % _fmt(_num(r, "atk_speed", 0.0) * float(count)))
-		if _num(r, "move_speed", 0.0) > 0.0:
-			parts.append("移速 +%s" % _fmt(_num(r, "move_speed", 0.0) * float(count)))
-		if not parts.is_empty():
-			lines.append({
-				"text": "　%s ×%d：%s" % [str(RARITY_NAMES.get(rarity, rarity)), count, "、".join(parts)],
-				"size": 22,
-				"color": UIStyle.TEXT_MUTED,
-			})
-
-	if lines.is_empty():
-		lines.append({
-			"text": "還沒有任何圖鑑加成。釣魚、做菜各一次就會開始累積。",
-			"size": 24,
-			"color": UIStyle.TEXT_MUTED,
-		})
-
-	for child in _bonus_box.get_children():
-		_bonus_box.remove_child(child)
-		child.queue_free()
-	for line: Dictionary in lines:
-		_bonus_box.add_child(UIStyle.label(
-			str(line["text"]), int(line["size"]), line["color"]
-		))
+	var result: Dictionary = _codex.call("claim", entry_id) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "領取失敗")))
+		return
+	toast("圖鑑獎勵：愛心幣 +%d" % int(result.get("reward", reward)))
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	FloatingText.spawn_center_top(shell, "愛心幣 +%d" % int(result.get("reward", reward)),
+		UIStyle.GOLD)
+	_on_tab(_active_tab)
 
 
-# ============================================================================
-# 魚拓圖鑑
-# ============================================================================
+# ----------------------------------------------------------------------------
+# 總加成彈窗
+# ----------------------------------------------------------------------------
 
-func _build_fish_card() -> Control:
-	var card := UIStyle.card_container(UIStyle.CARD, 24)
+func _open_bonus_modal() -> void:
+	if _codex == null:
+		return
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.72)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(900, 0)
+	card.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL, 24))
+	center.add_child(card)
+
+	var pad := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 24)
+	card.add_child(pad)
+
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	card.add_child(box)
+	pad.add_child(box)
 
-	_fish_summary = UIStyle.label("魚拓圖鑑", 30, UIStyle.TEXT_DARK)
-	box.add_child(_fish_summary)
+	var title := UIStyle.title("圖鑑總加成", 38, UIStyle.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
 
-	_fish_grid = GridContainer.new()
-	_fish_grid.columns = 2
-	_fish_grid.add_theme_constant_override("h_separation", 16)
-	_fish_grid.add_theme_constant_override("v_separation", 10)
-	box.add_child(_fish_grid)
-
-	return card
-
-
-func _refresh_fish() -> void:
-	if _fish_grid == null:
-		return
-	for child in _fish_grid.get_children():
-		_fish_grid.remove_child(child)
-		child.queue_free()
-
-	var types: Array = []
-	if _fish != null:
-		var raw: Variant = _fish.get("fish_types")
-		if typeof(raw) == TYPE_ARRAY:
-			types = raw as Array
-
-	var discovered := 0
-	for entry: Variant in types:
-		if typeof(entry) != TYPE_DICTIONARY:
+	var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
+	var names: Dictionary = {
+		"attack_percent": "攻擊力",
+		"max_hp_percent": "最大生命",
+		"defense_percent": "防禦（減傷）",
+		"battle_exp_percent": "戰鬥經驗",
+		"battle_loot_percent": "戰鬥掉落",
+		"cooking_gain_percent": "料理效果",
+		"farm_yield_percent": "農場產出",
+		"fish_yield_percent": "漁場產出",
+		"mine_yield_percent": "礦場產出",
+	}
+	var any := false
+	for key: Variant in mods.keys():
+		var v := float(mods[key])
+		if v <= 0.0:
 			continue
-		var fish: Dictionary = entry as Dictionary
-		var id := str(fish.get("id", ""))
-		var found := _fish_has(id)
-		if found:
-			discovered += 1
-		_fish_grid.add_child(_build_fish_cell(fish, found))
-
-	if _fish_summary != null:
-		_fish_summary.text = "魚拓圖鑑　%d / %d" % [discovered, types.size()]
-
-
-## 一格 = 名字 +（下面一行）稀有度。
-## 不用「名字靠左、稀有度靠右」的橫排：兩欄並排時會變成四段文字，
-## 看起來像四個項目，玩家分不出哪個稀有度屬於哪個名字。
-func _build_fish_cell(fish: Dictionary, found: bool) -> Control:
-	var rarity := str(fish.get("rarity", "common"))
-	# 未發現的名字用「半透明 TEXT_MUTED」在奶油底上幾乎看不到（實測整片空白），
-	# 改成不透明的暖灰：一眼看得出是「還沒拿到」，但字仍然讀得到。
-	var name_color: Color = UIStyle.TEXT_DARK if found else UIStyle.CARD_TEXT_MUTED
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 0)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	# 未釣到用「？」代替名字，比灰字更能表達「這裡有東西沒拿到」。
-	var name_text := str(fish.get("name", fish.get("id", "?"))) if found else "？？？"
-	box.add_child(UIStyle.label(name_text, 24, name_color))
-
-	var tag_color: Color = RARITY_COLORS.get(rarity, UIStyle.CARD_TEXT_MUTED) if found else UIStyle.CARD_TEXT_MUTED
-	box.add_child(UIStyle.label("　" + str(RARITY_NAMES.get(rarity, rarity)), 18, tag_color))
-
-	return box
-
-
-# ============================================================================
-# 美食圖鑑
-# ============================================================================
-
-func _build_recipe_card() -> Control:
-	var card := UIStyle.card_container(UIStyle.CARD, 24)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	card.add_child(box)
-
-	_recipe_summary = UIStyle.label("美食圖鑑", 30, UIStyle.TEXT_DARK)
-	box.add_child(_recipe_summary)
-
-	_recipe_grid = GridContainer.new()
-	_recipe_grid.columns = 1
-	_recipe_grid.add_theme_constant_override("v_separation", 10)
-	box.add_child(_recipe_grid)
-
-	return card
-
-
-func _refresh_recipe() -> void:
-	if _recipe_grid == null:
-		return
-	for child in _recipe_grid.get_children():
-		_recipe_grid.remove_child(child)
-		child.queue_free()
-
-	var order: Array = []
-	if _cook != null:
-		var raw: Variant = _cook.get("recipe_order")
-		if typeof(raw) == TYPE_ARRAY:
-			order = raw as Array
-
-	var discovered := 0
-	for item: Variant in order:
-		var recipe_id := str(item)
-		var recipe: Dictionary = _recipe_of(recipe_id)
-		if recipe.is_empty():
-			continue
-		var found := _recipe_has(recipe_id)
-		if found:
-			discovered += 1
-		_recipe_grid.add_child(_build_recipe_row(recipe, found))
-
-	if _recipe_summary != null:
-		_recipe_summary.text = "美食圖鑑　%d / %d" % [discovered, order.size()]
-
-
-func _build_recipe_row(recipe: Dictionary, found: bool) -> Control:
-	# 同 _build_fish_cell：半透明文字在奶油底上等於看不見，改不透明暖灰。
-	var color: Color = UIStyle.TEXT_DARK if found else UIStyle.CARD_TEXT_MUTED
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
-
-	var name_text := str(recipe.get("name", recipe.get("id", "?"))) if found else "？？？（尚未製作）"
-	box.add_child(UIStyle.label(name_text, 24, color))
-
-	# 首次製作給的屬性寫出來——這正是玩家不知道自己拿到了什麼的地方。
-	var gain: Dictionary = _read_dict(recipe, "base_gain")
-	if found and not gain.is_empty():
-		var parts: Array[String] = []
-		for key: Variant in gain.keys():
-			parts.append("%s +%s" % [
-				UIStyle.stat_display_name(str(key)), _fmt(_num(gain, str(key), 0.0))
-			])
-		if not parts.is_empty():
-			box.add_child(UIStyle.label("　" + "、".join(parts), 20, UIStyle.MINT_DARK))
-	elif not found:
-		var unlock := int(_num(recipe, "unlock_stage", 0.0))
+		any = true
 		box.add_child(UIStyle.label(
-			"　通關第 %d 關解鎖" % (unlock + 1), 20, UIStyle.CARD_TEXT_MUTED
-		))
+			"%s　+%d%%" % [str(names.get(str(key), str(key))), int(round(v * 100.0))],
+			26, UIStyle.MINT))
+	if not any:
+		box.add_child(UIStyle.label("尚未啟動任何圖鑑加成", 26, UIStyle.TEXT_MUTED))
 
-	return box
+	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.1)))
+	for line: Variant in (_codex.call("summary_lines") as Array):
+		var l := UIStyle.label(str(line), 22, UIStyle.TEXT_LIGHT)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(l)
 
+	var close := UIStyle.button("關閉", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 28)
+	close.pressed.connect(func() -> void:
+		shade.queue_free()
+		center.queue_free())
+	box.add_child(close)
 
-# ============================================================================
-# 基礎設施
-# ============================================================================
-
-func _connect_signals() -> void:
-	if _fish != null and _fish.has_signal("species_discovered"):
-		_fish.connect("species_discovered", _on_any_changed)
-	if _cook != null and _cook.has_signal("slot_collected"):
-		_cook.connect("slot_collected", _on_slot_collected)
-	if _gm != null and _gm.has_signal("game_loaded"):
-		_gm.connect("game_loaded", _refresh)
-
-
-func _on_any_changed(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
-	_refresh()
-
-
-func _on_slot_collected(_slot: int, _report: Dictionary) -> void:
-	_refresh()
-
-
-func _refresh() -> void:
-	_refresh_bonus()
-	_refresh_fish()
-	_refresh_recipe()
-
-
-func _read_progression() -> Dictionary:
-	var gm_node := gm()
-	if gm_node == null:
-		return {}
-	return gm_node.call("read_json_file", "res://data/progression.json") as Dictionary
-
-
-func _fish_has(fish_id: String) -> bool:
-	if _fish == null or fish_id.is_empty():
-		return false
-	if _fish.has_method("has_discovered"):
-		return bool(_fish.call("has_discovered", fish_id))
-	var raw: Variant = _fish.get("discovered_species")
-	if typeof(raw) == TYPE_DICTIONARY:
-		return (raw as Dictionary).has(fish_id)
-	return false
-
-
-func _fish_discovered_count() -> int:
-	if _fish == null or not _fish.has_method("get_species_progress"):
-		return 0
-	var progress: Dictionary = _fish.call("get_species_progress") as Dictionary
-	return int(progress.get("discovered", 0))
-
-
-func _rarity_counts() -> Dictionary:
-	var out: Dictionary = {}
-	if _fish == null:
-		return out
-	var raw_types: Variant = _fish.get("fish_types")
-	if typeof(raw_types) != TYPE_ARRAY:
-		return out
-	for entry: Variant in (raw_types as Array):
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		var fish: Dictionary = entry as Dictionary
-		var id := str(fish.get("id", ""))
-		if not _fish_has(id):
-			continue
-		var rarity := str(fish.get("rarity", "common"))
-		out[rarity] = int(out.get(rarity, 0)) + 1
-	return out
-
-
-func _recipe_of(recipe_id: String) -> Dictionary:
-	if _cook == null or not _cook.has_method("get_recipe"):
-		return {}
-	return _cook.call("get_recipe", recipe_id) as Dictionary
-
-
-func _recipe_has(recipe_id: String) -> bool:
-	var gm_node := gm()
-	if gm_node == null or not gm_node.has_method("has_cooking_discovery"):
-		return false
-	return bool(gm_node.call("has_cooking_discovery", recipe_id))
-
-
-func _cooking_discovered_count() -> int:
-	var gm_node := gm()
-	if gm_node == null:
-		return 0
-	var raw: Variant = gm_node.get("cooking_discovered")
-	if typeof(raw) == TYPE_DICTIONARY:
-		return (raw as Dictionary).size()
-	return 0
-
-
-func _read_dict(source: Dictionary, key: String) -> Dictionary:
-	var value: Variant = source.get(key, {})
-	if typeof(value) != TYPE_DICTIONARY:
-		return {}
-	return (value as Dictionary).duplicate(true)
-
-
-func _num(source: Dictionary, key: String, fallback: float) -> float:
-	if not source.has(key):
-		return fallback
-	var value: Variant = source[key]
-	if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
-		return float(value)
-	return fallback
-
-
-## 小數不要印成 0.0500000007。整數就不帶小數點。
-func _fmt(value: float) -> String:
-	if is_equal_approx(value, roundf(value)):
-		return str(int(roundf(value)))
-	return "%.2f" % value
+	add_child(shade)
+	add_child(center)

@@ -483,3 +483,49 @@
   （main 0、batch10 56、batch11 55、round2 0、stage2/3/4 0、mining 76、newmods 247、devclock 0、feedjump 61）。
 - 截圖驗證：主頁食物欄、Lv.8 提前預�� + 「＋前往製作」徽章、跳轉後金框高亮、
   挖礦補充鍵（金幣 500／能量已滿）、釣魚補充鍵（金幣 500 + 剩 5 次）。
+
+## 第 22 批（2026-12-04）：職業成就獎勵領取／頭飾與徽章外觀頁
+
+### 1. 成就獎勵「手動領取」補完
+- `AchievementsModal` 每列右側改為 `VBox`：可領取時多一顆金色「領取」鍵，
+  下面才是「裝備／卸下」。原本只寫「已解鎖 N／19」卻沒有任何領取入口，
+  owner 要求的「達成後手動點擊領取」實際上做不到。
+- 列內新增「獎勵：愛心幣 ×20、最大生命 +50、解鎖頭飾【皇家金邊鐵盔】」一行，
+  可領取時轉金色，玩家按鍵前就知道拿到什麼。
+- 摘要列加上「● N 項可領取」（與圖鑑的紅點同一套語彙）。
+
+### 2. 職業頭飾真的戴得上（修一個實際破口）
+- 原本 `reward.headgear` 存的是**中文品名**（皇家金邊鐵盔），
+  但佩戴要寫 `cosmetics.headwear_id`（`hat_royal_helm`），
+  兩邊字串對不上 → 玩家「已解鎖但找不到那頂帽子」。
+- `data/achievements.json` 三件職業頭飾補 `reward.headgear_id`；
+  `data/cosmetics.json` 新增 `hat_royal_helm`／`hat_arcane_cap`／`hat_gear_goggle`
+  （`unlocked_by_default=false`、`cost={}`，只由成就發放）。
+- `AchievementSystem.unlocked_headgears()` 改回傳外觀 id；
+  新增 `_grant_headgear()` 在解鎖當下 `unlock_cosmetic()`，
+  並在 `_restore_from_save()` 對已解鎖成就補發一次（老存檔不會缺帽子）。
+
+### 3. `BadgeShelfModal`（徽章與外觀）
+- 一次佩戴 1 枚徽章（`max_equipped`），佩戴中顯示珊瑚色「卸下」；
+  標題列即時顯示「佩戴中：爆破專家」。
+- 職業頭飾橫排按鈕，可直接換 `headwear_id`，切換即存檔。
+- 卡片是奶油底，所有標題字必須用 `TEXT_DARK`；用 `TEXT_LIGHT` 會整行隱形
+  （實際踩過：只看到一片空白）。
+- HBox 內的說明文字**不能**開 `autowrap_mode`，否則會被擠成「一字一行」直條。
+
+### 4. `JobSelectModal` / `JobDetailModal` 改接 `UIModal`
+- 這兩支與 `BadgeShelfModal` 原本 `extends Control`，直接 `new()` 會缺
+  `toast()`／`_card`（`UIModal` 才有）。改繼承後三選一、重置職業都能正常開。
+- `_card.custom_minimum_size` 必須在 `super._ready()` **之後**設，
+  否則 `_card` 還是 null（`Invalid assignment ... on a base object of type 'Nil'`）。
+
+### 5. 圖鑑即時刷新
+- `codex/page.gd` 訂閱 `CodexSystem.codex_changed`，逛別的頁面抽到新技能、
+  收成新作物後回來會自動亮起，不用手動切分頁。
+
+### 測試與截圖
+- `TestCodex`：49 pass / 0 fail（新增 5 項頭飾斷言：解鎖、清單回傳 id、
+  可佩戴、未解鎖不可佩戴）。
+- 回歸：main 0 失敗、newmods 247、batch11 55、stage4 0 失敗。
+- 截圖參數新增 `--jobach=demo[:mid]`（解鎖職業里程碑並捲到該區）、
+  `--modal=badges`（徽章與外觀頁）。

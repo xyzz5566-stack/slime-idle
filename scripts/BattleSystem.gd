@@ -213,6 +213,25 @@ func seconds_to_next_fight() -> int:
 	return int(ceil((battle_energy_max - battle_energy) / battle_energy_per_second))
 
 
+## 距離「下 1 點」體力還要幾秒（給 UI 倒數用）。
+## 注意 seconds_to_next_fight() 是「回到全滿」的時間，兩者語意不同，
+## 混用會顯示成「下 1 點要 6 小時」這種看起來像壞掉的數字。
+func seconds_to_energy_point() -> int:
+	_tick_battle_energy()
+	if battle_energy >= battle_energy_max or battle_energy_per_second <= 0.0:
+		return 0
+	var missing := battle_energy_max - battle_energy
+	var into_point := fmod(missing, 1.0)
+	# missing 是整數點時，下一點就是滿 1 點的時間；有小數則先補滿那一點。
+	var need := missing if into_point <= 0.0001 else into_point
+	if int(floor(battle_energy)) < battle_fight_cost:
+		# 已經打不動：要等到湊滿一場的費用。
+		need = float(battle_fight_cost) - fmod(battle_energy, float(battle_fight_cost))
+		if need <= 0.0001:
+			need = 1.0
+	return int(ceil(need / battle_energy_per_second))
+
+
 func has_battle_energy() -> bool:
 	_tick_battle_energy()
 	return int(floor(battle_energy)) >= battle_fight_cost
@@ -278,6 +297,45 @@ func get_combat_stats() -> Dictionary:
 		var k := str(key)
 		stats[k] = _read(stats, k, 0.0) * (1.0 + float(run_bonus_percent[key]))
 
+	# 本場肉鴿技能（三選一）：折算成額外 DPS／減傷／攻速／掉落。
+	# 技能只在本場有效，戰鬥結束由 UI 呼叫 clear_run_skills()。
+	var slime_skills := get_node_or_null("/root/SlimeLevelSystem")
+	if slime_skills != null and slime_skills.has_method("get_run_skill_modifiers"):
+		var sm: Dictionary = slime_skills.call(
+			"get_run_skill_modifiers", _read(stats, "atk", 0.0), _read(stats, "atk_speed", 1.0)
+		) as Dictionary
+		var dps_bonus := _read_number_local(sm, "dps_bonus")
+		if dps_bonus > 0.0:
+			stats["atk"] = _read(stats, "atk", 0.0) * (1.0 + dps_bonus)
+		var spd := _read_number_local(sm, "atk_speed_percent")
+		if spd > 0.0:
+			stats["atk_speed"] = _read(stats, "atk_speed", 1.0) * (1.0 + spd)
+		var dr := _read_number_local(sm, "damage_reduction")
+		if dr > 0.0:
+			stats["damage_reduction"] = _read(stats, "damage_reduction", 0.0) + dr
+		var ls := _read_number_local(sm, "lifesteal_percent")
+		if ls > 0.0:
+			# 嗜血重斬的回血：以 hp_regen（每場回血量）折算，避免新增欄位。
+			stats["hp_regen"] = _read(stats, "hp_regen", 0.0) 				+ _read(stats, "max_hp", 0.0) * ls * 3.0
+		var skill_loot := _read_number_local(sm, "loot_mult", 1.0)
+		if skill_loot > 1.0:
+			stats["loot_multiplier"] = _read(stats, "loot_multiplier", 1.0) * skill_loot
+
+	# 冒險工匠的被動走這裡：金幣與戰鬥素材掉落率乘算。
+	# 放在職業被動的唯一入口（SlimeLevelSystem）之外的另一半是「戰鬥掉落」，
+	# 掉落是由 BattleSystem 算的，所以倍率在這裡套用一次。
+	if _gm != null:
+		var slime_job := get_node_or_null("/root/SlimeLevelSystem")
+		if slime_job != null and slime_job.has_method("get_job_modifiers"):
+			var jm: Dictionary = slime_job.call("get_job_modifiers") as Dictionary
+			var loot := _read_number_local(jm, "battle_material_percent", 0.0)
+			var codex := get_node_or_null("/root/CodexSystem")
+			if codex != null and codex.has_method("get_stat_modifiers"):
+				var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+				loot += _read_number_local(cm, "battle_loot_percent", 0.0)
+			if loot > 0.0:
+				stats["loot_multiplier"] = 1.0 + loot
+
 	stats["crit_rate"] = clampf(_read(stats, "crit_rate", 0.0), 0.0, 1.0)
 	stats["damage_reduction"] = clampf(_read(stats, "damage_reduction", 0.0), 0.0, 0.95)
 
@@ -291,6 +349,55 @@ func get_combat_stats() -> Dictionary:
 		if hp_mult > 1.0:
 			stats["max_hp"] = _read(stats, "max_hp", 0.0) * hp_mult
 	return stats
+
+
+## 職業里程碑計數：只用來累積成就進度，不影響戰鬥數值。
+## 分開寫是因為「哪個職業打的」是戰鬥系統才知道的事。
+func _record_job_progress() -> void:
+	var ach := get_node_or_null("/root/AchievementSystem")
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if ach == null or slime == null:
+		return
+	var jid := str(slime.get("job_id"))
+	if jid == "none":
+		return
+	ach.call("bump", "job_%s_wins" % jid, 1)
+	# 工匠要另外記「收成後場」的次數，這裡只處理戰鬥的部分。
+
+
+## 戰鬥結束後把本場技能等級併進圖鑑（歷史最高）。
+## 同時檢查職業的「三招同時 Lv.5」里程碑。
+func _record_run_skills() -> void:
+	var codex := get_node_or_null("/root/CodexSystem")
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if codex == null or slime == null:
+		return
+	var run: Variant = slime.get("run_skills")
+	if typeof(run) != TYPE_DICTIONARY:
+		return
+	var skills: Dictionary = (run as Dictionary).duplicate()
+	if skills.is_empty():
+		return
+	codex.call("report_run_skills", skills)
+
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach == null:
+		return
+	var jid := str(slime.get("job_id"))
+	var groups: Dictionary = {
+		"knight": ["spinning_shield", "thorns_nova", "vampiric_cleave"],
+		"mage": ["chain_lightning", "frost_nova", "explosive_fireball"],
+		"artisan": ["auto_turret", "time_bomb", "alchemy_bounty"],
+	}
+	if not groups.has(jid):
+		return
+	var all_max := true
+	for sid: Variant in (groups[jid] as Array):
+		if int(skills.get(str(sid), 0)) < 5:
+			all_max = false
+			break
+	if all_max:
+		ach.call("bump", "%s_triple_max" % jid, 1)
 
 
 ## 戰鬥成就：毫髮無傷通關、殘血反殺 Boss。
@@ -322,6 +429,13 @@ func clear_run_bonus() -> void:
 	run_bonus_flat.clear()
 	run_bonus_percent.clear()
 	combat_stats_updated.emit(get_combat_stats())
+
+
+func _read_number_local(source: Dictionary, key: String, fallback: float = 0.0) -> float:
+	var value: Variant = source.get(key, fallback)
+	if typeof(value) != TYPE_FLOAT and typeof(value) != TYPE_INT:
+		return fallback
+	return float(value)
 
 
 func _read(source: Dictionary, key: String, fallback: float) -> float:
@@ -662,13 +776,19 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 
 	if bool(battle.get("victory", false)):
 		_record_achievements(battle)
+		_record_job_progress()
 		# 每日首勝加成：今天前 2 次「手動」通關，掉落與經驗 +50%。
 		# 掃蕩不吃（它已經用 rolls_multiplier 打折，再乘上去會比手動還肥）。
 		var is_grind := bool(options.get("is_grind", false))
 		var bonus_mult := 1.0
 		if not is_grind and bool(_stage.call("consume_daily_bonus")):
 			bonus_mult = float(_stage.get("daily_bonus_multiplier"))
-		var cleared: Dictionary = _stage.call("complete_stage", stage_id, 1.0, bonus_mult) as Dictionary
+		# 職業掉落加成（冒險工匠的尋寶直覺）也走同一次結算，
+		# 否則「素材 +15%」只寫在說明裡卻沒生效。
+		var loot_mult := _read(get_combat_stats(), "loot_multiplier", 1.0)
+		var cleared: Dictionary = _stage.call(
+			"complete_stage", stage_id, 1.0, bonus_mult, loot_mult
+		) as Dictionary
 		result["cleared"] = bool(cleared.get("ok", false))
 		result["drops"] = cleared.get("drops", {})
 		result["first_clear"] = bool(cleared.get("first_clear", false))
@@ -681,6 +801,8 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 			var source := "sweep" if is_grind else "battle"
 			result["exp"] = slime.call("add_battle_exp", source, bonus_mult)
 
+	# 技能進度要在 UI 清空 run_skills 之前寫進圖鑑。
+	_record_run_skills()
 	battle_finished.emit(stage_id, result)
 	return result
 
@@ -733,6 +855,18 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 			lost = true
 			break
 
+	# Boss 關卡加成：掃蕩過程中有沒有打到第 5 / 10 的倍數關。
+	# 由關卡資料的 boss 標記判斷，沒有標記就退回「關卡序號是 5 的倍數」。
+	var boss_hits := 0
+	for r: Variant in results:
+		if typeof(r) != TYPE_DICTIONARY:
+			continue
+		if not bool((r as Dictionary).get("cleared", false)):
+			continue
+		var sid := str((r as Dictionary).get("stage_id", ""))
+		if _is_boss_stage(sid):
+			boss_hits += 1
+
 	return {
 		"ok": true,
 		"stage_id": stage_id,
@@ -741,8 +875,31 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 		"total_drops": total_drops,
 		"results": results,
 		"lost": lost,
+		"boss_runs": boss_hits,
 		"stopped_reason": stopped_reason,
 	}
+
+
+## 這一關是不是 Boss 關（第 5、10、15… 關，或關卡資料有 boss 旗標）。
+func _is_boss_stage(stage_id: String) -> bool:
+	if stage_id.is_empty() or _stage == null:
+		return false
+	var stage: Dictionary = _get_stage(stage_id)
+	if stage.is_empty():
+		return false
+	if bool(stage.get("boss", false)):
+		return true
+	var index := int(_stage.call("get_stage_index", stage_id)) if _stage.has_method("get_stage_index") else -1
+	if index < 0:
+		# 沒有索引查詢時，用 id 尾數的兩位數字判斷（stage_05 / 05 等寫法）。
+		var digits := ""
+		for i in range(stage_id.length() - 1, -1, -1):
+			var ch := stage_id.substr(i, 1)
+			if ch < "0" or ch > "9":
+				break
+			digits = ch + digits
+		index = int(digits) - 1 if not digits.is_empty() else -1
+	return index >= 0 and (index + 1) % 5 == 0
 
 
 # ============================================================================

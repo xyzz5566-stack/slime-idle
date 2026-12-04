@@ -1,0 +1,191 @@
+{
+  "_comment": "史萊姆 Lv.10 突破轉職。job_id=none 代表還沒轉職。所有數值只在此檔，程式不寫死。",
+  "_rules": {
+    "unlock_level": 10,
+    "reset_cost_hearts": 50,
+    "job_weight_bonus": 0.4,
+    "skill_max_level": 5,
+    "draft_choices": 3
+  },
+  "jobs": [
+    {
+      "id": "knight",
+      "name": "重裝騎士",
+      "title": "近戰坦傷 / 護盾反擊",
+      "color": "#7fb3ff",
+      "headgear": "重裝騎士頭盔",
+      "passive": {
+        "id": "slime_harden",
+        "name": "史萊姆硬化",
+        "desc": "最大生命 +25%；戰鬥中每次受擊有 15% 機率獲得等同最大生命 10% 的護盾（冷卻 5 秒）。",
+        "max_hp_percent": 0.25,
+        "shield_chance": 0.15,
+        "shield_percent": 0.10,
+        "shield_cooldown": 5.0
+      },
+      "skill_bias": ["shield", "thorns", "lifesteal", "melee_aoe"],
+      "skills": [
+        {
+          "id": "spinning_shield",
+          "name": "旋轉盾牌",
+          "tag": "shield",
+          "desc": "召喚環繞旋轉的護盾，阻擋遠程子彈並對碰觸的敵人造成傷害。",
+          "sim": {"kind": "dps", "note": "以環繞盾牌的每秒接觸傷害折算成 DPS"},
+          "levels": [
+            {"shields": 2, "atk_percent": 0.60, "spin_bonus": 0.0},
+            {"shields": 3, "atk_percent": 0.75, "spin_bonus": 0.0},
+            {"shields": 3, "atk_percent": 0.95, "spin_bonus": 0.20},
+            {"shields": 4, "atk_percent": 1.15, "spin_bonus": 0.20},
+            {"shields": 5, "atk_percent": 1.40, "spin_bonus": 0.35}
+          ]
+        },
+        {
+          "id": "thorns_nova",
+          "name": "反傷震波",
+          "tag": "thorns",
+          "desc": "受擊或護盾抵銷時釋放震波，對周圍敵人造成傷害並擊退。",
+          "sim": {"kind": "reflect_dps", "note": "以受擊頻率 × 震波傷害折算"},
+          "levels": [
+            {"atk_percent": 0.80, "radius": 160, "cooldown": 1.5, "stun": 0.0},
+            {"atk_percent": 1.10, "radius": 180, "cooldown": 1.5, "stun": 0.0},
+            {"atk_percent": 1.45, "radius": 200, "cooldown": 1.2, "stun": 0.0},
+            {"atk_percent": 1.85, "radius": 220, "cooldown": 1.2, "stun": 0.0},
+            {"atk_percent": 2.30, "radius": 250, "cooldown": 1.0, "stun": 1.0}
+          ]
+        },
+        {
+          "id": "vampiric_cleave",
+          "name": "嗜血重斬",
+          "tag": "lifesteal",
+          "desc": "定期對前方扇形重斬，依命中數量回復生命。",
+          "sim": {"kind": "periodic", "note": "以固定間隔的高倍傷害 + 回血折算"},
+          "levels": [
+            {"interval": 3.5, "atk_percent": 1.50, "heal_percent": 0.015},
+            {"interval": 3.2, "atk_percent": 1.85, "heal_percent": 0.020},
+            {"interval": 2.9, "atk_percent": 2.25, "heal_percent": 0.025},
+            {"interval": 2.6, "atk_percent": 2.70, "heal_percent": 0.030},
+            {"interval": 2.2, "atk_percent": 3.20, "heal_percent": 0.040}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mage",
+      "name": "元素法師",
+      "title": "遠程爆發 / 控場清怪",
+      "color": "#c9a4ff",
+      "headgear": "元素法師尖頂帽",
+      "passive": {
+        "id": "mana_resonance",
+        "name": "魔力共鳴",
+        "desc": "技能冷卻縮短 15%；所有元素傷害（火、冰、雷）+20%。",
+        "cooldown_reduction": 0.15,
+        "element_damage_percent": 0.20
+      },
+      "skill_bias": ["chain", "frost", "fireball", "multishot"],
+      "skills": [
+        {
+          "id": "chain_lightning",
+          "name": "連鎖閃電",
+          "tag": "chain",
+          "desc": "每 3 次普攻釋放一道在敵人之間彈跳的閃電。",
+          "sim": {"kind": "dps", "note": "以彈跳次數 × 每次傷害折算"},
+          "levels": [
+            {"bounces": 3, "atk_percent": 0.90},
+            {"bounces": 4, "atk_percent": 1.10},
+            {"bounces": 5, "atk_percent": 1.35},
+            {"bounces": 6, "atk_percent": 1.60},
+            {"bounces": 8, "atk_percent": 1.90}
+          ]
+        },
+        {
+          "id": "frost_nova",
+          "name": "極寒冰環",
+          "tag": "frost",
+          "desc": "定期向外擴散寒冰衝擊波，造成冰霜傷害並大幅減速。",
+          "sim": {"kind": "periodic", "note": "以冷卻週期傷害折算，減速折算成等效減傷"},
+          "levels": [
+            {"cooldown": 6.0, "atk_percent": 1.20, "slow": 0.30, "slow_time": 2.5, "freeze": 0.0},
+            {"cooldown": 5.5, "atk_percent": 1.55, "slow": 0.35, "slow_time": 2.5, "freeze": 0.0},
+            {"cooldown": 5.0, "atk_percent": 1.95, "slow": 0.40, "slow_time": 3.0, "freeze": 0.0},
+            {"cooldown": 4.5, "atk_percent": 2.40, "slow": 0.45, "slow_time": 3.0, "freeze": 0.0},
+            {"cooldown": 4.0, "atk_percent": 3.00, "slow": 0.50, "slow_time": 3.5, "freeze": 1.0}
+          ]
+        },
+        {
+          "id": "explosive_fireball",
+          "name": "爆裂火球",
+          "tag": "fireball",
+          "desc": "定期朝最近敵人發射大火球，命中後範圍爆炸。",
+          "sim": {"kind": "periodic", "note": "以冷卻週期傷害 + 爆炸半徑折算"},
+          "levels": [
+            {"cooldown": 3.0, "atk_percent": 1.40, "radius": 120, "split": 0},
+            {"cooldown": 2.8, "atk_percent": 1.80, "radius": 135, "split": 0},
+            {"cooldown": 2.5, "atk_percent": 2.25, "radius": 150, "split": 0},
+            {"cooldown": 2.2, "atk_percent": 2.75, "radius": 165, "split": 0},
+            {"cooldown": 2.0, "atk_percent": 3.40, "radius": 190, "split": 2}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "artisan",
+      "name": "冒險工匠",
+      "title": "資源增益 / 召喚輔助",
+      "color": "#ffc06a",
+      "headgear": "冒險工匠護目鏡",
+      "passive": {
+        "id": "treasure_sense",
+        "name": "尋寶直覺",
+        "desc": "戰鬥素材（肉類、皮革、種子）掉落率 +15%；農場、礦場、漁場產出效率 +10%。",
+        "battle_material_percent": 0.15,
+        "backfield_percent": 0.10
+      },
+      "skill_bias": ["turret", "bomb", "atk_speed", "gold_bonus"],
+      "skills": [
+        {
+          "id": "auto_turret",
+          "name": "自動小砲台",
+          "tag": "turret",
+          "desc": "部署自動砲台持續射擊，繼承史萊姆部分攻擊力。",
+          "sim": {"kind": "dps", "note": "以砲台數量 × 射速 × 每發傷害折算"},
+          "levels": [
+            {"turrets": 1, "rate": 2.0, "atk_percent": 0.45},
+            {"turrets": 1, "rate": 2.5, "atk_percent": 0.60},
+            {"turrets": 2, "rate": 2.5, "atk_percent": 0.75},
+            {"turrets": 2, "rate": 3.0, "atk_percent": 0.90},
+            {"turrets": 3, "rate": 3.5, "atk_percent": 1.10}
+          ]
+        },
+        {
+          "id": "time_bomb",
+          "name": "定時炸彈投擲",
+          "tag": "bomb",
+          "desc": "定期朝密集處投擲定時炸彈，引爆造成大範圍傷害並暈眩。",
+          "sim": {"kind": "periodic", "note": "以投擲間隔與爆炸半徑折算"},
+          "levels": [
+            {"interval": 4.0, "bombs": 1, "atk_percent": 1.80, "radius": 140, "burn": 0.0},
+            {"interval": 3.6, "bombs": 1, "atk_percent": 2.30, "radius": 155, "burn": 0.0},
+            {"interval": 3.2, "bombs": 1, "atk_percent": 2.85, "radius": 170, "burn": 0.0},
+            {"interval": 2.8, "bombs": 2, "atk_percent": 3.40, "radius": 185, "burn": 0.0},
+            {"interval": 2.4, "bombs": 2, "atk_percent": 4.10, "radius": 210, "burn": 2.0}
+          ]
+        },
+        {
+          "id": "alchemy_bounty",
+          "name": "煉金賞金光環",
+          "tag": "gold_bonus",
+          "desc": "提升攻擊速度，並提高本場金幣與素材掉落。",
+          "sim": {"kind": "buff", "note": "攻速直接加成，掉落走結算加成"},
+          "levels": [
+            {"atk_speed": 0.12, "drop_bonus": 0.10, "bonus_pack_every": 0},
+            {"atk_speed": 0.18, "drop_bonus": 0.15, "bonus_pack_every": 0},
+            {"atk_speed": 0.24, "drop_bonus": 0.20, "bonus_pack_every": 0},
+            {"atk_speed": 0.30, "drop_bonus": 0.25, "bonus_pack_every": 0},
+            {"atk_speed": 0.40, "drop_bonus": 0.35, "bonus_pack_every": 20}
+          ]
+        }
+      ]
+    }
+  ]
+}

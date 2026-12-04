@@ -273,6 +273,12 @@ func can_grind(stage_id: String = "") -> Dictionary:
 	return {"ok": true, "reason": ""}
 
 
+## 關卡在清單中的索引（0 起算）；找不到回 -1。
+## Boss 判定（每 5 關一個）需要它，呼叫端才不必自己 parse id。
+func get_stage_index(stage_id: String) -> int:
+	return stage_order.find(stage_id)
+
+
 func get_stage_by_id(stage_id: String) -> Dictionary:
 	var stage: Variant = stages.get(stage_id, {})
 	if typeof(stage) != TYPE_DICTIONARY:
@@ -363,8 +369,12 @@ func _reward_source(key: String) -> String:
 ## 回傳 {ok, stage_id, drops, first_clear, progress}。
 ## bonus_mult：每日首勝加成。只放大「已擲出的掉落量」，
 ## 不參與 rolls_multiplier（那個變數還被拿來判斷是不是掃蕩）。
+## loot_mult：戰鬥素材（肉類／皮革／種子）的額外倍率，由職業被動提供。
+## 刻意不含金幣——金幣是戰鬥唯一的產幣來源，讓職業直接放大金幣
+## 等於繞過經濟設計（owner 只要求素材掉落率）。
 func complete_stage(
-	stage_id: String, rolls_multiplier: float = 1.0, bonus_mult: float = 1.0
+	stage_id: String, rolls_multiplier: float = 1.0, bonus_mult: float = 1.0,
+	loot_mult: float = 1.0
 ) -> Dictionary:
 	var index := stage_order.find(stage_id)
 	if index < 0:
@@ -375,6 +385,11 @@ func complete_stage(
 	if bonus_mult > 1.0:
 		for key: Variant in drops.keys():
 			drops[key] = int(round(float(int(drops[key])) * bonus_mult))
+	if loot_mult > 1.0:
+		for key: Variant in drops.keys():
+			if str(key) == "gold":
+				continue
+			drops[key] = int(round(float(int(drops[key])) * loot_mult))
 
 	# 發放掉落資源。戰鬥只掉金幣與狩獵素材（肉類／皮革），
 	# 其他資源由各自的區塊產出——add_resource_from 會擋掉越界的掉寶。

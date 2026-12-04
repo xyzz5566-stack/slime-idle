@@ -40,6 +40,8 @@ var plot_max: int = 9
 var plot_bought: int = 0
 ## 歷史累計收成次數（成就數字，看得到自己玩多久）。
 var harvest_total: int = 0
+## 曾經收成過的作物 id（圖鑑永久解鎖用，只增不減）。
+var harvested_crops: Array[String] = []
 
 ## --- 作物等級（自給自足升級）--------------------------------------------
 ## 只吃「該作物本身的收成」＋金幣，不碰跨系統素材。
@@ -312,6 +314,11 @@ func get_crop_level(crop_id: String) -> int:
 	return maxi(1, int(crop_levels.get(crop_id, 1)))
 
 
+## 圖鑑用：曾經收成過的作物。
+func get_harvested_crops() -> Array[String]:
+	return harvested_crops.duplicate()
+
+
 ## 該作物的收成倍率（1 級 = 1.0，每級 +10%）。
 func get_crop_yield_mult(crop_id: String) -> float:
 	var mult := 1.0 + crop_yield_per_level * float(get_crop_level(crop_id) - 1)
@@ -320,6 +327,15 @@ func get_crop_yield_mult(crop_id: String) -> float:
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null:
 		mult *= float(ach.call("stat_multiplier", "crop_yield"))
+	# 職業（冒險工匠）後場產出加成：查 SlimeLevelSystem 的統一入口。
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("get_backfield_mult"):
+		mult *= float(slime.call("get_backfield_mult"))
+	# 圖鑑【生態全圖鑑・農場】與成就後場加成。
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		mult *= 1.0 + _num(cm, "farm_yield_percent", 0.0)
 	return mult
 
 
@@ -611,6 +627,12 @@ func harvest(index: int) -> Dictionary:
 		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
 
 	harvest_total += 1
+	if not crop_id.is_empty() and not harvested_crops.has(crop_id):
+		harvested_crops.append(crop_id)
+	# 工匠成就：收成後場產物累計（只在工匠狀態下計）。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null and ach.has_method("bump_job"):
+		ach.call("bump_job", "artisan_harvests", "artisan")
 	plots[index] = {"crop_id": "", "ready_at": 0.0}
 	crop_harvested.emit(index, crop_id, gained)
 	crops_changed.emit()
@@ -1074,6 +1096,11 @@ func _restore_from_save() -> void:
 				crop_levels[cid] = clampi(int(_num(saved_crop_levels, key, 1.0)), 1, crop_max_level)
 
 	harvest_total = maxi(0, int(_num(section, "harvest_total", 0.0)))
+	harvested_crops.clear()
+	for item: Variant in (section.get("harvested_crops", []) as Array):
+		var cid := str(item)
+		if not cid.is_empty() and not harvested_crops.has(cid):
+			harvested_crops.append(cid)
 	plot_bought = clampi(int(_num(section, "plot_bought", 0.0)), 0, plot_max - plot_base_unlock)
 	if not section.has("plot_bought") and typeof(saved_plots) == TYPE_ARRAY:
 		plot_bought = clampi((saved_plots as Array).size() - plot_base_unlock,
@@ -1114,6 +1141,7 @@ func _push_save_section() -> void:
 		"auto_ts": auto_last_ts,
 		"plot_bought": plot_bought,
 		"harvest_total": harvest_total,
+		"harvested_crops": harvested_crops.duplicate(),
 		"crop_levels": crop_levels.duplicate(),
 	})
 

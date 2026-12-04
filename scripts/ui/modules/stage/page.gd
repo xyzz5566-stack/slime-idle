@@ -208,8 +208,9 @@ func _refresh_energy_hint() -> void:
 	if int(_battle.call("get_battle_energy")) >= int(_battle.call("get_battle_energy_max")):
 		_energy_hint.text = "已滿　·　每場消耗 1 點"
 		return
-	_energy_hint.text = "再等 %s 回 1 點（滿 8 小時回滿）" % UIStyle.fmt_clock(
-		float(int(_battle.call("seconds_to_next_fight"))))
+	# 倒數到「下 1 點」而不是「回滿」：玩家真正在等的是下一場。
+	var secs := int(_battle.call("seconds_to_energy_point"))
+	_energy_hint.text = "下 1 點體力 %s" % UIStyle.fmt_clock(float(secs))
 
 
 func _process(_delta: float) -> void:
@@ -531,7 +532,29 @@ func _on_grind_pressed(stage_id: String) -> void:
 	_busy = false
 
 	if not bool(summary.get("ok", true)):
-		toast(str(summary.get("reason", "掃蕩失敗")))
+		var reason := str(summary.get("reason", "掃蕩失敗"))
+		# 體力不足是最常見的卡點：不要只丟一句 toast，直接給兩條出路。
+		if reason.contains("體力"):
+			# 兩條出路都給：烹飪（變強）與挖礦（換資源）。
+			var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+			if shell != null and shell.has_method("show_battle_result"):
+				var modal_lines: Array = [
+					"目前體力 %d / %d，打一場需要 1 點。" % [
+						int(_battle.call("get_battle_energy")) if _battle != null else 0,
+						int(_battle.call("get_battle_energy_max")) if _battle != null else 0,
+					],
+					"等它回復，或先去別的地方賺資源提升戰力。",
+				]
+				var modal: Control = load("res://scripts/ui/modals/BattleResultModal.gd").new()
+				modal.call("setup", "戰鬥體力不足", modal_lines, "lose",
+					"前往廚房烹飪", func() -> void: goto("cook"))
+				modal.call("add_action", "前往礦坑挖礦", func() -> void: goto("mine"))
+				shell.call("show_modal", modal)
+			else:
+				toast("戰鬥體力不足")
+			_refresh()
+			return
+		toast(reason)
 		_refresh()
 		return
 
@@ -547,7 +570,18 @@ func _on_grind_pressed(stage_id: String) -> void:
 		_refresh()
 		return
 
-	toast("掃蕩 %d 場，勝 %d 場%s" % [runs, wins, _drops_summary(drops)])
+	# 掃蕩戰報用彈窗而不是 toast：連續碾壓 5 場的成果值得看清楚，
+	# 而且玩家會想確認「有沒有打到 Boss 關」。
+	var lines: Array[String] = [
+		"勝利 %d 場　·　獲得：%s" % [wins, _drops_summary(drops)],
+	]
+	var boss_runs := int(summary.get("boss_runs", 0))
+	if boss_runs > 0:
+		lines.append("★ 包含 Boss 關卡加成（%d 場）" % boss_runs)
+	battle_result(
+		"掃蕩完成！連續碾壓 %d 場" % runs, lines, "win",
+		"繼續掃蕩", Callable(self, "_on_grind_pressed").bind(stage_id)
+	)
 	_refresh()
 
 

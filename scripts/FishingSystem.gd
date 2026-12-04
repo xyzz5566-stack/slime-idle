@@ -1146,9 +1146,21 @@ func _roll_rare_drops(fish: Dictionary, at: Vector2, via_net: bool) -> Dictionar
 func _apply_gain(gained: Dictionary) -> void:
 	if _gm == null:
 		return
+	# 職業（冒險工匠）後場產出加成：魚獲量同樣吃得到。
+	var mult := 1.0
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("get_backfield_mult"):
+		mult = float(slime.call("get_backfield_mult"))
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		mult *= 1.0 + _num(cm, "fish_yield_percent", 0.0)
 	# 釣魚只產魚，其他一律交給 ResourceDB 擋。
 	for key: Variant in gained.keys():
-		_gm.call("add_resource_from", "fishing", str(key), int(gained[key]))
+		var amount := int(gained[key])
+		if mult > 1.0:
+			amount = int(round(float(amount) * mult))
+		_gm.call("add_resource_from", "fishing", str(key), amount)
 
 
 # ============================================================================

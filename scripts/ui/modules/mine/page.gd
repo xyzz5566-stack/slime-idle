@@ -518,8 +518,15 @@ func _refresh_energy() -> void:
 	if secs <= 0:
 		_energy_hint.text = "已滿"
 	else:
-		_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
+		# 明寫「距離全滿 HH:MM:SS」：長時間回復用分:秒看不出還有多久。
+		_energy_hint.text = "距離全滿 %s" % _hms(float(secs))
 	_refresh_refill()
+
+
+## 秒數 → HH:MM:SS（挖礦回滿動輒好幾小時，分:秒不夠用）。
+func _hms(seconds: float) -> String:
+	var total := maxi(0, int(ceil(seconds)))
+	return "%02d:%02d:%02d" % [total / 3600, (total % 3600) / 60, total % 60]
 
 
 ## 補充按鈕：價格階梯由 RefillShop 決定，這裡只負責顯示與呼叫。

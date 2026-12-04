@@ -918,6 +918,40 @@ func get_player_combat_stats() -> Dictionary:
 			crit_dmg += _read_number(tb, "crit_dmg", 0.0)
 			hp_regen += _read_number(tb, "hp_regen", 0.0)
 
+	# --- 轉職被動（職業加成唯一入口）-----------------------------------------
+	# 只讀 SlimeLevelSystem 算好的 modifiers，這裡不做任何職業判斷：
+	# 切職業／重置時只要 job_id 一變，下一次查詢就是新數值，
+	# 不可能出現「舊加成沒清掉」或「同一個加成疊兩次」。
+	if slime != null and slime.has_method("get_job_modifiers"):
+		var jm: Dictionary = slime.call("get_job_modifiers") as Dictionary
+		var hp_pct := _read_number(jm, "max_hp_percent", 0.0)
+		if hp_pct > 0.0:
+			max_hp *= (1.0 + hp_pct)
+
+	# --- 成就永久加成（reward.permanent，例如見習鐵衛 max_hp +50）--------------
+	var ach_sys := get_node_or_null("/root/AchievementSystem")
+	if ach_sys != null and ach_sys.has_method("get_permanent_bonus"):
+		var perm: Dictionary = ach_sys.call("get_permanent_bonus") as Dictionary
+		max_hp += _read_number(perm, "max_hp", 0.0)
+		atk += _read_number(perm, "attack", 0.0)
+		crit_rate += _read_number(perm, "crit_rate", 0.0)
+
+	# --- 圖鑑永久套裝加成（唯一入口）-----------------------------------------
+	# 只讀 CodexSystem 算好的百分比；切職業／重置都不會動到圖鑑進度，
+	# 因此這裡算出來的加成不會因為轉職而消失或疊加。
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		var atk_pct := _read_number(cm, "attack_percent", 0.0)
+		var hp_pct2 := _read_number(cm, "max_hp_percent", 0.0)
+		var def_pct := _read_number(cm, "defense_percent", 0.0)
+		if atk_pct > 0.0:
+			atk *= (1.0 + atk_pct)
+		if hp_pct2 > 0.0:
+			max_hp *= (1.0 + hp_pct2)
+		if def_pct > 0.0:
+			damage_reduction = minf(0.9, damage_reduction + def_pct)
+
 	# --- 上限夾制 -----------------------------------------------------------
 	crit_rate = clampf(crit_rate, 0.0, _read_number(caps, "crit_rate", 1.0))
 	crit_dmg = clampf(crit_dmg, 1.0, _read_number(caps, "crit_dmg", 10.0))
@@ -975,6 +1009,23 @@ func _read_dict(source: Dictionary, key: String) -> Dictionary:
 	if typeof(value) != TYPE_DICTIONARY:
 		return {}
 	return value as Dictionary
+
+
+## 是否還有「算好但沒領」的離線收益。
+## 主頁的「下一步推薦」靠這個判斷，不能只看 last_offline_report 是否非空
+## ——但也不能呼叫 take_offline_report，那會把報告清掉。
+func has_pending_offline_report() -> bool:
+	if last_offline_report.is_empty():
+		return false
+	if bool(last_offline_report.get("claimed", false)):
+		return false
+	var total: Variant = last_offline_report.get("total", {})
+	if typeof(total) != TYPE_DICTIONARY:
+		return false
+	for key: Variant in (total as Dictionary).keys():
+		if int((total as Dictionary)[key]) > 0:
+			return true
+	return false
 
 
 ## 取出（並清空）本次離線報告，供 UI 顯示一次性的「歡迎回來」彈窗。
@@ -1064,6 +1115,12 @@ func get_catchup_ratio() -> float:
 
 
 ## 將烹飪結果套用到玩家基礎屬性（資料層便利函式）。
+## 成就／系統發放的永久基礎屬性（例如見習鐵衛 max_hp +50）。
+## 走同一套夾制，避免繞過上限。
+func add_permanent_stats(gain: Dictionary) -> void:
+	apply_cooking_gain(gain)
+
+
 func apply_cooking_gain(gain: Dictionary) -> void:
 	for raw_key: Variant in gain.keys():
 		var stat_key := str(raw_key)

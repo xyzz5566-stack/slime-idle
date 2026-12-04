@@ -15,6 +15,15 @@ var _lines: Array = []
 var _tone: String = "win"
 var _action_label: String = ""
 var _action: Callable = Callable()
+## 第二顆出路鍵（例如「體力不足」時同時給廚房與礦坑）。
+var _action2_label: String = ""
+var _action2: Callable = Callable()
+
+
+## 追加第二個出路鍵。放在 setup 之後呼叫，讓原本的呼叫端完全不用改。
+func add_action(text: String, action: Callable) -> void:
+	_action2_label = text
+	_action2 = action
 
 
 func setup(
@@ -57,6 +66,8 @@ func _build_content(box: VBoxContainer) -> void:
 	# 不用自己找導覽列——失敗畫面上多繞一圈最傷手感。
 	if not _action_label.is_empty() and _action.is_valid():
 		add_secondary_button(box, _action_label, _action)
+	if not _action2_label.is_empty() and _action2.is_valid():
+		add_secondary_button(box, _action2_label, _action2)
 
 	add_primary_button(box, "確定",
 		UIStyle.MINT if _tone == "win" else UIStyle.CORAL)

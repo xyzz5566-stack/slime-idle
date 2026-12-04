@@ -22,6 +22,10 @@ var _break_title: Label = null
 var _break_box: VBoxContainer = null
 var _break_btn: Button = null
 var _feed_shelf: Control = null
+var _next_card: Control = null
+var _badge_dot: PanelContainer = null
+var _job_badge: PanelContainer = null
+var _job_badge_label: Label = null
 
 
 func _build_body() -> void:
@@ -29,6 +33,7 @@ func _build_body() -> void:
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
 	column.add_child(_build_slime_area())
+	column.add_child(_build_next_step_card())
 	column.add_child(_build_level_card())
 	column.add_child(_build_badge_row())
 	_break_card = _build_breakthrough_card()
@@ -93,9 +98,58 @@ func _build_slime_area() -> Control:
 	)
 	holder.add_child(btn)
 
-	# 排名文字已移除：主頁只留史萊姆本體，數字資訊都收進「能力值」分頁。
+	# 右下角兩顆功能鍵：圖鑑、徽章／外觀。
+	# 放在史萊姆區而不是底部導覽，因為這兩件事都是「看/換自己的收藏」，
+	# 跟玩法入口（戰鬥、挖礦…）不是同一類。
+	var tools := HBoxContainer.new()
+	tools.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	tools.offset_left = -430
+	tools.offset_right = -16
+	tools.offset_top = -96
+	tools.offset_bottom = -16
+	tools.add_theme_constant_override("separation", 10)
+
+	var codex_btn := UIStyle.button("圖鑑", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	codex_btn.custom_minimum_size = Vector2(130, 72)
+	codex_btn.pressed.connect(func() -> void: _open_codex())
+	tools.add_child(codex_btn)
+
+	var badge_btn := UIStyle.button("徽章／外觀", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+	badge_btn.custom_minimum_size = Vector2(200, 72)
+	badge_btn.pressed.connect(func() -> void: _open_badge_shelf())
+	tools.add_child(badge_btn)
+
+	_badge_dot = PanelContainer.new()
+	_badge_dot.custom_minimum_size = Vector2(16, 16)
+	_badge_dot.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.CORAL, 8))
+	_badge_dot.position = Vector2(-8, 8)
+	_badge_dot.visible = false
+	badge_btn.add_child(_badge_dot)
+
+	holder.add_child(tools)
 
 	return holder
+
+
+## 主頁的圖鑑入口：直接切到圖鑑分頁（Hub 內建 tab 切換）。
+func _open_codex() -> void:
+	var hub := get_parent()
+	while hub != null and not hub.has_method("show_tab"):
+		hub = hub.get_parent()
+	if hub != null and hub.has_method("show_tab"):
+		hub.call("show_tab", "codex")
+		return
+	goto("codex")
+
+
+## 徽章／外觀：開徽章佩戴 + 頭飾切換。
+func _open_badge_shelf() -> void:
+	var modal: Control = load("res://scripts/ui/modals/BadgeShelfModal.gd").new()
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell != null and shell.has_method("show_modal"):
+		shell.call("show_modal", modal)
+	else:
+		modal.queue_free()
 
 
 ## 等級卡：Lv.N + 經驗條。經驗只由戰鬥給，所以在這裡寫清楚「去打戰鬥」。
@@ -110,6 +164,16 @@ func _build_level_card() -> Control:
 	box.add_child(head)
 	_level_label = UIStyle.label("Lv.1", 40, UIStyle.GOLD)
 	head.add_child(_level_label)
+
+	# 職業徽章：等級旁的一個小色塊（頭盔/尖帽/護目鏡的預留位）。
+	# 用文字＋職業色而不是貼圖：素材還沒到，先用可辨識的標記，
+	# 換成圖檔時只要把這個 PanelContainer 的內容改成 TextureRect。
+	_job_badge = PanelContainer.new()
+	_job_badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	_job_badge.gui_input.connect(_on_job_badge_input)
+	_job_badge.visible = false
+	head.add_child(_job_badge)
+
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
@@ -169,7 +233,73 @@ func _build_breakthrough_card() -> PanelContainer:
 	return card
 
 
-## 食物欄��廚房收成的料理存在這裡，餵食才真的生效。
+## 下一步推薦卡（含離線領取）。
+func _build_next_step_card() -> Control:
+	var card: Control = load("res://scripts/ui/shared/NextStepCard.gd").new()
+	card.connect("action_pressed", _on_next_step)
+	_next_card = card
+	return card
+
+
+func _on_next_step(kind: String) -> void:
+	match kind:
+		"offline":
+			_claim_offline_now()
+		"cook_collect", "cook_start":
+			goto("cook")
+		"battle":
+			goto("stage")
+		"mine":
+			goto("mine")
+		_:
+			goto("stage")
+
+
+## 直接領取離線收益（不開彈窗）：這顆鍵的意義就是「一鍵收下」。
+func _claim_offline_now() -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	if gm == null or not gm.has_method("has_pending_offline_report"):
+		return
+	if not bool(gm.call("has_pending_offline_report")):
+		toast("沒有待領的離線收益")
+		return
+	# take 會清掉報告；先取出來才知道要給什麼，再用同一份去領。
+	var report: Dictionary = gm.call("take_offline_report") as Dictionary
+	if report.is_empty():
+		toast("沒有待領的離線收益")
+		return
+	var total: Dictionary = report.get("total", {}) as Dictionary
+	var granted: Dictionary = {}
+	for key: Variant in total.keys():
+		var amount := int(total[key])
+		if amount <= 0:
+			continue
+		gm.call("add_resource", str(key), amount)
+		granted[str(key)] = amount
+	if granted.is_empty():
+		toast("這次沒有可領的資源")
+		return
+	gm.call("save_game")
+	var parts: Array[String] = []
+	for key: Variant in granted.keys():
+		parts.append("%s +%d" % [resource_name(str(key)), int(granted[key])])
+	toast("已領取：%s" % "　".join(parts))
+	_flash_gains(granted)
+	_refresh()
+
+
+## 領取後把數值跳字打出來（金色），玩家才有「拿到了」的感覺。
+func _flash_gains(granted: Dictionary) -> void:
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	var lines: Array[String] = []
+	for key: Variant in granted.keys():
+		lines.append("+%d %s" % [int(granted[key]), resource_name(str(key))])
+	if lines.is_empty():
+		return
+	FloatingText.spawn_center_top(shell, "　".join(lines), UIStyle.GOLD)
+
+
+## 身上料理存在這裡，餵食才真的生效。
 ## 放在突破卡下面而不是最上面：玩家進首頁第一眼要看的是史萊姆長大了沒，
 ## 食物欄是「下一步該做什麼」的補充。
 func _build_feed_section() -> Control:
@@ -223,9 +353,44 @@ func _after_feed(report: Dictionary) -> void:
 	if _slime != null:
 		# 連餵時每份都跳會變成抽動；強度收斂一點，看起來像「咀嚼」。
 		_slime.play_bounce(0.6)
+		# Q 彈回饋：0.25 秒 1.0 → 1.15 → 1.0（owner 指定的手感）。
+		_pop_slime()
+	_float_feed_gain(report)
 	_refresh_feed()
 	_refresh_breakthrough()
 	_refresh_body()
+
+
+## 餵食的 Q 彈縮放：只動 SlimeView 的 Node2D 縮放，不改版面尺寸，
+## 所以卡片高度不會跟著抽動。
+func _pop_slime() -> void:
+	if _slime == null:
+		return
+	var holder: Control = _slime.get_parent() as Control
+	if holder == null:
+		return
+	_slime.pivot_offset = _slime.size * 0.5
+	var tween := create_tween()
+	tween.tween_property(_slime, "scale", Vector2(1.15, 1.15), 0.1) 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_slime, "scale", Vector2.ONE, 0.15) 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+## 餵食屬性跳字：綠色，畫面中央偏上。
+func _float_feed_gain(report: Dictionary) -> void:
+	var gain: Dictionary = report.get("gain", {}) as Dictionary
+	var parts: Array[String] = []
+	for key: Variant in gain.keys():
+		var amount := float(gain[key])
+		if amount <= 0.0:
+			continue
+		parts.append("%s +%s" % [
+			UIStyle.stat_display_name(str(key)).to_upper() if str(key) == "attack" else UIStyle.stat_display_name(str(key)),
+			UIStyle.fmt_stat(str(key), amount),
+		])
+	if parts.is_empty():
+		return
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	FloatingText.spawn_center_top(shell, "　".join(parts), UIStyle.MINT)
 
 
 func _refresh_feed() -> void:
@@ -269,6 +434,10 @@ func _connect_signals() -> void:
 			slime.connect("shape_changed", _on_shape_changed)
 		if slime.has_signal("looks_changed"):
 			slime.connect("looks_changed", _on_looks_changed)
+		if slime.has_signal("job_changed"):
+			slime.connect("job_changed", _on_job_changed)
+		if slime.has_signal("job_prompt_requested"):
+			slime.connect("job_prompt_requested", _on_job_prompt_requested)
 
 
 func _on_rank_updated(_rank: int) -> void:
@@ -290,9 +459,12 @@ func _refresh() -> void:
 	_on_cosmetics_changed(_gm.get("cosmetics"))
 	_refresh_rank()
 	_refresh_level()
+	_refresh_job_badge()
 	_refresh_breakthrough()
 	_refresh_body()
 	_refresh_feed()
+	if _next_card != null and _next_card.has_method("refresh"):
+		_next_card.call("refresh")
 
 
 # ---------------------------------------------------------------------------
@@ -351,6 +523,99 @@ func _refresh_level() -> void:
 		int(slime.get("exp")),
 		int(slime.call("exp_to_next"))
 	)
+
+
+## 職業徽章：有職業才顯示（顏色＋頭飾名），沒職業時整塊隱藏。
+func _refresh_job_badge() -> void:
+	if _job_badge == null:
+		return
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null or not bool(slime.call("has_job")):
+		_job_badge.visible = false
+		return
+	var job: Dictionary = slime.call("get_job") as Dictionary
+	if job.is_empty():
+		_job_badge.visible = false
+		return
+
+	var color := Color(str(job.get("color", "#6ee7b7")))
+	_job_badge.add_theme_stylebox_override("panel", UIStyle.panel(color, 14))
+	_job_badge.visible = true
+
+	if _job_badge_label == null:
+		var pad := MarginContainer.new()
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_left", 10)
+		pad.add_theme_constant_override("margin_right", 10)
+		pad.add_theme_constant_override("margin_top", 2)
+		pad.add_theme_constant_override("margin_bottom", 2)
+		_job_badge.add_child(pad)
+		_job_badge_label = UIStyle.label("", 22, UIStyle.TEXT_DARK)
+		_job_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_job_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pad.add_child(_job_badge_label)
+
+	_job_badge_label.text = "%s　%s" % [
+		str(job.get("headgear", "")), str(job.get("name", "")),
+	]
+
+
+func _on_job_badge_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	accept_event()
+	open_job_detail()
+
+
+## 開啟當前職業詳情（含重置）。沒有職業時引導去轉職。
+func open_job_detail() -> void:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and not bool(slime.call("has_job")):
+		var gate: Dictionary = slime.call("can_choose_job") as Dictionary
+		toast(str(gate.get("reason", "尚未解鎖轉職")))
+		return
+	var modal: Control = load("res://scripts/ui/modals/JobDetailModal.gd").new()
+	modal.connect("reset_done", _on_job_reset)
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell != null and shell.has_method("show_modal"):
+		shell.call("show_modal", modal)
+	else:
+		modal.queue_free()
+		toast("找不到介面外殼")
+
+
+func _on_job_reset() -> void:
+	_refresh_job_badge()
+	_refresh()
+
+
+## 轉職完成後：整個首頁的數值都要重算（生命 +25% 之類）。
+func _on_job_changed(_job_id: String) -> void:
+	_refresh_job_badge()
+	_refresh()
+
+
+## 突破 Lv.10 完成 → 立刻彈三選一，玩家不必自己找入口。
+func _on_job_prompt_requested() -> void:
+	open_job_select()
+
+
+func open_job_select() -> void:
+	var modal: Control = load("res://scripts/ui/modals/JobSelectModal.gd").new()
+	modal.connect("job_confirmed", _on_job_confirmed)
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell != null and shell.has_method("show_modal"):
+		shell.call("show_modal", modal)
+	else:
+		modal.queue_free()
+
+
+func _on_job_confirmed(_job_id: String) -> void:
+	_refresh_job_badge()
+	_refresh()
 
 
 func _refresh_level_values(level: int, exp: int, exp_to_next: int) -> void:

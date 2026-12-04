@@ -562,6 +562,15 @@ func get_cooked_lifetime() -> int:
 
 
 ## 某道料理目前累計幾份（突破條件用）。
+## 圖鑑用：曾經做過的料理 id（cooked_counts 是歷史累計，扣材料不會歸零到不存在）。
+func get_discovered_recipe_ids() -> Array[String]:
+	var out: Array[String] = []
+	for rid: Variant in cooked_counts.keys():
+		if int(cooked_counts[rid]) > 0:
+			out.append(str(rid))
+	return out
+
+
 func get_cooked_count(recipe_id: String) -> int:
 	return maxi(0, int(cooked_counts.get(recipe_id, 0)))
 
@@ -1054,6 +1063,11 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	# 配方等級：這道料理做越多次越強，屬性與體型經驗等比提升。
 	# 在進後追計算前就先乘上，後追才不會把等級加成當成「憑空多給」。
 	var level_mult := get_recipe_mult(recipe_id) * portion_mult
+	# 圖鑑套裝【料理大師】：所有料理的永久屬性效果 +5%。
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		level_mult *= 1.0 + _number(cm, "cooking_gain_percent", 0.0)
 	for key: Variant in base_gain.keys():
 		base_gain[key] = float(base_gain[key]) * level_mult
 
@@ -1159,6 +1173,139 @@ func get_dish_stock() -> Dictionary:
 		if n > 0 and recipes.has(str(key)):
 			out[str(key)] = n
 	return out
+
+
+## 這道配方「做完之後」的預估戰力。公式與 get_power_score 同源，
+## 只把 base_gain（含配方等級倍率）先加進去再算一次。
+## 用同一支公式而不是另寫一份，才不會出現「預估 105 實際 98」的落差。
+func preview_power(recipe_id: String) -> Dictionary:
+	if _gm == null:
+		return {"now": 0.0, "after": 0.0, "delta": 0.0}
+	var recipe := get_recipe(recipe_id)
+	if recipe.is_empty():
+		return {"now": 0.0, "after": 0.0, "delta": 0.0}
+
+	var now := get_power_score()
+	var mult := get_recipe_mult(recipe_id)
+	var gain: Dictionary = recipe.get("base_gain", {}) as Dictionary
+	var stats: Dictionary = _gm.get("base_stats") as Dictionary
+	var max_hp := maxf(0.0, _number(stats, "max_hp", 0.0))
+	var attack := maxf(0.0, _number(stats, "attack", 0.0))
+	for key: Variant in gain.keys():
+		var add := _number(gain, key, 0.0) * mult
+		if add <= 0.0:
+			continue
+		match str(key):
+			"max_hp":
+				max_hp += add
+			"attack":
+				attack += add
+			_:
+				pass
+
+	var speed := maxf(0.01, _number(stats, "attack_speed", 1.0))
+	var crit := clampf(_number(stats, "crit_rate", 0.0), 0.0, 1.0)
+	var crit_multiplier := 2.0
+	var battle := get_node_or_null("/root/BattleSystem")
+	if battle != null:
+		crit_multiplier = maxf(1.0, float(battle.get("crit_multiplier")))
+	var after := maxf(0.001, max_hp / 10.0 + attack * speed * (1.0 + crit * (crit_multiplier - 1.0)))
+	return {"now": now, "after": after, "delta": after - now}
+
+
+## 一鍵收成：把所有完成的欄位收進食物欄（只入庫，不套屬性）。
+func collect_all_to_stock() -> Dictionary:
+	var total := 0
+	var names: Array[String] = []
+	for i in range(slots.size()):
+		if not is_slot_ready(i):
+			continue
+		var r: Dictionary = collect_slot(i, true)
+		if not bool(r.get("ok", false)):
+			continue
+		total += int(r.get("count", 0))
+		var rid := str(r.get("recipe_id", ""))
+		var recipe := get_recipe(rid)
+		names.append("%s×%d" % [str(recipe.get("name", rid)), int(r.get("count", 0))])
+	if total <= 0:
+		return {"ok": false, "reason": "沒有煮好的料理"}
+	return {"ok": true, "count": total, "summary": "　".join(names)}
+
+
+## 推薦配方：符合突破需求優先，其次是「能最快提升當前最高屬性」。
+func recommended_recipe() -> String:
+	var unlocked := get_unlocked_recipe_ids()
+	if unlocked.is_empty():
+		return ""
+
+	# 1) 突破需要的那道料理
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime != null and slime.has_method("get_breakthrough_dish_need"):
+		var need: Dictionary = slime.call("get_breakthrough_dish_need") as Dictionary
+		var rid := str(need.get("recipe_id", ""))
+		if not rid.is_empty() and unlocked.has(rid):
+			if int(need.get("have", 0)) < int(need.get("need", 0)):
+				return rid
+
+	# 2) 能最快提升最高屬性：單份 gain / 製作秒數 最大者。
+	var stats: Dictionary = {}
+	if _gm != null:
+		stats = _gm.get("base_stats") as Dictionary
+	var best := ""
+	var best_score := 0.0
+	for rid: String in unlocked:
+		var recipe := get_recipe(rid)
+		if recipe.is_empty():
+			continue
+		var check: Dictionary = can_start(rid, -1) as Dictionary
+		if not bool(check.get("ok", false)):
+			continue
+		var duration := maxf(1.0, _number(recipe, "duration_seconds", 60.0))
+		var mult := get_recipe_mult(rid)
+		var gain: Dictionary = recipe.get("base_gain", {}) as Dictionary
+		var score := 0.0
+		for key: Variant in gain.keys():
+			var k := str(key)
+			if not stats.has(k):
+				continue
+			# 只看「目前最高的那一項」，避免低階屬性把分數墊高。
+			score += _number(gain, key, 0.0) * mult
+		score /= duration
+		if score > best_score:
+			best_score = score
+			best = rid
+	return best
+
+
+## 幾個欄位已經煮好、等玩家收（下一步推薦用）。
+func count_ready_slots() -> int:
+	var n := 0
+	for i in range(slots.size()):
+		if is_slot_ready(i):
+			n += 1
+	return n
+
+
+## 有沒有「空欄位 + 至少一道配方材料足夠」。
+## 這是「現在就能開始煮」的判斷，不含欄位全滿的情況。
+func has_cookable_free_slot() -> bool:
+	if _find_free_slot_index() < 0:
+		return false
+	for recipe_id: String in recipe_order:
+		if not unlocked_recipes.has(recipe_id):
+			continue
+		var check: Dictionary = can_start(recipe_id, -1) as Dictionary
+		if bool(check.get("ok", false)):
+			return true
+	return false
+
+
+## 第一個空欄位索引；沒有回 -1。
+func _find_free_slot_index() -> int:
+	for i in range(slots.size()):
+		if str((slots[i] as Dictionary).get("recipe_id", "")).is_empty():
+			return i
+	return -1
 
 
 func get_dish_amount(recipe_id: String) -> int:

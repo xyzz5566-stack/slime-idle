@@ -400,3 +400,23 @@ for n in z.namelist():
 - 碎片與食材要進 `inventory`，因此在 `ResourceDB` 補 key。
 - 首通紀錄需要**伺服器時間**；單機階段先用本機 `now_unix()` 模擬，
   正式上線再換雲端，避免紀錄被改時間刷首通。
+
+## 第 22 批（2026-12-04）：成就領取鍵／職業頭飾／徽章外觀頁
+
+- **成就領取**：`AchievementsModal._row()` 右側是 `VBox`（可選「領取」＋「裝備」）。
+  新增成就只要在 `data/achievements.json` 寫 `reward.heart_coins` / `reward.permanent`，
+  UI 與領取流程自動支援，不用改程式。
+- **頭飾要兩個欄位**：`reward.headgear`（中文品名，給 UI 顯示）與
+  `reward.headgear_id`（`cosmetics.json` 的外觀 id，給佩戴用）。
+  只寫品名會出現「成就解鎖了但帽子戴不上」——這是實際發生過的 bug，
+  兩邊都要填，`data/cosmetics.json` 也要有對應項目。
+- **頭飾發放**：`AchievementSystem._grant_headgear()` 在解鎖當下呼叫
+  `GameManager.unlock_cosmetic()`；`_restore_from_save()` 會對已解鎖成就補發，
+  所以改資料檔之後老存檔也能補到。
+- **新彈窗**：`scripts/ui/modals/BadgeShelfModal.gd`（徽章／頭飾切換）。
+  入口在史萊姆頁右下「徽章／外觀」。
+- **三支彈窗的坑**：`JobSelectModal` / `JobDetailModal` / `BadgeShelfModal` 必須
+  `extends UIModal`（不是 `Control`），且 `_card` 尺寸要設在 `super._ready()` 之後。
+- **奶油底彈窗的字色**：`UIStyle.CARD` 上任何標題都要 `TEXT_DARK`；
+  `TEXT_LIGHT` 在奶油底等於隱形。
+- 截圖：`--modal=badges`、`--jobach=demo:mid`（捲到職業里程碑區）。

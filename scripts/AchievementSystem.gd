@@ -30,6 +30,8 @@ var max_equipped: int = 3
 
 ## 計數器：metric -> 累計值
 var metrics: Dictionary = {}
+## 已領取的成就獎勵（一次性）。
+var claimed_rewards: Dictionary = {}
 
 var _gm: Node = null
 
@@ -87,6 +89,7 @@ func _on_game_saving() -> void:
 		"unlocked": unlocked_ids,
 		"equipped": equipped.duplicate(),
 		"metrics": metrics.duplicate(),
+		"claimed_rewards": claimed_rewards.duplicate(),
 	})
 
 
@@ -103,9 +106,15 @@ func _restore_from_save() -> void:
 	for raw2: Variant in (section.get("equipped", []) as Array):
 		equipped.append(str(raw2))
 	metrics = (section.get("metrics", {}) as Dictionary).duplicate()
+	claimed_rewards = (section.get("claimed_rewards", {}) as Dictionary).duplicate()
 	# 舊存檔／資料改版：清掉不存在的徽章 id。
 	equipped = equipped.filter(func(id: String) -> bool: return achievements.has(id))
 	equipped = equipped.slice(0, max_equipped)
+	# 舊存檔的成就早已解鎖，但當時還沒有 headgear_id 這條獎勵；
+	# 補發一次，讓老玩家不會「成就亮著、帽子卻沒有」。
+	for id2: String in order:
+		if is_unlocked(id2):
+			_grant_headgear(id2)
 
 
 # ============================================================================
@@ -139,11 +148,68 @@ func _check_unlocks() -> bool:
 		if metric.is_empty():
 			continue
 		var goal := int(a.get("goal", 1))
-		if value_of(metric) >= goal:
-			unlocked[id] = true
-			any = true
-			achievement_unlocked.emit(id, a.get("badge", {}) as Dictionary)
+		if value_of(metric) < goal:
+			continue
+		# 職業限定成就：必須「現在正轉職成那個職業」才算完成。
+		# 進度本身永久保留（metrics 不因切職業消失），只是完成的那一刻
+		# 需要玩家仍在該職業上——這是 owner 對「職業里程碑」的定義。
+		var req_job := str(a.get("requires_job", ""))
+		if not req_job.is_empty() and not _job_matches(req_job):
+			continue
+		unlocked[id] = true
+		any = true
+		_grant_headgear(id)
+		achievement_unlocked.emit(id, a.get("badge", {}) as Dictionary)
+		# 解鎖終極條件時順便檢查隱藏成就。
+		if a.get("hidden", false) == false:
+			any = _check_hidden() or any
 	return any
+
+
+
+## 解鎖成就時把附帶的頭飾一併加進外觀清單。
+## 沒有這一步，玩家會看到成就「已解鎖」卻在徽章頁找不到那頂帽子。
+func _grant_headgear(id: String) -> void:
+	var a: Dictionary = achievements.get(id, {}) as Dictionary
+	var reward: Dictionary = a.get("reward", {}) as Dictionary
+	var hg := str(reward.get("headgear_id", ""))
+	if hg.is_empty() or _gm == null:
+		return
+	_gm.call("unlock_cosmetic", hg)
+
+func _job_matches(job_id: String) -> bool:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null:
+		return false
+	# 圖鑑已解鎖過該職業也算（成就永久，重置後不該失效）。
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("is_unlocked"):
+		if bool(codex.call("is_unlocked", "job:" + job_id)):
+			return true
+	return str(slime.get("job_id")) == job_id
+
+
+## 隱藏終極成就：【全能史萊姆大師】
+## 條件 = 三個職業圖鑑都解鎖 + 三個進階成就（不屈壁壘／災厄詠唱者／戰場工程師）。
+func _check_hidden() -> bool:
+	var target := "all_job_master"
+	if not achievements.has(target) or bool(unlocked.get(target, false)):
+		return false
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex == null:
+		return false
+	for job_id: String in ["knight", "mage", "artisan"]:
+		if not bool(codex.call("is_unlocked", "job:" + job_id)):
+			return false
+	for req: String in ["job_knight_100", "job_mage_500", "job_artisan_engineering"]:
+		if not is_unlocked(req):
+			return false
+	unlocked[target] = true
+	_grant_headgear(target)
+	achievement_unlocked.emit(target, (achievements[target] as Dictionary).get("badge", {}) as Dictionary)
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return true
 
 
 func is_unlocked(id: String) -> bool:
@@ -208,10 +274,111 @@ func get_stat_bonus(stat: String) -> float:
 	for achievement_id: String in equipped:
 		var a: Dictionary = achievements.get(achievement_id, {}) as Dictionary
 		var badge: Dictionary = a.get("badge", {}) as Dictionary
-		if str(badge.get("stat", "")) != stat:
+		var badge_stat := str(badge.get("stat", ""))
+		# all_stats（三冠王冠）對任何屬性查詢都給同一份加成。
+		if badge_stat != stat and badge_stat != "all_stats":
 			continue
 		total += float(badge.get("percent", 0.0))
 	return total
+
+
+## 永久特權（從已解鎖成就的 reward.perk 推導，不另外存檔）。
+## 目前使用：job_reset_half（重置職業半價）、backfield_2（後場 +2%）。
+func has_perk(perk_id: String) -> bool:
+	if perk_id.is_empty():
+		return false
+	for id: String in order:
+		if not is_unlocked(id):
+			continue
+		var a: Dictionary = achievements[id] as Dictionary
+		var reward: Dictionary = a.get("reward", {}) as Dictionary
+		if str(reward.get("perk", "")) == perk_id:
+			return true
+	return false
+
+
+## 永久屬性獎勵（reward.permanent）總和。例如見習鐵衛給 max_hp +50。
+func get_permanent_bonus() -> Dictionary:
+	var out: Dictionary = {}
+	for id: String in order:
+		if not is_unlocked(id):
+			continue
+		var a: Dictionary = achievements[id] as Dictionary
+		var reward: Dictionary = a.get("reward", {}) as Dictionary
+		var perm: Variant = reward.get("permanent", {})
+		if typeof(perm) != TYPE_DICTIONARY:
+			continue
+		for key: Variant in (perm as Dictionary).keys():
+			var k := str(key)
+			out[k] = float(out.get(k, 0.0)) + float((perm as Dictionary)[key])
+	return out
+
+
+## 已解鎖的頭飾外觀（給外觀頁）。
+func unlocked_headgears() -> Array[String]:
+	var out: Array[String] = []
+	for id: String in order:
+		if not is_unlocked(id):
+			continue
+		var a: Dictionary = achievements[id] as Dictionary
+		var reward: Dictionary = a.get("reward", {}) as Dictionary
+		# 回傳「外觀 id」而不是中文品名：佩戴要寫進 cosmetics.headwear_id，
+		# 兩邊字串不一致就會出現「已解鎖但戴不上」。
+		var hg := str(reward.get("headgear_id", ""))
+		if not hg.is_empty() and not out.has(hg):
+			out.append(hg)
+	return out
+
+
+## 領取成就獎勵（愛心幣／永久屬性／外觀）。徽章本身解鎖即可佩戴。
+## 一次性的獎勵要記錄，避免重複發（宣告在檔案上方）。
+func can_claim_reward(id: String) -> bool:
+	return is_unlocked(id) and not bool(claimed_rewards.get(id, false)) \
+		and not (achievements.get(id, {}) as Dictionary).get("reward", {}).is_empty() \
+		and not _is_badge_only(id)
+
+
+func _is_badge_only(id: String) -> bool:
+	var a: Dictionary = achievements.get(id, {}) as Dictionary
+	var reward: Dictionary = a.get("reward", {}) as Dictionary
+	# 只有 badge_gear 的獎勵不需要「領取」（徽章解鎖就可用）。
+	return reward.size() <= 1 and reward.has("badge_gear")
+
+
+func claim_reward(id: String) -> Dictionary:
+	if not is_unlocked(id):
+		return {"ok": false, "reason": "尚未完成"}
+	if bool(claimed_rewards.get(id, false)):
+		return {"ok": false, "reason": "已領取"}
+	var a: Dictionary = achievements.get(id, {}) as Dictionary
+	var reward: Dictionary = a.get("reward", {}) as Dictionary
+	if reward.is_empty() or _is_badge_only(id):
+		return {"ok": false, "reason": "這項沒有可領取的獎勵"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+
+	var granted: Dictionary = {}
+	var coins := int(reward.get("heart_coins", 0))
+	if coins > 0:
+		_gm.call("add_resource", "heart_coins", coins)
+		granted["heart_coins"] = coins
+	var perm: Variant = reward.get("permanent", {})
+	if typeof(perm) == TYPE_DICTIONARY and not (perm as Dictionary).is_empty():
+		_gm.call("add_permanent_stats", (perm as Dictionary).duplicate())
+		granted["permanent"] = (perm as Dictionary).duplicate()
+
+	claimed_rewards[id] = true
+	_gm.call("mark_dirty")
+	achievement_unlocked.emit(id, a.get("badge", {}) as Dictionary)
+	return {"ok": true, "granted": granted}
+
+
+## 職業里程碑計數：只在「當前職業符合」時累加，切職業不會清掉既有進度。
+func bump_job(metric: String, job_id: String, n: int = 1) -> bool:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null or str(slime.get("job_id")) != job_id:
+		return false
+	return bump(metric, n)
 
 
 ## 給各系統用的便利函式：回傳 1.0 + 加成（乘算倍率）。

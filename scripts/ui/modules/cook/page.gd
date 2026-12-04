@@ -14,12 +14,14 @@ var _recipe_box: VBoxContainer = null
 var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
 var _slot_info: Label = null
+var _collect_all_btn: Button = null
 var _expand_btn: Button = null
 ## 從突破料理「前往製作」跳過來時要高亮的食譜 id。
 ## 只影響下一次重建的外觀，重整後就清掉（避免每次進廚房都亮著）。
 var _highlight_recipe: String = ""
 ## recipe_id -> 卡片節點，供跳轉後捲到正確位置。
 var _recipe_card_nodes: Dictionary = {}
+var _recommended_id: String = ""
 
 
 func _build_body() -> void:
@@ -64,7 +66,20 @@ func _build_body() -> void:
 	_expand_btn.pressed.connect(_on_expand_slots)
 	expand_row.add_child(_expand_btn)
 
-	content().add_child(UIStyle.label("配方", 32, UIStyle.TEXT_MUTED))
+	# 配方標題列 +「一鍵收成全部」：多鍋同時好時，一顆鍵比逐格點快得多。
+	var recipe_head := HBoxContainer.new()
+	recipe_head.add_theme_constant_override("separation", 10)
+	content().add_child(recipe_head)
+
+	var recipe_title := UIStyle.label("配方", 32, UIStyle.TEXT_MUTED)
+	recipe_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	recipe_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	recipe_head.add_child(recipe_title)
+
+	_collect_all_btn = UIStyle.button("一鍵收成全部", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
+	_collect_all_btn.custom_minimum_size = Vector2(240, 72)
+	_collect_all_btn.pressed.connect(_on_collect_all)
+	recipe_head.add_child(_collect_all_btn)
 
 	# 整頁捲動就好：卡片內再嵌一層 ScrollContainer 會讓內層高度塌掉，
 	# 擴充列被裁在卡片邊界外（實際踩過的畫面）。
@@ -451,6 +466,11 @@ func _on_slot_action(slot_index: int) -> void:
 		toast("收進食物欄：%s ×%d（到史萊姆頁餵食）" % [
 			str(recipe.get("name", "料理")), int(report.get("count", 1)),
 		])
+		# 收成回饋：金色跳字寫「收了幾份」，玩家才知道這一鍋的成果。
+		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+		FloatingText.spawn_center_top(shell,
+			"%s ×%d" % [str(recipe.get("name", "料理")), int(report.get("count", 1))],
+			UIStyle.GOLD)
 		return
 
 	var modal := CookingSlotModal.new()
@@ -485,6 +505,7 @@ func _rebuild_recipes() -> void:
 		return
 
 	var free_slot := _find_free_slot()
+	_recommended_id = str(_cooking.call("recommended_recipe")) if _cooking.has_method("recommended_recipe") else ""
 	var ids: Array = _cooking.call("get_unlocked_recipe_ids")
 	var all_order: Array = _cooking.get("recipe_order")
 
@@ -494,6 +515,8 @@ func _rebuild_recipes() -> void:
 			continue
 		var unlocked := ids.has(recipe_id)
 		var card := _build_recipe_card(recipe_id, recipe, unlocked, free_slot)
+		if recipe_id == _recommended_id:
+			card.add_child(_recommend_badge())
 		_recipe_box.add_child(card)
 		_recipe_card_nodes[recipe_id] = card
 
@@ -552,6 +575,35 @@ func _build_recipe_card(
 		detail_text += "　·　Lv.%d" % int(_cooking.call("get_recipe_level", recipe_id))
 	info.add_child(UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED))
 
+	# 戰力預估：玩家最想知道「這一鍋煮完我會不會打得過下一關」。
+	if unlocked:
+		var pw: Dictionary = _cooking.call("preview_power", recipe_id) as Dictionary
+		var now_p := float(pw.get("now", 0.0))
+		var after_p := float(pw.get("after", 0.0))
+		var delta := float(pw.get("delta", 0.0))
+		var power_text := "完成後預估戰力：%s → %s（+%s）" % [
+			UIStyle.fmt_num(int(round(now_p))),
+			UIStyle.fmt_num(int(round(after_p))),
+			UIStyle.fmt_num(int(round(delta))),
+		]
+		var power_label := UIStyle.label(power_text, 22, UIStyle.MINT)
+		power_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(power_label)
+
+		# 熟練度還要幾次才升級（owner 要求寫「距離下級還差 X 次」）。
+		var lv := int(_cooking.call("get_recipe_level", recipe_id))
+		var mx := int(_cooking.get("recipe_max_level"))
+		var mastery := int(_cooking.call("get_recipe_mastery", recipe_id))
+		var need := int(_cooking.call("get_mastery_need", recipe_id))
+		var lv_text := ""
+		if lv >= mx:
+			lv_text = "Lv.%d（已滿級）" % lv
+		elif need > 0:
+			lv_text = "Lv.%d（距離下級還差 %d 次）" % [lv, maxi(0, need - mastery)]
+		else:
+			lv_text = "Lv.%d" % lv
+		info.add_child(UIStyle.label(lv_text, 22, UIStyle.TEXT_MUTED))
+
 	# 配方升級進度：幾份 / 下一級要幾份。
 	# 玩家最常問的就是「我還要煮幾份才會升級」，直接畫成條比藏在彈窗好。
 	if unlocked:
@@ -609,6 +661,45 @@ func _build_recipe_card(
 	row.add_child(btn)
 
 	return card
+
+
+## 「推薦」小標籤：貼在卡片右上角。
+## 用 Control 疊上去而不是塞進 HBox，才不會把右邊那顆烹飪鍵往下擠。
+func _recommend_badge() -> Control:
+	var wrap := Control.new()
+	wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.offset_left = -120
+	wrap.offset_right = -8
+	wrap.offset_top = 8
+	wrap.custom_minimum_size = Vector2(112, 40)
+
+	var badge := PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	badge.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 12))
+	wrap.add_child(badge)
+
+	var label := UIStyle.label("推薦", 22, UIStyle.TEXT_DARK)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(label)
+	return wrap
+
+
+## 一鍵收成：全部完成的欄位一次收進食物欄。
+func _on_collect_all() -> void:
+	if _cooking == null:
+		return
+	var result: Dictionary = _cooking.call("collect_all_to_stock") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "沒有煮好的料理")))
+		return
+	toast("收進食物欄：%s" % str(result.get("summary", "")))
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	FloatingText.spawn_center_top(shell, "收成 ×%d" % int(result.get("count", 0)), UIStyle.GOLD)
+	_refresh()
 
 
 ## 熟練度進度條：本級已做 / 需要量。滿級與卡突破節點各有不同文案。

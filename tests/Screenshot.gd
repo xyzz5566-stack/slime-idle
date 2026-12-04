@@ -17,9 +17,12 @@ var _modal_arg := ""    ## --modal=mining_help|fishing_help：開對應的 ? 說
 var _feed_arg := ""
 var _recipe_level := 0
 var _cooked_arg := ""
+var _jobach_arg := ""
+var _jobach_anchor := ""   ## --jobach=demo：解鎖職業里程碑成就，驗證領取鍵
 var _badges_arg := ""    ## --badges=demo：解鎖並裝備幾枚徽章，驗證展示槽與排行榜小圓片
 var _stock_arg := ""     ## --stock=id:count,...：塞料理庫存，驗證食物欄
 var _drain_arg := ""
+var _codex_arg := ""   ## --codex=jobs,knight|all：預先解鎖圖鑑條目
 var _jump_arg := ""      ## --jump=recipe_id：模擬「前往製作」跳轉（驗高亮與解鎖說明）
 var ui: Control = null
 
@@ -56,10 +59,18 @@ func _ready() -> void:
 			_picker_arg = arg.substr(9)
 		elif arg.begins_with("--modal="):
 			_modal_arg = arg.substr(8)
+		elif arg.begins_with("--jobach="):
+			_jobach_arg = arg.substr(9)
+			# --jobach=demo:mid → 捲到中段（驗證 Lv.5 三連那一區）。
+			if _jobach_arg.begins_with("demo:"):
+				_jobach_anchor = _jobach_arg.substr(5)
+				_jobach_arg = "demo"
 		elif arg.begins_with("--badges="):
 			_badges_arg = arg.substr(9)
 		elif arg.begins_with("--stock="):
 			_stock_arg = arg.substr(8)
+		elif arg.begins_with("--codex="):
+			_codex_arg = arg.substr(8)
 		elif arg.begins_with("--jump="):
 			_jump_arg = arg.substr(7)
 		elif arg.begins_with("--drain="):
@@ -109,6 +120,29 @@ func _ready() -> void:
 			gm_res.emit_signal("inventory_changed", inv)
 			for _i3 in range(3):
 				await get_tree().process_frame
+
+	# --codex=...：先解鎖圖鑑條目（要在頁面建立前套用，列表才會亮）。
+	if _codex_arg != "":
+		_apply_codex(_codex_arg)
+		for _icx in range(2):
+			await get_tree().process_frame
+
+	# --jobach=demo：解鎖職業里程碑（含頭飾獎勵），驗證「領取」鍵與獎勵文字。
+	if _jobach_arg == "demo":
+		var slime_a := get_node_or_null("/root/SlimeLevelSystem")
+		if slime_a != null:
+			# 用 job_history 讓圖鑑認得這個職業（職業解鎖是永久的）。
+			slime_a.set("job_id", "knight")
+			var hist: Array = (slime_a.get("job_history") as Array).duplicate()
+			if not hist.has("knight"):
+				hist.append("knight")
+			slime_a.set("job_history", hist)
+		var ach_a := get_node_or_null("/root/AchievementSystem")
+		if ach_a != null:
+			ach_a.call("bump", "job_knight_wins", 5, true)
+			ach_a.call("bump", "knight_guard_triggered", 100, true)
+		for _ija in range(3):
+			await get_tree().process_frame
 
 	# --badges=demo：直接解鎖並裝備前三枚徽章（驗證展示槽／排行榜小圓片）。
 	if _badges_arg == "demo":
@@ -270,12 +304,28 @@ func _ready() -> void:
 			for _irl in range(6):
 				await get_tree().process_frame
 			path = ""
+		elif _modal_arg == "badges":
+			var bm: Control = load("res://scripts/ui/modals/BadgeShelfModal.gd").new()
+			ui.call("show_modal", bm)
+			for _ibm in range(6):
+				await get_tree().process_frame
+			path = ""
 		elif _modal_arg == "achievements":
 			# 驗證成就清單的版面（徽章方塊／進度條／裝備鍵）。
 			var ach_modal: Control = load("res://scripts/ui/modals/AchievementsModal.gd").new()
 			ui.call("show_modal", ach_modal)
 			for _ia in range(6):
 				await get_tree().process_frame
+			# 職業里程碑在清單最後，捲到底才看得到「領取」鍵。
+			if not _jobach_arg.is_empty():
+				var ach_scroll := _find_scroll(ach_modal)
+				var pos := 100000
+				if _jobach_anchor == "mid":
+					pos = 1900
+				for _isa in range(4):
+					if ach_scroll != null:
+						ach_scroll.set_deferred("scroll_vertical", pos)
+					await get_tree().process_frame
 			path = ""
 		if not path.is_empty() and ResourceLoader.exists(path):
 			var help_modal: Control = load(path).new()
@@ -305,6 +355,17 @@ func _ready() -> void:
 ## 只捲「看得到」的捲動區：雙頁模組（掛機／玩法）兩頁都建在樹上，
 ## 沒顯示的那一頁 size 是 0，先撞到它就會捲錯（實際踩過：拍掛機頁時捲到底
 ## 的其實是隱藏的玩法頁，畫面看起來完全沒動）。
+## 找出節點底下第一個 ScrollContainer（彈窗內容用）。
+func _find_scroll(node: Node) -> ScrollContainer:
+	for child: Node in node.get_children():
+		if child is ScrollContainer:
+			return child as ScrollContainer
+		var deeper := _find_scroll(child)
+		if deeper != null:
+			return deeper
+	return null
+
+
 func _scroll_page(node: Node, mode: String) -> bool:
 	var hit := false
 	for child in node.get_children():
@@ -344,6 +405,23 @@ func _apply_stats(spec: String) -> void:
 		gm.base_stats[keys[i]] = float(parts[i])
 	if gm.has_method("mark_dirty"):
 		gm.call("mark_dirty")
+
+
+## 預先解鎖圖鑑條目（截圖用）：不做真實轉職流程，直接寫 CodexSystem 的解鎖表。
+func _apply_codex(spec: String) -> void:
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex == null:
+		return
+	var unlocked: Dictionary = codex.get("unlocked") as Dictionary
+	if spec == "all":
+		for section: Variant in ["jobs", "skills", "recipes", "gathering"]:
+			for entry: Dictionary in (codex.call("entries_of", str(section)) as Array):
+				unlocked[str(entry.get("id", ""))] = true
+	else:
+		for part: Variant in spec.split(","):
+			unlocked[str(part)] = true
+	codex.call("refresh")
+	codex.emit_signal("codex_changed")
 
 
 func _apply_progress(cleared_index: int) -> void:

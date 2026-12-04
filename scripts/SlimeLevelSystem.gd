@@ -23,9 +23,14 @@ signal breakthrough_done(level: int, reward: Dictionary)
 signal breakthrough_preview_changed(info: Dictionary)
 signal shape_changed(scale: float, weight_kg: float, shape_exp: float)
 signal looks_changed(looks: Array)
+signal job_changed(job_id: String)
+signal job_prompt_requested()
+signal run_skills_changed(skills: Dictionary)
 
 const CONFIG_PATH: String = "res://data/slime_level.json"
 const SAVE_SECTION_ID: String = "slime_level"
+## 轉職資料（Lv.10 突破後解鎖）。職業本身不改存檔結構，只多一個 job_id。
+const JOBS_PATH: String = "res://data/jobs.json"
 
 var level: int = 1
 var exp: int = 0
@@ -41,6 +46,27 @@ var breakthroughs: Array[Dictionary] = []
 var claimed: Dictionary = {}
 ## 突破累積的永久屬性加成。
 var bonus_stats: Dictionary = {}
+
+## --- 轉職（Lv.10 突破後）-----------------------------------------------------
+## "none" = 未轉職。只存 id，數值一律從 data/jobs.json 現查，
+## 這樣調平衡不必改存檔，也不會出現「舊存檔帶著舊倍率」的鬼故事。
+var job_id: String = "none"
+## 曾經轉職過的職業（圖鑑永久解鎖靠這份）。重置職業不會刪，
+## 這正是 owner 要求的「重置絕不清圖鑑」的資料基礎。
+var job_history: Array[String] = []
+var jobs: Dictionary = {}          ## id -> 職業設定
+var job_order: Array[String] = []
+var job_unlock_level: int = 10
+var job_reset_cost: int = 50
+var skill_max_level: int = 5
+var draft_choices: int = 3
+var job_weight_bonus: float = 0.4
+## 已經選過職業、該次的轉職彈窗要不要彈。存檔會記，避免每次登入都擋畫面。
+var job_prompt_pending: bool = false
+## 本場戰鬥抽到的技能等級：skill_id -> level（1..5）。戰鬥結束清空。
+var run_skills: Dictionary = {}
+
+var _rng := RandomNumberGenerator.new()
 
 ## --- 體型成長 ---------------------------------------------------------------
 ## 立繪放大倍率 = 1.0 + 等級貢獻 + 餵食經驗貢獻，上限 scale_max。
@@ -61,8 +87,10 @@ var _config_loaded: bool = false
 
 
 func _ready() -> void:
+	_rng.randomize()
 	_gm = get_node_or_null("/root/GameManager")
 	_load_config()
+	_load_jobs()
 	if _gm != null:
 		if _gm.has_signal("game_loaded"):
 			_gm.connect("game_loaded", Callable(self, "_on_game_loaded"))
@@ -71,6 +99,43 @@ func _ready() -> void:
 		# GameManager 若已載入完（正常開機順序），先還原一次。
 		if _gm.has_method("is_save_loaded") and bool(_gm.call("is_save_loaded")):
 			_restore_from_save()
+
+
+## 讀 data/jobs.json。讀不到就讓 jobs 維持空：所有職業查詢都會安全回空值，
+## 遊戲其餘部分照常運作（寧可沒轉職，也不要整個存檔載不進來）。
+func _load_jobs() -> void:
+	jobs.clear()
+	job_order.clear()
+	if not FileAccess.file_exists(JOBS_PATH):
+		push_warning("SlimeLevelSystem: 找不到 %s，轉職功能停用" % JOBS_PATH)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(JOBS_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("SlimeLevelSystem: %s 解析失敗" % JOBS_PATH)
+		return
+	var data: Dictionary = parsed
+
+	var rules: Variant = data.get("_rules", {})
+	if typeof(rules) == TYPE_DICTIONARY:
+		var r: Dictionary = rules as Dictionary
+		job_unlock_level = maxi(1, int(_num(r, "unlock_level", float(job_unlock_level))))
+		job_reset_cost = maxi(0, int(_num(r, "reset_cost_hearts", float(job_reset_cost))))
+		skill_max_level = maxi(1, int(_num(r, "skill_max_level", float(skill_max_level))))
+		draft_choices = maxi(1, int(_num(r, "draft_choices", float(draft_choices))))
+		job_weight_bonus = maxf(0.0, _num(r, "job_weight_bonus", job_weight_bonus))
+
+	var list: Variant = data.get("jobs", [])
+	if typeof(list) != TYPE_ARRAY:
+		return
+	for item: Variant in list:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var job: Dictionary = item as Dictionary
+		var jid := str(job.get("id", ""))
+		if jid.is_empty() or jobs.has(jid):
+			continue
+		jobs[jid] = job.duplicate(true)
+		job_order.append(jid)
 
 
 func _load_config() -> void:
@@ -182,6 +247,13 @@ func exp_to_next() -> int:
 func add_battle_exp(source: String = "battle", multiplier: float = 1.0) -> Dictionary:
 	var gain := per_battle_win if source != "sweep" else per_battle_sweep
 	gain = int(round(float(gain) * maxf(0.0, multiplier)))
+	# 圖鑑套裝【全職制霸】：戰鬥經驗 +10%。
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex != null and codex.has_method("get_stat_modifiers"):
+		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+		var exp_pct := _num(cm, "battle_exp_percent", 0.0)
+		if exp_pct > 0.0:
+			gain = int(round(float(gain) * (1.0 + exp_pct)))
 	if gain <= 0:
 		return {"ok": false, "reason": "沒有經驗"}
 	return add_exp(gain)
@@ -348,16 +420,401 @@ func do_breakthrough() -> Dictionary:
 		looks.append(look)
 		looks_changed.emit(looks.duplicate())
 
-	_dirty()
+	# Lv.10 大突破完成 → 該問轉職了。旗標存檔，重登不會重複問，
+	# 但還沒選職業時主頁會一直掛著「選擇職業」提示（不會消失無蹤）。
+	if need_level == job_unlock_level and not has_job():
+		job_prompt_pending = true
+		_dirty()
+
 	_apply_bonus_to_gm()
 	_refresh_preview()
 	breakthrough_done.emit(need_level, reward.duplicate(true))
-	return {"ok": true, "level": need_level, "reward": reward}
+	# 讓 UI 在同一幀就知道「該彈轉職視窗了」，不必自己去輪詢旗標。
+	if job_prompt_pending:
+		job_prompt_requested.emit()
+	return {"ok": true, "level": need_level, "reward": reward, "job_prompt": job_prompt_pending}
 
 
 ## 突破累積的永久屬性（GameManager 會疊進戰鬥屬性）。
 func get_breakthrough_bonus() -> Dictionary:
 	return bonus_stats.duplicate(true)
+
+
+# ============================================================================
+# 轉職（Lv.10 突破）
+# ============================================================================
+
+func get_job(job_id_filter: String = "") -> Dictionary:
+	var jid := job_id_filter if not job_id_filter.is_empty() else job_id
+	var job: Variant = jobs.get(jid, {})
+	if typeof(job) != TYPE_DICTIONARY:
+		return {}
+	return (job as Dictionary).duplicate(true)
+
+
+func get_jobs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for jid: String in job_order:
+		var job: Variant = jobs.get(jid, {})
+		if typeof(job) == TYPE_DICTIONARY:
+			out.append((job as Dictionary).duplicate(true))
+	return out
+
+
+func has_job() -> bool:
+	return job_id != "none" and jobs.has(job_id)
+
+
+## 能不能轉職：要過 Lv.10 那道突破，而且目前還是 none。
+func can_choose_job() -> Dictionary:
+	if has_job():
+		return {"ok": false, "reason": "已經轉職過了"}
+	if level < job_unlock_level:
+		return {"ok": false, "reason": "需要 Lv.%d" % job_unlock_level}
+	if not bool(claimed.get(job_unlock_level, false)):
+		return {"ok": false, "reason": "需要先完成 Lv.%d 突破" % job_unlock_level}
+	if jobs.is_empty():
+		return {"ok": false, "reason": "職業資料未載入"}
+	return {"ok": true, "reason": ""}
+
+
+## 選職業。數值不寫進角色身上，只換 job_id：
+## 屬性一律由 GameManager.get_player_combat_stats() 現查職業被動，
+## 這樣切職業／重置都不會出現「加兩次」或「沒清掉」的疊加問題。
+func choose_job(new_job_id: String) -> Dictionary:
+	if not jobs.has(new_job_id):
+		return {"ok": false, "reason": "沒有這個職業"}
+	var gate := can_choose_job()
+	# 重置後是「none → 新職業」，同樣走這條；已轉職時只有 reset_job 能換。
+	if not bool(gate.get("ok", false)):
+		return {"ok": false, "reason": str(gate.get("reason", "現在不能轉職"))}
+
+	job_id = new_job_id
+	if not job_history.has(new_job_id):
+		job_history.append(new_job_id)
+	job_prompt_pending = false
+	_apply_bonus_to_gm()
+	if _gm != null:
+		_gm.call("mark_dirty")
+	job_changed.emit(job_id)
+	return {"ok": true, "job_id": job_id, "job": get_job()}
+
+
+## 重置職業：扣愛心幣後把 job_id 設回 none，等玩家重新選。
+## 這裡不直接開彈窗（那是 UI 的事），只回結果讓 UI 接著開。
+func reset_job() -> Dictionary:
+	if not has_job():
+		return {"ok": false, "reason": "目前沒有職業可重置"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var cost := effective_reset_cost()
+	if not bool(_gm.call("has_resources", {"heart_coins": cost})):
+		return {"ok": false, "reason": "愛心幣不足（需要 %d）" % cost}
+	if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+		return {"ok": false, "reason": "扣款失敗"}
+
+	job_id = "none"
+	_apply_bonus_to_gm()
+	_gm.call("mark_dirty")
+	job_changed.emit(job_id)
+	return {"ok": true, "spent": cost}
+
+
+# ----------------------------------------------------------------------------
+# 戰鬥三選一技能池（肉鴿式，單場內升級）
+# ----------------------------------------------------------------------------
+
+## 抽出本次升級的候選技能（1～3 個）。
+## 規則：
+##   - 已在場上的技能再抽到 → 自動 +1 級（由 pick_skill 處理）
+##   - 已滿級（skill_max_level）的不再出現
+##   - 當前職業的 3 個專屬技能權重 ×(1 + job_weight_bonus)
+func draft_skills(count: int = -1) -> Array[Dictionary]:
+	var pool := _skill_pool()
+	if pool.is_empty():
+		return []
+	var want := count if count > 0 else draft_choices
+	var picked: Array[Dictionary] = []
+
+	# 用「複製一份權重表、抽掉就刪」的方式做無重複加權抽樣，
+	# 比「抽到重複就重抽」穩定：池子很小時後者會退化成無限迴圈。
+	var weights: Dictionary = {}
+	for entry: Dictionary in pool:
+		var sid := str(entry.get("id", ""))
+		var lvl := int(run_skills.get(sid, 0))
+		if lvl >= skill_max_level:
+			continue
+		weights[sid] = float(entry.get("weight", 1.0))
+
+	while picked.size() < want and not weights.is_empty():
+		var total := 0.0
+		for key: Variant in weights.keys():
+			total += float(weights[key])
+		if total <= 0.0:
+			break
+		var roll := _rng.randf() * total
+		var chosen := ""
+		for key: Variant in weights.keys():
+			roll -= float(weights[key])
+			if roll <= 0.0:
+				chosen = str(key)
+				break
+		if chosen.is_empty():
+			# 浮點誤差導致沒取到：退而拿最後一個，避免卡住。
+			chosen = str(weights.keys()[weights.size() - 1])
+		weights.erase(chosen)
+
+		var entry := _skill_entry(chosen)
+		if entry.is_empty():
+			continue
+		var next_level := int(run_skills.get(chosen, 0)) + 1
+		picked.append({
+			"id": chosen,
+			"name": str(entry.get("name", chosen)),
+			"tag": str(entry.get("tag", "")),
+			"desc": str(entry.get("desc", "")),
+			"job_id": str(entry.get("job_id", "")),
+			"level": mini(next_level, skill_max_level),
+			"is_new": next_level == 1,
+			"is_job_skill": not str(entry.get("job_id", "")).is_empty() 				and str(entry.get("job_id", "")) == job_id,
+			"levels": (entry.get("levels", []) as Array).duplicate(true),
+		})
+	return picked
+
+
+## 選一個技能：沒學過 → Lv.1；學過 → +1（上限 skill_max_level）。
+func pick_skill(skill_id: String) -> Dictionary:
+	if skill_id.is_empty():
+		return {"ok": false, "reason": "沒有指定技能"}
+	var entry := _skill_entry(skill_id)
+	if entry.is_empty():
+		return {"ok": false, "reason": "沒有這個技能"}
+	var current := int(run_skills.get(skill_id, 0))
+	if current >= skill_max_level:
+		return {"ok": false, "reason": "已滿級", "level": current}
+	run_skills[skill_id] = current + 1
+	run_skills_changed.emit(run_skills.duplicate(true))
+	return {"ok": true, "id": skill_id, "level": current + 1}
+
+
+## 本場已學技能的完整數值（給 UI 顯示與戰鬥折算用）。
+func get_run_skills() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for sid: Variant in run_skills.keys():
+		var id := str(sid)
+		var entry := _skill_entry(id)
+		if entry.is_empty():
+			continue
+		var lvl := clampi(int(run_skills[id]), 1, skill_max_level)
+		var levels: Array = entry.get("levels", []) as Array
+		var data: Dictionary = {}
+		if lvl - 1 < levels.size() and typeof(levels[lvl - 1]) == TYPE_DICTIONARY:
+			data = (levels[lvl - 1] as Dictionary).duplicate(true)
+		out.append({
+			"id": id,
+			"name": str(entry.get("name", id)),
+			"tag": str(entry.get("tag", "")),
+			"job_id": str(entry.get("job_id", "")),
+			"level": lvl,
+			"max_level": skill_max_level,
+			"data": data,
+		})
+	return out
+
+
+## 本場技能折算成戰鬥數值。現有戰鬥是「逐秒模擬、以 DPS 為主」的模型，
+## 沒有實體彈道與敵人座標，所以這裡把每個技能的實際效果換算成等效的
+## DPS／減傷／攻速／掉落倍率：
+##   dps        每秒額外傷害（以攻擊力倍率表示，最後乘上 atk）
+##   damage_reduction  等效減傷（冰緩、擊退、暈眩換算）
+##   atk_speed  攻速加成（含金幣光環）
+##   loot_mult  掉落倍率（含煉金賞金）
+## 這樣技能在戰鬥裡「真的有作用」，而不是只躺在面板上。
+func get_run_skill_modifiers(atk: float = 0.0, atk_speed: float = 1.0) -> Dictionary:
+	var out: Dictionary = {
+		"dps_bonus": 0.0,
+		"damage_reduction": 0.0,
+		"atk_speed_percent": 0.0,
+		"loot_mult": 1.0,
+		"lifesteal_percent": 0.0,
+	}
+	if run_skills.is_empty():
+		return out
+
+	# 魔力共鳴：元素技能冷卻 −15%、元素傷害 +20%。只有法師吃到。
+	var mods := get_job_modifiers()
+	var elem_bonus := 1.0 + maxf(0.0, _num(mods, "element_damage_percent", 0.0))
+	var cdr := clampf(_num(mods, "cooldown_reduction", 0.0), 0.0, 0.9)
+	var attack := maxf(0.001, atk if atk > 0.0 else 1.0)
+	var speed := maxf(0.01, atk_speed)
+
+	for item: Dictionary in get_run_skills():
+		var data: Dictionary = item.get("data", {}) as Dictionary
+		var lvl := int(item.get("level", 1))
+		var raw_id := str(item.get("id", ""))
+
+		match raw_id:
+			"spinning_shield":
+				# 盾牌環繞：每 0.5 秒一次接觸傷害 × 盾牌數量。
+				var shields := float(_num(data, "shields", 1.0))
+				var pct := _num(data, "atk_percent", 0.6)
+				out["dps_bonus"] += float(_num(data, "shields", 1.0)) * pct * 2.0
+				out["damage_reduction"] = minf(0.4,
+					_read_num(out, "damage_reduction") + 0.03 * shields)
+			"thorns_nova":
+				var pct2 := _num(data, "atk_percent", 0.8) * elem_bonus
+				var cd := maxf(0.2, _num(data, "cooldown", 1.5) * (1.0 - cdr))
+				out["dps_bonus"] += pct2 / cd
+				if _num(data, "stun", 0.0) > 0.0:
+					out["damage_reduction"] = minf(0.5,
+						_read_num(out, "damage_reduction") + 0.05)
+			"vampiric_cleave":
+				var pct3 := _num(data, "atk_percent", 1.5)
+				var itv := maxf(0.2, _num(data, "interval", 3.5))
+				out["dps_bonus"] += pct3 / itv
+				out["lifesteal_percent"] = _read_num(out, "lifesteal_percent") 					+ _num(data, "heal_percent", 0.015)
+			"chain_lightning":
+				# 每 3 次普攻一發，彈跳次數 × 每次傷害。
+				var bounces := float(_num(data, "bounces", 3.0))
+				var per := _num(data, "atk_percent", 0.9) * elem_bonus
+				out["dps_bonus"] += bounces * per * speed / 3.0
+			"frost_nova":
+				var pct4 := _num(data, "atk_percent", 1.2) * elem_bonus
+				var cd2 := maxf(0.2, _num(data, "cooldown", 6.0) * (1.0 - cdr))
+				out["dps_bonus"] += pct4 / cd2
+				# 減速 → 敵人打得更慢 → 等效減傷。
+				out["damage_reduction"] = minf(0.5,
+					_read_num(out, "damage_reduction") + _num(data, "slow", 0.3) * 0.2)
+			"explosive_fireball", "time_bomb", "auto_turret":
+				var pct5 := _num(data, "atk_percent", 1.4) * elem_bonus
+				var cd3 := maxf(0.2, _num(data, "cooldown", 3.0) * (1.0 - cdr))
+				if raw_id == "time_bomb":
+					cd3 = maxf(0.2, _num(data, "interval", 4.0))
+					pct5 *= float(_num(data, "bombs", 1.0))
+				elif raw_id == "auto_turret":
+					# 砲台：數量 × 射速 × 每發傷害。
+					out["dps_bonus"] += float(_num(data, "turrets", 1.0)) 						* _num(data, "rate", 2.0) * pct5
+					continue
+				out["dps_bonus"] += pct5 / cd3
+			"alchemy_bounty":
+				out["atk_speed_percent"] = _read_num(out, "atk_speed_percent") 					+ _num(data, "atk_speed", 0.0)
+				out["loot_mult"] *= 1.0 + _num(data, "drop_bonus", 0.0)
+			_:
+				pass
+	return out
+
+
+func _read_num(source: Dictionary, key: String, fallback: float = 0.0) -> float:
+	return _num(source, key, fallback)
+
+
+func clear_run_skills() -> void:
+	if run_skills.is_empty():
+		return
+	run_skills.clear()
+	run_skills_changed.emit({})
+
+
+## 攤平成一份 {id: {..., weight}}，附上職業標記與最終權重。
+func _skill_pool() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in _skill_entries():
+		var sid := str(entry.get("id", ""))
+		if sid.is_empty():
+			continue
+		var owner_job := str(entry.get("job_id", ""))
+		var weight := 1.0
+		# 只有「當前職業」的專屬技能吃加成；其他職業的技能仍抽得到，
+		# 但維持 1.0 權重（owner 明確要求「流派混搭可以，但不該被主導」）。
+		if not owner_job.is_empty() and owner_job == job_id:
+			weight *= (1.0 + job_weight_bonus)
+		var copy := entry.duplicate(true)
+		copy["weight"] = weight
+		out.append(copy)
+	return out
+
+
+func _skill_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for jid: String in job_order:
+		var job: Variant = jobs.get(jid, {})
+		if typeof(job) != TYPE_DICTIONARY:
+			continue
+		var skills: Variant = (job as Dictionary).get("skills", [])
+		if typeof(skills) != TYPE_ARRAY:
+			continue
+		for item: Variant in (skills as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = (item as Dictionary).duplicate(true)
+			entry["job_id"] = jid
+			out.append(entry)
+	return out
+
+
+func _skill_entry(skill_id: String) -> Dictionary:
+	for entry: Dictionary in _skill_entries():
+		if str(entry.get("id", "")) == skill_id:
+			return entry
+	return {}
+
+
+## 重置費用（實際要扣的金額）。成就「三冠王冠」會永久減半，
+## UI 與扣款都必須呼叫這支，否則按鈕顯示 50 實際扣 25 會被告。
+func effective_reset_cost() -> int:
+	var base := job_reset_cost
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null and ach.has_method("has_perk"):
+		if bool(ach.call("has_perk", "job_reset_half")):
+			return int(ceil(float(base) * 0.5))
+	return base
+
+
+## 後場產出倍率（冒險工匠的尋寶直覺）。三系統共用這一個函式，
+## 不各自複製一份判斷，才不會哪天改平衡只改到一半。
+func get_backfield_mult() -> float:
+	var mods := get_job_modifiers()
+	var mult := 1.0 + maxf(0.0, _num(mods, "backfield_percent", 0.0))
+	# 成就【機械新星】永久後場 +2%。
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if ach != null and ach.has_method("has_perk") and bool(ach.call("has_perk", "backfield_2")):
+		mult += 0.02
+	return mult
+
+
+## 職業被動 → 屬性換算。這是唯一入口：GameManager 呼叫，UI 不自己算。
+## 回傳 {max_hp_percent, battle_material_percent, backfield_percent,
+##       cooldown_reduction, element_damage_percent, shield: {...}}
+func get_job_modifiers() -> Dictionary:
+	var out: Dictionary = {
+		"max_hp_percent": 0.0,
+		"battle_material_percent": 0.0,
+		"backfield_percent": 0.0,
+		"cooldown_reduction": 0.0,
+		"element_damage_percent": 0.0,
+		"shield": {},
+	}
+	if not has_job():
+		return out
+	var passive: Variant = (jobs[job_id] as Dictionary).get("passive", {})
+	if typeof(passive) != TYPE_DICTIONARY:
+		return out
+	var p: Dictionary = passive as Dictionary
+
+	out["max_hp_percent"] = maxf(0.0, _num(p, "max_hp_percent", 0.0))
+	out["battle_material_percent"] = maxf(0.0, _num(p, "battle_material_percent", 0.0))
+	out["backfield_percent"] = maxf(0.0, _num(p, "backfield_percent", 0.0))
+	out["cooldown_reduction"] = clampf(_num(p, "cooldown_reduction", 0.0), 0.0, 0.9)
+	out["element_damage_percent"] = maxf(0.0, _num(p, "element_damage_percent", 0.0))
+
+	var chance := _num(p, "shield_chance", 0.0)
+	if chance > 0.0:
+		out["shield"] = {
+			"chance": clampf(chance, 0.0, 1.0),
+			"percent": maxf(0.0, _num(p, "shield_percent", 0.0)),
+			"cooldown": maxf(0.0, _num(p, "shield_cooldown", 0.0)),
+		}
+	return out
 
 
 func _apply_bonus_to_gm() -> void:
@@ -543,6 +1000,23 @@ func _restore_from_save() -> void:
 		for key: Variant in (raw_bonus as Dictionary).keys():
 			bonus_stats[str(key)] = _num(raw_bonus, key, 0.0)
 
+	# 職業：存檔只信「這個 id 還在資料檔裡」，否則退回 none。
+	# 舊存檔沒有這個欄位 → none，玩家下次突破 Lv.10 才會被問。
+	var saved_job := str(section.get("job_id", "none"))
+	job_id = saved_job if jobs.has(saved_job) else "none"
+	job_history.clear()
+	var raw_history: Variant = section.get("job_history", [])
+	if typeof(raw_history) == TYPE_ARRAY:
+		for item: Variant in (raw_history as Array):
+			var hid := str(item)
+			if jobs.has(hid) and not job_history.has(hid):
+				job_history.append(hid)
+	# 舊存檔沒有歷史欄位：至少把「現在的職業」補進去，不讓圖鑑突然變空。
+	if job_id != "none" and not job_history.has(job_id):
+		job_history.append(job_id)
+	job_prompt_pending = bool(section.get("job_prompt_pending", false)) and job_id == "none"
+	run_skills.clear()
+
 	shape_exp = clampf(_num(section, "shape_exp", 0.0), 0.0, shape_exp_full)
 	looks.clear()
 	var raw_looks: Variant = section.get("looks", [])
@@ -568,6 +1042,9 @@ func _push_save_section() -> void:
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
 		"level": level,
 		"exp": exp,
+		"job_id": job_id,
+		"job_history": job_history.duplicate(),
+		"job_prompt_pending": job_prompt_pending,
 		"claimed": claimed_list,
 		"bonus": bonus_stats.duplicate(true),
 		"shape_exp": shape_exp,

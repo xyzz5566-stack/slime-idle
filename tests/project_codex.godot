@@ -1,0 +1,52 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="SlimeTestCodex"
+run/main_scene="res://tests/MainCodex.tscn"
+config/features=PackedStringArray("4.5", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+ResourceDB="*res://scripts/ResourceDB.gd"
+RareDropTable="*res://scripts/RareDropTable.gd"
+GameManager="*res://scripts/GameManager.gd"
+MineData="*res://scripts/MineData.gd"
+TimerData="*res://scripts/TimerData.gd"
+SlimeLevelSystem="*res://scripts/SlimeLevelSystem.gd"
+StageSystem="*res://scripts/StageSystem.gd"
+CookingSystem="*res://scripts/CookingSystem.gd"
+BattleSystem="*res://scripts/BattleSystem.gd"
+MiningSystem="*res://scripts/MiningSystem.gd"
+FishingSystem="*res://scripts/FishingSystem.gd"
+HomesteadSystem="*res://scripts/HomesteadSystem.gd"
+TerritorySystem="*res://scripts/TerritorySystem.gd"
+DailySystem="*res://scripts/DailySystem.gd"
+AudioSystem="*res://scripts/AudioSystem.gd"
+FeverSystem="*res://scripts/FeverSystem.gd"
+AchievementSystem="*res://scripts/AchievementSystem.gd"
+AutoPrivilegeSystem="*res://scripts/AutoPrivilegeSystem.gd"
+CodexSystem="*res://scripts/CodexSystem.gd"
+
+[display]
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/window_width_override=540
+window/size/window_height_override=960
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+renderer/rendering_method.mobile="gl_compatibility"

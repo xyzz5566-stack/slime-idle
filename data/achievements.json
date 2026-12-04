@@ -1,11 +1,28 @@
 {
   "_comment": "成就與徽章。三大類：grind（肝度累計）、skill（技術挑戰）、fun（趣味彩蛋）。每個成就解鎖後給一枚徽章，裝備後提供微幅屬性加成。",
   "_slots": "同時可裝備 1～3 枚（data 決定，程式不寫死）。",
-  "max_equipped": 3,
+  "max_equipped": 1,
   "categories": [
-    {"id": "grind", "name": "肝度累計", "color": "#ffd166"},
-    {"id": "skill", "name": "技術挑戰", "color": "#ff8a7a"},
-    {"id": "fun", "name": "趣味彩蛋", "color": "#8ecae6"}
+    {
+      "id": "grind",
+      "name": "肝度累計",
+      "color": "#ffd166"
+    },
+    {
+      "id": "skill",
+      "name": "技術挑戰",
+      "color": "#ff8a7a"
+    },
+    {
+      "id": "fun",
+      "name": "趣味彩蛋",
+      "color": "#8ecae6"
+    },
+    {
+      "id": "job",
+      "name": "職業里程碑",
+      "color": "#c9a4ff"
+    }
   ],
   "achievements": [
     {
@@ -15,7 +32,13 @@
       "desc": "累計炸毀 100 格礦坑",
       "metric": "bombs_thrown",
       "goal": 100,
-      "badge": {"id": "badge_bomb", "label": "爆", "color": "#ffb4a2", "stat": "mining_speed", "percent": 5.0}
+      "badge": {
+        "id": "badge_bomb",
+        "label": "爆",
+        "color": "#ffb4a2",
+        "stat": "mining_speed",
+        "percent": 5.0
+      }
     },
     {
       "id": "bomb_1000",
@@ -24,7 +47,13 @@
       "desc": "累計炸毀 1000 格礦坑",
       "metric": "bombs_thrown",
       "goal": 1000,
-      "badge": {"id": "badge_bomb2", "label": "毀", "color": "#ff8a7a", "stat": "mining_yield", "percent": 8.0}
+      "badge": {
+        "id": "badge_bomb2",
+        "label": "毀",
+        "color": "#ff8a7a",
+        "stat": "mining_yield",
+        "percent": 8.0
+      }
     },
     {
       "id": "cook_50",
@@ -33,7 +62,13 @@
       "desc": "累計完成 50 份料理",
       "metric": "dishes_cooked",
       "goal": 50,
-      "badge": {"id": "badge_cook", "label": "廚", "color": "#ffd166", "stat": "cooking_speed", "percent": 5.0}
+      "badge": {
+        "id": "badge_cook",
+        "label": "廚",
+        "color": "#ffd166",
+        "stat": "cooking_speed",
+        "percent": 5.0
+      }
     },
     {
       "id": "cook_500",
@@ -42,7 +77,13 @@
       "desc": "累計完成 500 份料理",
       "metric": "dishes_cooked",
       "goal": 500,
-      "badge": {"id": "badge_cook2", "label": "饌", "color": "#ffb4a2", "stat": "cooking_speed", "percent": 10.0}
+      "badge": {
+        "id": "badge_cook2",
+        "label": "饌",
+        "color": "#ffb4a2",
+        "stat": "cooking_speed",
+        "percent": 10.0
+      }
     },
     {
       "id": "fish_200",
@@ -51,7 +92,13 @@
       "desc": "累計釣起 200 條魚",
       "metric": "fish_caught",
       "goal": 200,
-      "badge": {"id": "badge_fish", "label": "漁", "color": "#6ee7b7", "stat": "fishing_speed", "percent": 5.0}
+      "badge": {
+        "id": "badge_fish",
+        "label": "漁",
+        "color": "#6ee7b7",
+        "stat": "fishing_speed",
+        "percent": 5.0
+      }
     },
     {
       "id": "no_damage",
@@ -60,7 +107,13 @@
       "desc": "不受任何傷害通關一場戰鬥",
       "metric": "no_damage_clears",
       "goal": 1,
-      "badge": {"id": "badge_flawless", "label": "全", "color": "#6ee7b7", "stat": "battle_atk", "percent": 5.0}
+      "badge": {
+        "id": "badge_flawless",
+        "label": "全",
+        "color": "#6ee7b7",
+        "stat": "battle_atk",
+        "percent": 5.0
+      }
     },
     {
       "id": "clutch_win",
@@ -69,7 +122,13 @@
       "desc": "剩餘生命低於 10% 仍擊敗 Boss",
       "metric": "clutch_wins",
       "goal": 1,
-      "badge": {"id": "badge_clutch", "label": "逆", "color": "#ff8a7a", "stat": "battle_hp", "percent": 5.0}
+      "badge": {
+        "id": "badge_clutch",
+        "label": "逆",
+        "color": "#ff8a7a",
+        "stat": "battle_hp",
+        "percent": 5.0
+      }
     },
     {
       "id": "empty_net_5",
@@ -78,7 +137,13 @@
       "desc": "連續 5 次撒網沒撈到任何魚",
       "metric": "empty_net_streak",
       "goal": 5,
-      "badge": {"id": "badge_empty", "label": "空", "color": "#8ecae6", "stat": "fishing_speed", "percent": 3.0}
+      "badge": {
+        "id": "badge_empty",
+        "label": "空",
+        "color": "#8ecae6",
+        "stat": "fishing_speed",
+        "percent": 3.0
+      }
     },
     {
       "id": "mono_farm",
@@ -87,7 +152,218 @@
       "desc": "同一時間整片農地都種同一種作物",
       "metric": "mono_farm_done",
       "goal": 1,
-      "badge": {"id": "badge_mono", "label": "純", "color": "#a7d489", "stat": "crop_yield", "percent": 5.0}
+      "badge": {
+        "id": "badge_mono",
+        "label": "純",
+        "color": "#a7d489",
+        "stat": "crop_yield",
+        "percent": 5.0
+      }
+    },
+    {
+      "id": "job_knight_5",
+      "category": "job",
+      "name": "見習鐵衛",
+      "desc": "轉職為重裝騎士並通關 5 場戰鬥",
+      "metric": "job_knight_wins",
+      "goal": 5,
+      "requires_job": "knight",
+      "reward": {
+        "heart_coins": 20,
+        "permanent": {
+          "max_hp": 50
+        }
+      },
+      "badge": {
+        "id": "badge_knight_1",
+        "label": "鐵",
+        "color": "#7fb3ff",
+        "stat": "battle_hp",
+        "percent": 2.0
+      }
+    },
+    {
+      "id": "job_knight_100",
+      "category": "job",
+      "name": "不屈壁壘",
+      "desc": "騎士狀態下累計觸發護盾或反傷震波 100 次",
+      "metric": "knight_guard_triggered",
+      "goal": 100,
+      "requires_job": "knight",
+      "reward": {
+        "heart_coins": 40,
+        "headgear": "皇家金邊鐵盔",
+        "headgear_id": "hat_royal_helm"
+      },
+      "badge": {
+        "id": "badge_knight_2",
+        "label": "壘",
+        "color": "#7fb3ff",
+        "stat": "battle_hp",
+        "percent": 3.0
+      }
+    },
+    {
+      "id": "job_knight_master",
+      "category": "job",
+      "name": "盾反宗師",
+      "desc": "單場同時將旋轉盾牌、反傷震波、嗜血重斬升至 Lv.5",
+      "metric": "knight_triple_max",
+      "goal": 1,
+      "requires_job": "knight",
+      "reward": {
+        "badge_gear": "badge_unshaken"
+      },
+      "badge": {
+        "id": "badge_unshaken",
+        "label": "山",
+        "color": "#7fb3ff",
+        "stat": "battle_hp",
+        "percent": 3.0
+      }
+    },
+    {
+      "id": "job_mage_5",
+      "category": "job",
+      "name": "元素學徒",
+      "desc": "轉職為元素法師並通關 5 場戰鬥",
+      "metric": "job_mage_wins",
+      "goal": 5,
+      "requires_job": "mage",
+      "reward": {
+        "heart_coins": 20,
+        "permanent": {
+          "attack": 10
+        }
+      },
+      "badge": {
+        "id": "badge_mage_1",
+        "label": "元",
+        "color": "#c9a4ff",
+        "stat": "battle_atk",
+        "percent": 2.0
+      }
+    },
+    {
+      "id": "job_mage_500",
+      "category": "job",
+      "name": "災厄詠唱者",
+      "desc": "法師狀態下累計用技能擊殺 500 隻敵人",
+      "metric": "mage_skill_kills",
+      "goal": 500,
+      "requires_job": "mage",
+      "reward": {
+        "heart_coins": 40,
+        "headgear": "星辰秘法帽",
+        "headgear_id": "hat_arcane_cap"
+      },
+      "badge": {
+        "id": "badge_mage_2",
+        "label": "災",
+        "color": "#c9a4ff",
+        "stat": "battle_atk",
+        "percent": 3.0
+      }
+    },
+    {
+      "id": "job_mage_master",
+      "category": "job",
+      "name": "元素主宰",
+      "desc": "單場同時將連鎖閃電、極寒冰環、爆裂火球升至 Lv.5",
+      "metric": "mage_triple_max",
+      "goal": 1,
+      "requires_job": "mage",
+      "reward": {
+        "badge_gear": "badge_elemental_ruin"
+      },
+      "badge": {
+        "id": "badge_elemental_ruin",
+        "label": "毀",
+        "color": "#c9a4ff",
+        "stat": "battle_atk",
+        "percent": 3.0
+      }
+    },
+    {
+      "id": "job_artisan_5",
+      "category": "job",
+      "name": "機械新星",
+      "desc": "轉職為冒險工匠並通關 5 場戰鬥",
+      "metric": "job_artisan_wins",
+      "goal": 5,
+      "requires_job": "artisan",
+      "reward": {
+        "heart_coins": 20,
+        "perk": "backfield_2"
+      },
+      "badge": {
+        "id": "badge_artisan_1",
+        "label": "機",
+        "color": "#ffc06a",
+        "stat": "crop_yield",
+        "percent": 2.0
+      }
+    },
+    {
+      "id": "job_artisan_engineering",
+      "category": "job",
+      "name": "戰場工程師",
+      "desc": "工匠狀態下累計部署 50 座砲台並收成 20 次後場產物",
+      "metric": "artisan_turrets_deployed",
+      "goal": 50,
+      "requires_job": "artisan",
+      "reward": {
+        "heart_coins": 40,
+        "headgear": "黃金發條護目鏡",
+        "headgear_id": "hat_gear_goggle"
+      },
+      "badge": {
+        "id": "badge_artisan_2",
+        "label": "匠",
+        "color": "#ffc06a",
+        "stat": "battle_loot",
+        "percent": 3.0
+      }
+    },
+    {
+      "id": "job_artisan_master",
+      "category": "job",
+      "name": "煉金大亨",
+      "desc": "單場同時將自動小砲台、定時炸彈投擲、煉金賞金光環升至 Lv.5",
+      "metric": "artisan_triple_max",
+      "goal": 1,
+      "requires_job": "artisan",
+      "reward": {
+        "badge_gear": "badge_midas"
+      },
+      "badge": {
+        "id": "badge_midas",
+        "label": "金",
+        "color": "#ffc06a",
+        "stat": "battle_loot",
+        "percent": 5.0
+      }
+    },
+    {
+      "id": "all_job_master",
+      "category": "job",
+      "name": "全能史萊姆大師",
+      "desc": "解鎖全部 3 職業圖鑑，且完成不屈壁壘、災厄詠唱者、戰場工程師",
+      "metric": "all_job_mastery",
+      "goal": 1,
+      "hidden": true,
+      "reward": {
+        "badge_gear": "badge_triple_crown",
+        "perk": "job_reset_half",
+        "skin": "rainbow_slime"
+      },
+      "badge": {
+        "id": "badge_triple_crown",
+        "label": "冠",
+        "color": "#ffd166",
+        "stat": "all_stats",
+        "percent": 2.0
+      }
     }
   ]
 }

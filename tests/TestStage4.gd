@@ -247,15 +247,15 @@ func _ready() -> void:
 	ui.call("_show_page", "codex")
 	var codex_page: Control = inner_page(pages["codex"]) as Control
 	check("codex page exists", codex_page != null)
-	var fish_grid: GridContainer = codex_page.get("_fish_grid") if codex_page != null else null
-	var recipe_grid: GridContainer = codex_page.get("_recipe_grid") if codex_page != null else null
-	check("codex fish grid filled", fish_grid != null and fish_grid.get_child_count() > 0,
-		str(0 if fish_grid == null else fish_grid.get_child_count()))
-	check("codex recipe grid filled", recipe_grid != null and recipe_grid.get_child_count() > 0,
-		str(0 if recipe_grid == null else recipe_grid.get_child_count()))
-	var bonus_box: VBoxContainer = codex_page.get("_bonus_box") if codex_page != null else null
-	check("codex bonus box explains state", bonus_box != null and bonus_box.get_child_count() > 0,
-		str(0 if bonus_box == null else bonus_box.get_child_count()))
+	# 圖鑑改成 4 分頁 + 單一列表（CodexSystem 驅動），驗「目前分頁有內容」
+	# 與「摘要文字有寫進度」，而不是舊版的魚/食譜兩個 GridContainer。
+	var codex_list: VBoxContainer = codex_page.get("_list_box") if codex_page != null else null
+	check("codex list filled", codex_list != null and codex_list.get_child_count() > 0,
+		str(0 if codex_list == null else codex_list.get_child_count()))
+	var summary: Label = codex_page.get("_summary_label") if codex_page != null else null
+	check("codex summary explains state",
+		summary != null and summary.text.contains("圖鑑進度"),
+		"" if summary == null else summary.text)
 
 	# ---------- 冒險頁 ----------
 	print("--- StagePage ---")

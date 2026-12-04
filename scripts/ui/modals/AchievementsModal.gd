@@ -95,9 +95,16 @@ func _ids_in_category(category: String) -> Array[String]:
 func _summary_text() -> String:
 	var max_slots := int(_ach.get("max_equipped"))
 	var equipped: Array = _ach.get("equipped") as Array
-	return "已解鎖 %d／%d　·　展示槽 %d／%d" % [
+	var claimable := 0
+	for id: String in (_ach.get("order") as Array):
+		if bool(_ach.call("can_claim_reward", id)):
+			claimable += 1
+	var text := "已解鎖 %d／%d　·　展示槽 %d／%d" % [
 		_unlocked_count(), (_ach.get("order") as Array).size(), equipped.size(), max_slots
 	]
+	if claimable > 0:
+		text += "　·　● %d 項可領取" % claimable
+	return text
 
 
 func _unlocked_count() -> int:
@@ -173,6 +180,14 @@ func _row(id: String) -> Control:
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text_box.add_child(effect)
 
+	# 獎勵寫出來，否則「領取」鍵按了什麼都不明顯。
+	var reward_text := _reward_text(def)
+	if not reward_text.is_empty():
+		var reward_label := UIStyle.label(reward_text, 19,
+			UIStyle.GOLD if bool(_ach.call("can_claim_reward", id)) else UIStyle.TEXT_MUTED)
+		reward_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text_box.add_child(reward_label)
+
 	# 進度條塞在文字區裡（不放在右側）。
 	# 放右側時「0/1000」這種數字會把整列的最小寬度撐過卡片，
 	# 右邊被切掉一格（實測 1080 寬下最後 20px 不見）。
@@ -192,12 +207,35 @@ func _row(id: String) -> Control:
 		bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 7))
 		prow.add_child(bar)
 
-	else:
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 6)
+	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	# 可領取獎勵：紅點 + 「領取」。owner 要求「達成後手動領取」，
+	# 所以不能自動發；紅點只在真的還有東西可領時亮。
+	if bool(_ach.call("can_claim_reward", id)):
+		var claim := UIStyle.button("領取", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+		claim.custom_minimum_size = Vector2(96, 52)
+		claim.pressed.connect(func() -> void:
+			var r: Dictionary = _ach.call("claim_reward", id) as Dictionary
+			if not bool(r.get("ok", false)):
+				UIBridge.toast(self, str(r.get("reason", "無法領取")))
+				return
+			var granted: Dictionary = r.get("granted", {}) as Dictionary
+			var coins := int(granted.get("heart_coins", 0))
+			if coins > 0:
+				UIBridge.toast(self, "已領取 愛心幣 ×%d" % coins)
+			else:
+				UIBridge.toast(self, "已領取獎勵")
+			_refresh_in_place()
+		)
+		actions.add_child(claim)
+
+	if unlocked:
 		var state := "卸下" if equipped else "裝備"
 		var color := UIStyle.CORAL if equipped else UIStyle.MINT
 		var btn := UIStyle.button(state, color, UIStyle.TEXT_DARK, 24)
 		btn.custom_minimum_size = Vector2(96, 56)
-		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		btn.pressed.connect(func() -> void:
 			var r: Dictionary = _ach.call("toggle_equip", id) as Dictionary
 			if not bool(r.get("ok", false)):
@@ -205,9 +243,39 @@ func _row(id: String) -> Control:
 				return
 			_refresh_in_place()
 		)
-		row.add_child(btn)
+		actions.add_child(btn)
+
+	if actions.get_child_count() > 0:
+		row.add_child(actions)
 
 	return panel
+
+
+func _reward_text(def: Dictionary) -> String:
+	var reward: Dictionary = def.get("reward", {}) as Dictionary
+	if reward.is_empty():
+		return ""
+	var parts: Array[String] = []
+	var coins := int(reward.get("heart_coins", 0))
+	if coins > 0:
+		parts.append("愛心幣 ×%d" % coins)
+	var perm: Variant = reward.get("permanent", {})
+	if typeof(perm) == TYPE_DICTIONARY and not (perm as Dictionary).is_empty():
+		var names: Dictionary = {"max_hp": "最大生命", "attack": "攻擊力", "defense": "防禦"}
+		for key: Variant in (perm as Dictionary).keys():
+			var k := str(key)
+			var v := float((perm as Dictionary)[key])
+			var shown := "+%d" % int(round(v)) if v > 0.0 else "%d" % int(round(v))
+			parts.append("%s %s" % [str(names.get(k, k)), shown])
+	var hg := str(reward.get("headgear", ""))
+	if not hg.is_empty():
+		parts.append("解鎖頭飾【%s】" % hg)
+	var perk := str(reward.get("perk", ""))
+	if not perk.is_empty():
+		parts.append("永久特權")
+	if parts.is_empty():
+		return ""
+	return "獎勵：%s" % "、".join(parts)
 
 
 func _effect_text(badge: Dictionary) -> String:
@@ -223,6 +291,8 @@ func _effect_text(badge: Dictionary) -> String:
 		"crop_yield": "作物產量",
 		"battle_atk": "攻擊力",
 		"battle_hp": "生命上限",
+		"battle_loot": "戰鬥掉落",
+		"all_stats": "全屬性",
 	}
 	return "%s +%d%%" % [str(names.get(stat, stat)), int(round(pct))]
 
