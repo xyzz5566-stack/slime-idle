@@ -346,7 +346,7 @@ func _fmt(value: float) -> String:
 func _arena_rect() -> Rect2:
 	# 場地只佔下半：上半留給血條＋戰報。之前場地拉到 306 起，
 	# 中間會空一大片，看起來像畫面沒畫完。
-	var top := 600.0
+	var top := 700.0
 	var bottom := size.y - 340.0
 	return Rect2(36.0, top, size.x - 72.0, maxf(360.0, bottom - top))
 
@@ -355,7 +355,7 @@ func _arena_rect() -> Rect2:
 func _ground_y() -> float:
 	var a := _arena_rect()
 	# 地面＝場地底部約 140px 的厚帶；角色站在這條帶子的上緣。
-	return a.end.y - 150.0
+	return a.end.y - 168.0
 
 
 func _player_pos() -> Vector2:
@@ -363,7 +363,7 @@ func _player_pos() -> Vector2:
 	var offset := Vector2.ZERO
 	if _player_shake > 0.0:
 		offset = Vector2(sin(_player_shake * 60.0) * 12.0 * _player_shake, 0)
-	return Vector2(w * 0.30, _ground_y() - 196.0) + offset
+	return Vector2(w * 0.30, _ground_y() - 210.0) + offset
 
 
 func _enemy_pos() -> Vector2:
@@ -371,7 +371,7 @@ func _enemy_pos() -> Vector2:
 	var offset := Vector2.ZERO
 	if _enemy_shake > 0.0:
 		offset = Vector2(sin(_enemy_shake * 70.0) * 14.0 * _enemy_shake, 0)
-	return Vector2(w * 0.70, _ground_y() - 186.0) + offset
+	return Vector2(w * 0.70, _ground_y() - 200.0) + offset
 
 
 func _draw() -> void:
@@ -496,7 +496,7 @@ func _player_level() -> int:
 
 func _draw_combatants(_w: float) -> void:
 	var ppos := _player_pos()
-	_draw_slime(ppos, 190.0 * _body_scale(), PLAYER_COLOR, true)
+	_draw_slime(ppos, 205.0 * _body_scale(), PLAYER_COLOR, true)
 	if _player_shake > 0.0:
 		draw_circle(ppos, 238.0, Color(1, 0.3, 0.25, 0.18 * _player_shake))
 
@@ -505,7 +505,7 @@ func _draw_combatants(_w: float) -> void:
 	var ecolor: Color = enemy["color"]
 	var dead := float(enemy.get("hp", 1.0)) <= 0.0
 	ecolor.a = 0.25 if dead else 1.0
-	_draw_slime(epos, 180.0, ecolor, false)
+	_draw_slime(epos, 195.0, ecolor, false)
 	if _enemy_shake > 0.0:
 		draw_circle(epos, 238.0, Color(1, 0.9, 0.5, 0.20 * _enemy_shake))
 	if _crit_flash > 0.0:
@@ -514,13 +514,13 @@ func _draw_combatants(_w: float) -> void:
 	if _death_flash > 0.0:
 		draw_circle(epos, 260.0 * (1.2 - _death_flash), Color(1, 1, 1, 0.25 * _death_flash))
 
-	draw_ellipse_shadow(ppos + Vector2(0, 190), 178.0)
-	draw_ellipse_shadow(epos + Vector2(0, 180), 170.0)
+	draw_ellipse_shadow(ppos + Vector2(0, 204), 192.0)
+	draw_ellipse_shadow(epos + Vector2(0, 194), 184.0)
 
 	# VS
 	var gy := _ground_y()
 	# VS 放「兩顆頭中間的縫」：跟身體同高會被史萊姆蓋掉看不見。
-	draw_string(UIStyle.get_bold_font(), Vector2(size.x * 0.5 - 34.0, gy - 300.0), "VS",
+	draw_string(UIStyle.get_bold_font(), Vector2(size.x * 0.5 - 34.0, gy - 320.0), "VS",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, UIStyle.fs(40), Color(1, 1, 1, 0.18))
 
 
