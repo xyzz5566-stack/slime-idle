@@ -1,9 +1,55 @@
-# 交接（最後更新：2026-12-04 第 26 批後）
+# 交接（最後更新：2026-12-04 第 27 批後）
 
 ## 規範
 Godot 4.5/GDScript/1080×1920 直屏，Android+Web。禁改 .tscn/.tres（唯 Main.tscn），UI 動態生成走 `UIStyle.gd`。數值全在 `data/*.json`，資源真相 `resources.json`，金幣只由戰鬥產出。時間走 `GameManager.now_unix()`；上架前 `dev_config.json` enabled=false。存檔 JSON→XOR→Base64+SHA256。
 
-## 本輪交接（2026-12-04 結算）：先做對戰動畫 BattleView
+## 第 27 批（2026-12-04）：對戰動畫 BattleView ＋ Lv.10 轉職覺醒
+
+Owner 指定的兩件事都做完了，四套測試全綠（battlejob 55、tutorial 73、codex 52、主專案 0 failures）。
+
+### 對戰動畫 BattleView
+- `scripts/ui/shared/BattleView.gd`（新）是**純演出層**：吃 `fight_stage(stage_id,
+  {"record_events": true})` 回來的 `battle.events`，只做 `player_hit` / `enemy_hit` /
+  `enemy_died` 三種事件的視覺反應。**不重算傷害、不扣體力、不寫存檔**。
+  沒有事件流時 `_synthetic_events()` 造一條血條下降的時間軸，至少「有在打」。
+- 入口是 `UIRoot.show_battle_view(stage_name, enemy_list, result, on_finished)`，
+  掛在 `ModalLayer`：動畫要蓋住底部導覽與右上四顆圓鍵。
+- `stage/page.gd::_play_battle()` 接線：出戰 → 播動畫 → 播完才跳結果摘要。
+  外殼不存在（單頁測試）或建不起來時**直接顯示結果**，不能讓玩家按了沒反應。
+- 整場壓縮在 2.2～6 秒之間（`PLAY_MIN_SECONDS` / `PLAY_MAX_SECONDS`），
+  有「加速 ×2」與「跳過」。`skip()` 會先把事件全套用完再收尾，
+  否則跳過後血條還是滿的。
+- 版面坑（都是實際截圖抓到的）：
+  - 右對齊 `draw_string` **一定要給寬度與左邊界**，只給右邊界會整段畫到畫面外
+    （敵方名字被切掉）。
+  - 遮罩要**完全不透明** `#0b1620`；0.96 會透出後頁標題，看起來像畫面重疊。
+  - 場地不要拉到畫面中段，中間會空一大片像「沒畫完」；現在 `_arena_rect()`
+    從 600 起、`_ground_y()` 是場地下緣 -150，角色站在那條地面帶的上緣。
+  - 戰報列（`_push_log` / `_draw_log`）放在血條下方：連續同種訊息會覆蓋而不是
+    重複堆疊，否則連打十下會把「擊倒」洗掉。
+- 截圖：`--modal=battle_view`（會跑真實 `resolve_battle` 播到中段）。
+
+### Lv.10 轉職覺醒
+- `JobSelectModal` 改成兩段式：步驟 0 選職業 → 步驟 1 專精確認 → 才呼叫
+  `SlimeLevelSystem.choose_job()`。數值一律問系統，UI 不自己算加成。
+  「稍後再選」只在 `cancel_allowed`（重置路徑）出現，突破完成不給逃。
+- `SlimeLevelSystem.choose_job()` 新增 `_grant_job_headgear()`：轉職即解鎖
+  `data/jobs.json` 的 `headgear_id`；`_restore_from_save()` 對舊存檔補發，
+  所以改資料檔後老玩家也拿得到。
+- `data/cosmetics.json` 補三個職業頭飾；`data/jobs.json` 三個職業各加 `headgear_id`。
+
+### 順手修掉的兩個真 bug
+1. `SlimeLevelSystem` 檢查不存在的 `is_save_loaded()`，`has_method` 永遠 false、
+   `game_loaded` 早於 connect 發出 → **等級／經驗／職業每次重開歸零**。改 `is_game_ready()`。
+2. `BadgeShelfModal` 讀錯欄位 `headwear`（存檔是 `headwear_id`），且直接改字典
+   繞過 `equip_cosmetic()` 的解鎖檢查與 `cosmetics_changed`。兩處都改。
+
+### 測試
+`tests/TestBattleJob.gd` ＋ `MainBattleJob.tscn` ＋ `project_battlejob.godot`，
+涵蓋事件流不動數值、BattleView 生命週期、轉職門檻／生效／頭飾／存檔往返／UI。
+headless 等時間要用 `create_timer()`，跑固定幀數會因為 frame delta 極小而等不到。
+
+## 前一輪交接（2026-12-04 結算）：BattleView 之前的優先級決策
 
 ### Owner 決策（優先級已定案）
 **下一步做「戰鬥動畫 BattleView」，其餘暫緩：**
