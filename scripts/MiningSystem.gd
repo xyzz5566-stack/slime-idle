@@ -589,6 +589,9 @@ func collect_auto() -> Dictionary:
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	if not auto_enabled or elapsed_seconds <= 0.0:
 		return {}
+	# 自動作業分級：離線套用與否由 privilege 決定（免費版預設仍給基礎產出）。
+	if not _offline_auto_allowed():
+		return {}
 
 	var rate := get_auto_rate_per_hour()
 	if rate.is_empty():
@@ -601,6 +604,14 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 		if amount > 0:
 			out[str(key)] = amount
 	return out
+
+
+## 這一層特權能不能離線套用自動產出（沒有特權系統時視為可以）。
+func _offline_auto_allowed() -> bool:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return true
+	return bool(priv.call("supports_offline_auto"))
 
 
 # ============================================================================

@@ -894,6 +894,10 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 			out[str(key)] = amount
 
 	# 佃農自動耕作：額外作物（虛擬農地，不佔玩家手動農地）。
+	# 自動作業分級只擋「自動」那一段：上面的建築被動產出免費版照給，
+	# 免費版少的是「離線時佃農繼續幫你種」。
+	if not _offline_auto_allowed():
+		return out
 	var auto_rate := get_auto_rate_per_hour()
 	var auto_hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
 	for key: Variant in auto_rate.keys():
@@ -901,6 +905,14 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 		if amount > 0:
 			out[str(key)] = int(out.get(str(key), 0)) + amount
 	return out
+
+
+## 這一層特權能不能離線套用自動產出（沒有特權系統時視為可以）。
+func _offline_auto_allowed() -> bool:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		return true
+	return bool(priv.call("supports_offline_auto"))
 
 
 # ============================================================================

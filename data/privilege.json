@@ -1,0 +1,24 @@
+{
+  "_comment": "自動作業分級（商業化預留）。AutoPrivilegeSystem 讀這份檔決定各層的自動間隔與離線套用權限；程式裡的常數只是讀不到檔案時的後備值。",
+  "tiers": {
+    "free": {
+      "label": "基礎版",
+      "auto_interval": 30.0,
+      "offline_auto": false,
+      "_comment": "依規格：免費版只有線上基礎掛機，離線不套用自動作業（建築／礦脈這類被動產出不受此限）。要放寬成離線也給基礎掛機，把這裡改成 true。"
+    },
+    "premium": {
+      "label": "特權完全體",
+      "auto_interval": 5.0,
+      "offline_auto": true
+    },
+    "trial": {
+      "label": "全自動體驗",
+      "auto_interval": 5.0,
+      "offline_auto": true
+    }
+  },
+  "trial_hours": 24,
+  "trial_refresh_hours": 168,
+  "_trial_comment": "首次解鎖各生活系統發 24 小時體驗券，每 168 小時（7 天）可再領一次。"
+}

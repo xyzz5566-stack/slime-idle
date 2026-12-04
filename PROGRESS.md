@@ -336,3 +336,20 @@
   t1／t3／t4／r2 0 失敗、t6 247 pass。
 - 部署：main `6b38923`、gh-pages `ea050ad`，`index.pck` 10086944 bytes、
   sha256 `2757676b644c5173ad1a96dcd15cd95ccacdda94926338cc670ed5d72aad43ec`，線上 curl 比對 MATCH。
+
+## 第 16 批（2026-12-04）：特權分級資料化＋離線套用真的生效
+
+- **分級參數搬到 `data/privilege.json`**：原本免費 30 秒／特權 5 秒／體驗券 24 小時
+  全部寫死在 `AutoPrivilegeSystem.gd` 常數裡，改平衡要動程式。現在 `_load_config()`
+  讀 tiers（`auto_interval`、`offline_auto`）＋ `trial_hours`、`trial_refresh_hours`；
+  讀不到才退回常數，遊戲照跑。
+- **「支援離線套用」從空頭支票變成真的**：`supports_offline_auto()` 以前只有查詢、
+  沒有任何系統呼叫，四個生活系統的 `process_offline_time()` 照樣一律發獎勵。
+  現在 Mining／Fishing／Cooking 的自動那一段、Homestead 的佃農自動耕作，
+  都先問 `_offline_auto_allowed()`；免費版照規格離線不累積自動作業。
+  （Homestead 的「建築被動產出」不算自動作業，免費版照給。）
+- **掛機頁把差別寫出來**：特權卡���狀態下面多一行
+  「每 30 秒自動一次　·　離線不累積（免費）／離線也照此結算（特權）」。
+  原本只寫「基礎版　·　自動 30 秒／次」，玩家看不出買特權差在哪。
+- 回歸：b11 40 pass（新增「免費礦坑離線結算必須為空」）、t1／t3／t4／r2 0 失敗、
+  t6 247 pass。

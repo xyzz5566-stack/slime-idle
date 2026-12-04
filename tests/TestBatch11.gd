@@ -183,6 +183,12 @@ func _test_privilege_tiers() -> void:
 		str(priv.call("auto_interval")))
 	check("free no offline auto", not bool(priv.call("supports_offline_auto")))
 
+	# 規格：免費版離線不套用自動作業。要真的一格都不給，不是只有查詢函式回 false。
+	mining.set("auto_enabled", true)
+	mining.set("auto_base_ore_per_hour", 100.0)
+	var free_offline: Dictionary = mining.call("process_offline_time", 3600.0) as Dictionary
+	check("free mining offline blocked", free_offline.is_empty(), str(free_offline))
+
 	var trial: Dictionary = priv.call("grant_trial_for", "mining") as Dictionary
 	check("trial granted", bool(trial.get("granted", false)), str(trial))
 	check("trial tier 5s", str(priv.call("current_tier")) == "trial"

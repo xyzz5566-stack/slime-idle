@@ -142,6 +142,7 @@ func _build_shell() -> void:
 
 var _priv_status: Label = null
 var _trial_btn: Button = null
+var _priv_hint: Label = null
 
 
 func _build_privilege_card() -> Control:
@@ -174,6 +175,13 @@ func _build_privilege_card() -> Control:
 
 	_priv_status.text = str(priv.call("status_text"))
 
+	# 一行講清楚「差在哪」：間隔幾秒 + 離線會不會繼續跑。
+	# 玩家買特權是買這兩個差別，不寫出來就只剩一句「全自動」看心酸的。
+	_priv_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	_priv_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_priv_hint)
+	_refresh_priv_hint()
+
 	# 免費版放一顆「體驗全自動」：就是首次解鎖的 24 小時體驗券入口，
 	# 沒得領時按鈕自己隱藏（不顯示灰鍵，避免玩家一直點不動的東西）。
 	var tier := str(priv.call("current_tier"))
@@ -201,6 +209,20 @@ func _refresh_privilege() -> void:
 	# 已經是體驗／特權時，那顆「領體驗券」的鍵要收起來（不重建整張卡）。
 	if _trial_btn != null:
 		_trial_btn.visible = str(priv.call("current_tier")) == "free"
+	_refresh_priv_hint()
+
+
+func _refresh_priv_hint() -> void:
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null or _priv_hint == null:
+		return
+	var interval := float(priv.call("auto_interval"))
+	var offline_ok := bool(priv.call("supports_offline_auto"))
+	var parts: Array[String] = ["每 %.0f 秒自動一次" % interval]
+	parts.append("離線也照此結算" if offline_ok else "離線不累積")
+	if str(priv.call("current_tier")) == "free":
+		parts.append("特權縮短到 5 秒並支援離線")
+	_priv_hint.text = "　·　".join(parts)
 
 
 ## 這一頁的資源列要顯示哪些 key。預設「金幣 + 本頁產出」：

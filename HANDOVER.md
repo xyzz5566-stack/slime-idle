@@ -129,3 +129,12 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
 - **作物產量徽章**：入口是 `HomesteadSystem.get_crop_yield_mult()`，
   收成 / `get_crop_output_text` / 面板預覽三處共用，不要在別處再乘一次。
 - 測試：`tests/TestBatch11.gd` 新增 4 項斷言（39 pass）。
+
+## 第 16 批（2026-12-04）：privilege.json 與離線分級
+
+- **改平衡改 JSON**：`data/privilege.json` 的 `tiers.<free|premium|trial>.auto_interval`
+  與 `offline_auto`、`trial_hours`、`trial_refresh_hours`。程式常數只是讀不到檔的後備。
+- **離線分級怎麼接**：各系統 `process_offline_time()` 內問 `_offline_auto_allowed()`。
+  注意 Homestead 只擋「佃農自動耕作」那一段，`get_hourly_output()` 的建築被動產出
+  免費版照給——不然免費玩家離線等於完全沒收益，體感過苛。
+- **UI**：`AutoPanel._refresh_priv_hint()` 產生那一行說明，不要另寫死文案。

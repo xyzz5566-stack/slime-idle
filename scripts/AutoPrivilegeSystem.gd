@@ -18,6 +18,7 @@ extends Node
 signal privilege_changed(tier: String, expires_at: float)
 
 const SAVE_SECTION_ID: String = "privilege"
+const CONFIG_PATH: String = "res://data/privilege.json"
 
 const TIER_FREE: String = "free"
 const TIER_PREMIUM: String = "premium"
@@ -27,6 +28,7 @@ const TIER_TRIAL: String = "trial"
 const FREE_INTERVAL: float = 30.0
 
 ## 各層的自動作業間隔（秒）。生活系統一律問這裡。
+## 這是 data/privilege.json 讀不到時的後備值；實際數字以資料檔為準。
 const INTERVAL_BY_TIER: Dictionary = {
 	TIER_FREE: FREE_INTERVAL,
 	TIER_PREMIUM: 5.0,
@@ -37,6 +39,16 @@ const INTERVAL_BY_TIER: Dictionary = {
 const TRIAL_HOURS: float = 24.0
 ## 體驗券可以重複領的間隔（小時）——「不定期刷新」用 7 天。
 const TRIAL_REFRESH_HOURS: float = 168.0
+
+## 各層能不能離線套用自動產出。由 data/privilege.json 覆寫。
+var offline_auto_by_tier: Dictionary = {
+	TIER_FREE: true,
+	TIER_PREMIUM: true,
+	TIER_TRIAL: true,
+}
+var tier_intervals: Dictionary = INTERVAL_BY_TIER.duplicate()
+var trial_hours: float = TRIAL_HOURS
+var trial_refresh_hours: float = TRIAL_REFRESH_HOURS
 
 var premium_expires_at: float = 0.0
 var trial_expires_at: float = 0.0
@@ -50,12 +62,38 @@ var _gm: Node = null
 
 func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
+	_load_config()
 	_restore_from_save()
 	if _gm != null:
 		if _gm.has_signal("game_saving"):
 			_gm.connect("game_saving", _on_game_saving)
 		if _gm.has_signal("game_loaded"):
 			_gm.connect("game_loaded", _restore_from_save)
+
+
+## 讀 data/privilege.json：把「幾秒一次／能不能離線／體驗券多長」從程式常數
+## 搬到資料檔，之後調平衡或接金流改 JSON 就好，不必動程式。
+## 讀不到就沿用上面的後備常數，遊戲照常跑。
+func _load_config() -> void:
+	if _gm == null or not _gm.has_method("read_json_file"):
+		return
+	var cfg: Dictionary = _gm.call("read_json_file", CONFIG_PATH) as Dictionary
+	if cfg.is_empty():
+		return
+
+	var tiers: Dictionary = cfg.get("tiers", {}) as Dictionary
+	for tier: Variant in tiers.keys():
+		var key := str(tier)
+		if not tier_intervals.has(key):
+			continue
+		var entry: Dictionary = tiers[tier] as Dictionary
+		var interval := float(entry.get("auto_interval", tier_intervals[key]))
+		if interval >= 1.0:
+			tier_intervals[key] = interval
+		offline_auto_by_tier[key] = bool(entry.get("offline_auto", offline_auto_by_tier.get(key, true)))
+
+	trial_hours = maxf(0.0, float(cfg.get("trial_hours", trial_hours)))
+	trial_refresh_hours = maxf(0.0, float(cfg.get("trial_refresh_hours", trial_refresh_hours)))
 
 
 func _now() -> float:
@@ -118,7 +156,7 @@ func is_full_auto() -> bool:
 
 ## 生活系統要用的自動間隔（秒）。
 func auto_interval() -> float:
-	return float(INTERVAL_BY_TIER.get(current_tier(), 30.0))
+	return float(tier_intervals.get(current_tier(), FREE_INTERVAL))
 
 
 ## 相對免費版的產出倍率（30 秒 → 5 秒 = 6 倍）。
@@ -130,7 +168,9 @@ func auto_speed_multiplier() -> float:
 
 ## 離線時能否套用全自動（免費版只有基礎掛機）。
 func supports_offline_auto() -> bool:
-	return is_full_auto()
+	# 讀資料檔的 offline_auto（免費版預設 true＝維持現行離線產出）。
+	# 要改成嚴格分級（離線只有 0 產出）只要把 free.offline_auto 設成 false。
+	return bool(offline_auto_by_tier.get(current_tier(), is_full_auto()))
 
 
 func status_text() -> String:
@@ -153,7 +193,7 @@ func status_text() -> String:
 func grant_trial_for(system_id: String) -> Dictionary:
 	var now := _now()
 	var last := float(trial_granted_at.get(system_id, 0.0))
-	if last > 0.0 and (now - last) < TRIAL_REFRESH_HOURS * 3600.0:
+	if last > 0.0 and (now - last) < trial_refresh_hours * 3600.0:
 		return {"granted": false, "expires_at": trial_expires_at}
 	# 已經在體驗中（剛解鎖別的生活系統）：只記錄這個系統領過，
 	# 不把到期時間往後疊。否則一天內依序打開四個系統，
@@ -164,7 +204,7 @@ func grant_trial_for(system_id: String) -> Dictionary:
 			_gm.call("mark_dirty")
 		return {"granted": false, "expires_at": trial_expires_at}
 	trial_granted_at[system_id] = now
-	trial_expires_at = maxf(trial_expires_at, now + TRIAL_HOURS * 3600.0)
+	trial_expires_at = maxf(trial_expires_at, now + trial_hours * 3600.0)
 	trial_announced[system_id] = true
 	if _gm != null:
 		_gm.call("mark_dirty")
