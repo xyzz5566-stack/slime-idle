@@ -18,6 +18,8 @@ var _score_label: Label = null
 var _net_btn: Control = null
 var _spear_count_big: Label = null
 var _spear_cd_hint: Label = null
+var _refill_btn: Button = null
+var _refill_hint: Label = null
 var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
 var _help_btn: Button = null
@@ -142,6 +144,22 @@ func _build_action_row() -> void:
 	_net_btn = chip
 	box.add_child(chip)
 
+	# 魚叉補充購買：跟挖礦共用同一套階梯定價（RefillShop）。
+	var refill_row := HBoxContainer.new()
+	refill_row.add_theme_constant_override("separation", 10)
+	box.add_child(refill_row)
+
+	_refill_hint = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
+	_refill_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_refill_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_refill_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	refill_row.add_child(_refill_hint)
+
+	_refill_btn = UIStyle.button("補充", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	_refill_btn.custom_minimum_size = Vector2(200, 72)
+	_refill_btn.pressed.connect(_on_refill_pressed)
+	refill_row.add_child(_refill_btn)
+
 
 func _build_upgrade_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
@@ -252,6 +270,7 @@ func _refresh_status() -> void:
 			else:
 				_spear_cd_hint.text = "／ %d 支" % cap
 				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.MINT)
+	_refresh_refill()
 	if _net_label != null:
 		var net_full := int(_fishing.call("seconds_to_net_full"))
 		var next_net := int(_fishing.call("seconds_to_next_net"))
@@ -476,6 +495,51 @@ var _net_drag_local: Vector2 = Vector2.ZERO
 var _net_drag_valid: bool = false
 var _lock_scroll: ScrollContainer = null
 var _lock_scroll_y: int = 0
+
+
+## 補充購買：固定 +10 支，價格階梯與挖礦共用。
+func _refresh_refill() -> void:
+	if _refill_btn == null or _fishing == null or _refill_hint == null:
+		return
+	var price: Dictionary = _fishing.call("get_refill_price") as Dictionary
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	var full := float(_fishing.call("get_spear_count")) >= float(_fishing.call("get_spear_max"))
+
+	if full:
+		_refill_btn.text = "魚叉已滿"
+		_refill_btn.disabled = true
+		_refill_hint.text = ""
+		return
+
+	_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), amount]
+	_refill_btn.disabled = not bool((_fishing.call("can_buy_refill") as Dictionary).get("ok", false))
+	UIStyle.apply_button_style(
+		_refill_btn,
+		UIStyle.GOLD if currency == "gold" else UIStyle.CORAL,
+		UIStyle.TEXT_DARK,
+		_refill_btn.disabled)
+
+	# 講清楚今日還剩幾次金幣價，否則玩家不知道為什麼突然變愛心幣。
+	var left := int(_fishing.call("get_refill_gold_left"))
+	if left > 0:
+		_refill_hint.text = "補充 10 支　·　今日金幣價還剩 %d 次" % left
+	else:
+		_refill_hint.text = "補充 10 支　·　金幣次數用完，改用愛心幣"
+
+
+func _on_refill_pressed() -> void:
+	if _fishing == null:
+		return
+	var result: Dictionary = _fishing.call("buy_refill") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "購買失敗")))
+		return
+	toast("魚叉 +10（付 %s %d）" % [
+		RefillShop.currency_name(str(result.get("currency", "gold"))),
+		int(result.get("paid", 0)),
+	])
+	_refresh_status()
 
 
 func _on_net_chip_tapped(_card: Control) -> void:

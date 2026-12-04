@@ -21,6 +21,7 @@ var _break_card: PanelContainer = null
 var _break_title: Label = null
 var _break_box: VBoxContainer = null
 var _break_btn: Button = null
+var _feed_shelf: Control = null
 
 
 func _build_body() -> void:
@@ -32,6 +33,7 @@ func _build_body() -> void:
 	column.add_child(_build_badge_row())
 	_break_card = _build_breakthrough_card()
 	column.add_child(_break_card)
+	column.add_child(_build_feed_section())
 
 	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
@@ -167,6 +169,70 @@ func _build_breakthrough_card() -> PanelContainer:
 	return card
 
 
+## 食物欄��廚房收成的料理存在這裡，餵食才真的生效。
+## 放在突破卡下面而不是最上面：玩家進首頁第一眼要看的是史萊姆長大了沒，
+## 食物欄是「下一步該做什麼」的補充。
+func _build_feed_section() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 18)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	card.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+
+	var title := UIStyle.label("食物欄", 28, UIStyle.TEXT_LIGHT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+
+	var all_btn := UIStyle.button("一鍵餵食", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
+	all_btn.custom_minimum_size = Vector2(180, 72)
+	all_btn.pressed.connect(_on_feed_all)
+	head.add_child(all_btn)
+
+	_feed_shelf = load("res://scripts/ui/shared/FeedShelf.gd").new()
+	_feed_shelf.set("cooking", get_node_or_null("/root/CookingSystem"))
+	_feed_shelf.connect("feed_one", _on_feed_one)
+	_feed_shelf.connect("feed_hold", _on_feed_one)
+	box.add_child(_feed_shelf)
+	return card
+
+
+func _on_feed_one(recipe_id: String) -> void:
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking == null:
+		return
+	var report: Dictionary = cooking.call("feed_slime", recipe_id, 1) as Dictionary
+	_after_feed(report)
+
+
+func _on_feed_all() -> void:
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking == null:
+		return
+	var report: Dictionary = cooking.call("feed_all") as Dictionary
+	_after_feed(report)
+
+
+## 餵食演出：史萊姆跳一下 + 屬性飄字 + 更新食物欄。
+func _after_feed(report: Dictionary) -> void:
+	if not bool(report.get("ok", false)):
+		toast(str(report.get("reason", "沒有可餵的料理")))
+		return
+	if _slime != null:
+		# 連餵時每份都跳會變成抽動；強度收斂一點，看起來像「咀嚼」。
+		_slime.play_bounce(0.6)
+	_refresh_feed()
+	_refresh_breakthrough()
+	_refresh_body()
+
+
+func _refresh_feed() -> void:
+	if _feed_shelf != null and _feed_shelf.has_method("refresh"):
+		_feed_shelf.call("refresh")
+
+
 # ============================================================================
 # 資料綁定
 # ============================================================================
@@ -178,6 +244,13 @@ func _connect_signals() -> void:
 
 	if _gm.has_signal("cosmetics_changed"):
 		_gm.connect("cosmetics_changed", _on_cosmetics_changed)
+	# 廚房收成 → 食物欄要立刻補上新菜，不能等玩家重進頁面。
+	var cook := get_node_or_null("/root/CookingSystem")
+	if cook != null:
+		if cook.has_signal("slot_collected"):
+			cook.connect("slot_collected", _on_slot_collected_for_feed)
+		if cook.has_signal("slot_ready"):
+			cook.connect("slot_ready", _on_slot_ready_for_feed)
 	if _gm.has_signal("game_loaded"):
 		_gm.connect("game_loaded", _refresh)
 
@@ -202,6 +275,14 @@ func _on_rank_updated(_rank: int) -> void:
 	_refresh_rank()
 
 
+func _on_slot_collected_for_feed(_slot_index: int, _report: Dictionary) -> void:
+	_refresh_feed()
+
+
+func _on_slot_ready_for_feed(_slot_index: int, _recipe_id: String) -> void:
+	_refresh_feed()
+
+
 func _refresh() -> void:
 	if _gm == null:
 		return
@@ -211,6 +292,7 @@ func _refresh() -> void:
 	_refresh_level()
 	_refresh_breakthrough()
 	_refresh_body()
+	_refresh_feed()
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +411,7 @@ func _refresh_breakthrough() -> void:
 	for raw: Variant in items:
 		if typeof(raw) != TYPE_DICTIONARY:
 			continue
-		_break_box.add_child(_material_row(raw as Dictionary))
+		_break_box.add_child(_material_row(raw as Dictionary, need_level))
 
 	# 大突破會解鎖進階外觀：先講清楚，不然玩家只看到屬性、不知道造型也變了。
 	var look_name := _look_name(str(info.get("look", "")))
@@ -346,7 +428,7 @@ func _refresh_breakthrough() -> void:
 
 ## 一列素材：小圖示＋完整名稱＋持有/需求（不足時缺額用紅字）＋取得來源。
 ## 只寫「香草葉 3/6」玩家還是不知道去哪裡生，所以來源一定要寫出來。
-func _material_row(row: Dictionary) -> Control:
+func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 	var need := int(row.get("need", 0))
 	var have := int(row.get("have", 0))
 	var enough := have >= need
@@ -356,6 +438,12 @@ func _material_row(row: Dictionary) -> Control:
 
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
+	# 料理不足的整列可以點：直接跳廚房那道食譜。
+	# 素材（獸肉／皮革）沒有這種捷徑 —— 它們只能打關卡，跳過去也沒東西可按。
+	var tappable := kind == "dish" and not enough
+	if tappable:
+		line.mouse_filter = Control.MOUSE_FILTER_STOP
+		line.gui_input.connect(_on_dish_row_input.bind(id, break_level))
 
 	# 小圖示：有圖檔就用圖，沒有就用資源色圓點（不 push_error）。
 	var icon_path := ""
@@ -383,14 +471,73 @@ func _material_row(row: Dictionary) -> Control:
 		UIStyle.MINT if enough else UIStyle.CORAL)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_child(text)
 
 	if not enough:
 		# 缺額另外一顆紅字：混在同一串「3/6」裡容易被略過。
-		line.add_child(UIStyle.label("缺 %d" % (need - have), 24, UIStyle.CORAL))
+		var lack := UIStyle.label("缺 %d" % (need - have), 24, UIStyle.CORAL)
+		lack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(lack)
 
-	line.add_child(UIStyle.label(_source_text(id, kind), 20, UIStyle.TEXT_MUTED))
+	if tappable:
+		# 「＋ 前往製作」徽章：比單純一行紅字更明確告訴玩家這可以按。
+		var go := UIStyle.label("＋ 前往製作", 22, UIStyle.TEXT_DARK)
+		go.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		go.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var badge := PanelContainer.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 14))
+		var pad := MarginContainer.new()
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_left", 10)
+		pad.add_theme_constant_override("margin_right", 10)
+		pad.add_theme_constant_override("margin_top", 2)
+		pad.add_theme_constant_override("margin_bottom", 2)
+		pad.add_child(go)
+		badge.add_child(pad)
+		line.add_child(badge)
+	else:
+		var src := UIStyle.label(_source_text(id, kind), 20, UIStyle.TEXT_MUTED)
+		src.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(src)
 	return line
+
+
+## 點「料理不足」那一列 → 切到廚房並定位到該食譜。
+func _on_dish_row_input(event: InputEvent, recipe_id: String, break_level: int) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	accept_event()
+	open_cook_recipe(recipe_id, break_level)
+
+
+## 公開：跳廚房。抽成函式是因為截圖腳本與 deep link 也會用同一條路徑。
+func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root == null:
+		toast("找不到導覽列，無法跳轉")
+		return
+	root.call("goto_page", "cook")
+
+	var cook_hub := (root.get("pages") as Dictionary).get("cook", null) as Control
+	if cook_hub == null:
+		toast("廚房頁尚未建立")
+		return
+	# 廚房是「玩法 / 掛機」雙頁，先切回玩法才看得到食譜。
+	if cook_hub.has_method("show_tab"):
+		cook_hub.call("show_tab", "play")
+	if not cook_hub.has_method("gameplay_page"):
+		toast("廚房頁尚未就緒")
+		return
+	var page: Control = cook_hub.call("gameplay_page") as Control
+	if page == null or not page.has_method("open_recipe"):
+		toast("廚房頁尚未就緒")
+		return
+	page.call("open_recipe", recipe_id)
 
 
 ## 素材來源：資源表有 domain，直接對應成玩家聽得懂的地名。

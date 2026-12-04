@@ -58,6 +58,21 @@ func _slot_dict() -> Dictionary:
 	return slots[_slot_index] as Dictionary
 
 
+## 選好食譜 → 立刻開煮並關掉彈窗，回到廚房主畫面。
+## 為什麼不再多一層「確認」：選菜本身就已經看得到材料與收益，
+## 再多按一次只是拖慢節奏（owner 2026-12-04 要求的流程）。
+## 材料不足時留在原地把原因寫出來，不要關窗讓玩家一頭霧水。
+func _start_and_close(recipe_id: String) -> void:
+	var result: Dictionary = _cooking.call("start_cooking", recipe_id, _slot_index) as Dictionary
+	if not bool(result.get("ok", false)):
+		var recipe: Dictionary = _cooking.call("get_recipe", recipe_id) as Dictionary
+		UIBridge.toast(self, "%s：%s" % [
+			str(recipe.get("name", "料理")), str(result.get("reason", "無法烹飪")),
+		])
+		return
+	close()
+
+
 # ---------------------------------------------------------------------------
 # 空格：選配方
 # ---------------------------------------------------------------------------
@@ -96,12 +111,9 @@ func _render_picker() -> void:
 		row.add_child(info)
 
 		if is_unlocked:
-			var go := UIStyle.button("選", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
+			var go := UIStyle.button("煮", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
 			go.custom_minimum_size = Vector2(96, 76)
-			go.pressed.connect(func() -> void:
-				_pending_recipe = id
-				_render()
-			)
+			go.pressed.connect(func() -> void: _start_and_close(id))
 			row.add_child(go)
 		else:
 			var req := int(recipe.get("unlock_stage", 0))
@@ -157,7 +169,7 @@ func _render_recipe_confirm(recipe_id: String) -> void:
 			UIBridge.toast(self, str(result.get("reason", "無法烹飪")))
 			return
 		_pending_recipe = ""
-		_render()
+		close()
 	)
 	_inner.add_child(go)
 

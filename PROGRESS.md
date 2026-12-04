@@ -431,3 +431,55 @@
 - **owner 2026-12-04 核定三點**：合體技一輪最多存 1 次且跳過不進破防；
   AI 破解分教學 7~10s／正式 10.5~13.5s；首通紅包全服前 500 名且每帳號
   每 Boss 限領一次。⚠️ 註記已改寫為定案條文。
+
+## 第 21 批（2026-12-04）：料理入庫、食物欄餵食、突破料理跳廚房、補充購買
+
+### 1. 廚房只收菜、餵食才生效
+- `CookingSystem.collect_slot(index, store_only=false)`：新增 `dish_stock`（料理庫存）。
+  `store_only=true` 時只把成品放進食物欄，**不套用屬性、不給體型經驗**，
+  歷史 `cooked_counts` 照算（突破需求看的是「做過幾份」，不能因改流程而倒退）。
+- 廚房頁收取改呼叫 `collect_slot(i, true)`，toast 明講「收進食物欄，到史萊姆頁餵食」。
+- 新增 `get_dish_stock` / `get_dish_amount` / `feed_slime(id, n)` / `feed_all()`，
+  連餵先加總再一次性 `apply_cooking_gain`（逐份套用會發 N 次 stats_changed 導致卡頓）。
+- 存檔新增 `dish_stock` 欄位，讀檔時過濾掉已不存在的配方。
+
+### 2. 史萊姆頁「食物欄」
+- 新元件 `scripts/ui/shared/FeedShelf.gd`：列庫存、顯示每份屬性、單擊餵 1 份、
+  按住 0.3 秒後每 0.15 秒連餵；保留量會寫在列上（「保留 3 份給突破」）。
+- `home/page.gd` 新增 `_build_feed_section()` ＋「一鍵餵食」，餵完 `play_bounce(0.6)`。
+- 訂閱 `CookingSystem.slot_collected` / `slot_ready` 即時刷新食物欄。
+
+### 3. 突破料理提前 2 級預告 ＋ 自動保留
+- `SlimeLevelSystem.get_preview()` 顯示條件加上「距節點 ≤ 2 級」，
+  所以 Lv.8 就看得到 Lv.10 的指定料理與數量（正式資料 `preview_from_level=3`）。
+- `get_breakthrough_dish_need()` 回 `{recipe_id, need, have, unlocked}`；
+  未進入預告階段時回空（避免低等時莫名鎖住食物）。
+- 保留量改為**即時查詢**：`CookingSystem.get_feed_reserve()` 直接問 SlimeLevelSystem，
+  不存副本，省掉「升級沒同步／讀檔忘了重建」的失效路徑（原本寫過一版，測出問題後改掉）。
+
+### 4. 一鍵跳轉廚房食譜
+- 突破卡中「料理不足」那一列可點，右側顯示金色「＋ 前往製作」徽章，數量紅字（如 `0/3`）。
+- `home/page.gd: open_cook_recipe(recipe_id)` → `UIRoot.goto_page("cook")` →
+  `ModuleHub.show_tab("play")` → `cook/page.gd: open_recipe()` 重建並捲到定位。
+- 配方卡在金框高亮（3px 金邊 + 亮底）；未解鎖時顯示
+  「🔒 關卡進度 0 / 9 解鎖 · 還差 9」＋「先回去打關卡推進度」。
+- 修 `_rebuild_recipes()`：先 `remove_child` 再 `queue_free`，
+  否則同幀新舊卡片並存、容器高度暴增（實測偏移 22000px）。
+- 修跳轉捲動：不能用 `ensure_control_visible`（卡片會貼死標題列），
+  也不能用 `global_position` 相減（捲動時兩者一起位移，差值恆 0）；
+  改累加「卡片相對內容頂端」的 offset。
+
+### 5. 鎬子／魚叉「每日金幣限購＋愛心幣接續」
+- `scripts/RefillShop.gd`（純函式）：500／800／1200／1800／2500 金幣，
+  第 6～10 次 20 心、第 11 次起 30 心，每次固定 +10。
+- `MiningSystem` / `FishingSystem` 各自有 `refill_bought_today`（跨日歸零）＋
+  `get_refill_price` / `get_refill_gold_left` / `can_buy_refill` / `buy_refill`。
+- UI：挖礦能量卡右下、釣魚魚叉卡下方各加一顆補充鍵，金幣價金色、愛心價轉珊瑚色，
+  釣魚另顯示「今日金幣價還剩 N 次」。滿了顯示「能量已滿／魚叉已滿」並禁用。
+
+### 測試
+- 新增 `tests/TestFeedJump.gd`（+ `MainFeedJump.tscn`、`project_feedjump.godot`）：61 pass / 0 fail。
+- 全套 11 個 suite 回歸：全部 0 失敗
+  （main 0、batch10 56、batch11 55、round2 0、stage2/3/4 0、mining 76、newmods 247、devclock 0、feedjump 61）。
+- 截圖驗證：主頁食物欄、Lv.8 提前預�� + 「＋前往製作」徽章、跳轉後金框高亮、
+  挖礦補充鍵（金幣 500／能量已滿）、釣魚補充鍵（金幣 500 + 剩 5 次）。

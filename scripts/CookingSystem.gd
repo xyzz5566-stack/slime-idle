@@ -23,6 +23,8 @@ signal kitchen_changed(level: int, interval_seconds: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
 signal recipe_level_changed(recipe_id: String, level: int)
 signal recipe_mastery_changed(recipe_id: String, mastery: int)
+## 餵食完成：UI 用來飄屬性浮字。report 含 gain / count / recipe_id。
+signal slime_fed(report: Dictionary)
 
 const RECIPES_PATH: String = "res://data/recipes.json"
 const RANK_SNAPSHOT_PATH: String = "res://data/rank_snapshot.json"
@@ -83,6 +85,10 @@ var slot_bought: int = 0
 var cooked_counts: Dictionary = {}
 ## 歷史累計做過幾份料理（不因突破吃掉而減少，純成就數字）。
 var cooked_total: int = 0
+## 料理庫存：完成的料理先存這裡（收取只入庫），等玩家在史萊姆頁餵食
+## 才會套用屬性。cooked_counts 是「歷史做過幾份」（突破需求用），
+## 兩者刻意分開：改吃庫存不能讓突破進度倒退。
+var dish_stock: Dictionary = {}
 
 ## --- 配方等級（雙軌制）-----------------------------------------------------
 ## 一般升級：做滿指定份數（熟練度）自動升級；每 5 級要節點突破。
@@ -411,6 +417,14 @@ func _restore_from_save() -> void:
 			if recipes.has(rid):
 				recipe_mastery[rid] = maxi(0, int(_number(saved_mastery, key, 0.0)))
 
+	dish_stock.clear()
+	var raw_stock: Variant = section.get("dish_stock", {})
+	if typeof(raw_stock) == TYPE_DICTIONARY:
+		for key: Variant in (raw_stock as Dictionary).keys():
+			var n := int(_number(raw_stock, key, 0.0))
+			if n > 0 and recipes.has(str(key)):
+				dish_stock[str(key)] = n
+
 	cooked_total = maxi(0, int(_number(section, "cooked_total", 0.0)))
 	cooked_counts.clear()
 	var raw_counts: Variant = section.get("cooked_counts", {})
@@ -477,6 +491,7 @@ func _push_save_section() -> void:
 		"slot_bought": slot_bought,
 		"cooked_counts": cooked_counts.duplicate(true),
 		"cooked_total": cooked_total,
+		"dish_stock": dish_stock.duplicate(true),
 		"recipe_levels": recipe_levels.duplicate(),
 		"recipe_mastery": recipe_mastery.duplicate(),
 	})
@@ -1015,7 +1030,9 @@ func is_slot_ready(slot_index: int) -> bool:
 	return bool(slot.get("ready", false)) or _now() >= float(slot.get("finish_at", 0.0))
 
 
-func collect_slot(slot_index: int) -> Dictionary:
+## 收取。store_only=true 時「只入庫」：屬性與體型經驗留到玩家在史萊姆頁
+## 餵食時才套用（owner 2026-12-04 的流程）。預設 false 保留舊行為給測試。
+func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	if not is_slot_ready(slot_index):
 		return {"ok": false, "reason": "尚未完成"}
 
@@ -1052,7 +1069,11 @@ func collect_slot(slot_index: int) -> Dictionary:
 	final_gain = _clamp_by_weekly_budget(base_gain, final_gain)
 
 	# 屬性類獲得量套用到 base_stats（GameManager 會再做型別上限夾制）。
-	_gm.call("apply_cooking_gain", final_gain)
+	# 只入庫時不套用 —— 這正是「廚房不收菜、餵食才算」的關鍵差別。
+	if not store_only:
+		_gm.call("apply_cooking_gain", final_gain)
+	else:
+		dish_stock[recipe_id] = int(dish_stock.get(recipe_id, 0)) + int(portion_mult)
 
 	# 非屬性獎勵（金幣、礦石…）直接進背包。
 	var bonus_rewards := _dictionary(recipe, "bonus_rewards")
@@ -1081,21 +1102,26 @@ func collect_slot(slot_index: int) -> Dictionary:
 	cooked_total += 1
 	report["cooked_total"] = int(cooked_counts[recipe_id])
 	report["cooked_lifetime"] = cooked_total
+	report["count"] = int(portion_mult)
 	report["recipe_level"] = get_recipe_level(recipe_id)
 	report["recipe_mult"] = level_mult
 
 	# 餵史萊姆吃料理：體型成長經驗（等級越高，一份飯長得越快）。
-	var slime := get_node_or_null("/root/SlimeLevelSystem")
-	if slime != null and slime.has_method("add_shape_exp"):
-		var shape_gain := recipe_base_shape_exp * level_mult
-		slime.call("add_shape_exp", shape_gain, recipe_id)
-		report["shape_exp"] = shape_gain
+	# 同樣只在「真的吃掉」時給；入庫階段不算成長。
+	if not store_only:
+		var slime := get_node_or_null("/root/SlimeLevelSystem")
+		if slime != null and slime.has_method("add_shape_exp"):
+			var shape_gain := recipe_base_shape_exp * level_mult
+			slime.call("add_shape_exp", shape_gain, recipe_id)
+			report["shape_exp"] = shape_gain
 
 	# 熟練度推進（可能升級，也可能卡在突破節點前）。
 	_advance_mastery(recipe_id)
 	report["level_after"] = get_recipe_level(recipe_id)
 	report["mastery"] = get_recipe_mastery(recipe_id)
 	report["mastery_need"] = get_mastery_need(recipe_id)
+	report["store_only"] = store_only
+	report["stock"] = int(dish_stock.get(recipe_id, 0))
 
 	# 美食圖鑑：首次做出這道料理 → 永久屬性加成（由 GameManager 匯總）。
 	if _gm.has_method("register_cooking_discovery"):
@@ -1119,6 +1145,121 @@ func collect_all_ready() -> Array:
 			if bool(report.get("ok", false)):
 				reports.append(report)
 	return reports
+
+
+# ============================================================================
+# 料理庫存與餵食（史萊姆頁）
+# ============================================================================
+
+## 目前庫存的料理：{recipe_id: count}。只回還有貨的。
+func get_dish_stock() -> Dictionary:
+	var out: Dictionary = {}
+	for key: Variant in dish_stock.keys():
+		var n := int(dish_stock[key])
+		if n > 0 and recipes.has(str(key)):
+			out[str(key)] = n
+	return out
+
+
+func get_dish_amount(recipe_id: String) -> int:
+	return maxi(0, int(dish_stock.get(recipe_id, 0)))
+
+
+## 突破保護：某道料理「至少」要留幾份不能餵。
+## 直接向 SlimeLevelSystem 問，不在這裡存一份 —— 存副本就得處理
+## 「升級了但沒同步」「讀檔後忘了重建」這些失效情況，反而容易出錯。
+func get_feed_reserve(recipe_id: String) -> int:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null or not slime.has_method("get_breakthrough_dish_need"):
+		return 0
+	var need: Dictionary = slime.call("get_breakthrough_dish_need") as Dictionary
+	if need.is_empty():
+		return 0
+	if str(need.get("recipe_id", "")) != recipe_id:
+		return 0
+	return maxi(0, int(need.get("need", 0)))
+
+
+## 還能餵幾份（扣掉突破保留量）。
+func get_feedable_amount(recipe_id: String) -> int:
+	return maxi(0, get_dish_amount(recipe_id) - get_feed_reserve(recipe_id))
+
+
+## 餵史萊姆吃 count 份。回傳本次總共拿到的屬性，UI 用來飄字。
+## 一次算總和而不是逐份結算：連餵 30 份時逐份 apply 會產生 30 次
+## stats_changed 訊號，整個 UI 會卡住（實測）。
+func feed_slime(recipe_id: String, count: int) -> Dictionary:
+	if count <= 0:
+		return {"ok": false, "reason": "數量必須大於 0"}
+	var have := get_feedable_amount(recipe_id)
+	if have <= 0:
+		return {"ok": false, "reason": "沒有可餵的料理（或已被突破預留）"}
+	var use := mini(count, have)
+
+	var recipe := get_recipe(recipe_id)
+	if recipe.is_empty():
+		return {"ok": false, "reason": "配方不存在"}
+
+	dish_stock[recipe_id] = int(dish_stock.get(recipe_id, 0)) - use
+	if int(dish_stock[recipe_id]) <= 0:
+		dish_stock.erase(recipe_id)
+
+	# 屬性：base_gain × 配方等級倍率 × 份數。
+	var level_mult := get_recipe_mult(recipe_id)
+	var base_gain := _dictionary(recipe, "base_gain")
+	var total_gain: Dictionary = {}
+	for key: Variant in base_gain.keys():
+		var per := float(base_gain[key]) * level_mult
+		total_gain[str(key)] = per * float(use)
+	_gm.call("apply_cooking_gain", total_gain)
+
+	# 體型經驗：同樣 × 份數。
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	var shape_gain := recipe_base_shape_exp * level_mult * float(use)
+	if slime != null and slime.has_method("add_shape_exp"):
+		slime.call("add_shape_exp", shape_gain, recipe_id)
+
+	_gm.call("mark_dirty")
+	var report := {
+		"ok": true,
+		"recipe_id": recipe_id,
+		"count": use,
+		"gain": total_gain,
+		"shape_exp": shape_gain,
+		"stock_left": get_dish_amount(recipe_id),
+	}
+	slime_fed.emit(report)
+	return report
+
+
+## 一鍵餵全部：把所有庫存（扣掉突破保留）餵掉，回傳彙總。
+func feed_all() -> Dictionary:
+	var total_gain: Dictionary = {}
+	var total_count := 0
+	var total_shape := 0.0
+	for recipe_id: Variant in get_dish_stock().keys():
+		var rid := str(recipe_id)
+		var n := get_feedable_amount(rid)
+		if n <= 0:
+			continue
+		var r := feed_slime(rid, n)
+		if not bool(r.get("ok", false)):
+			continue
+		total_count += int(r.get("count", 0))
+		total_shape += float(r.get("shape_exp", 0.0))
+		var g: Dictionary = r.get("gain", {}) as Dictionary
+		for key: Variant in g.keys():
+			total_gain[str(key)] = float(total_gain.get(str(key), 0.0)) + float(g[key])
+	if total_count <= 0:
+		return {"ok": false, "reason": "沒有可餵的料理"}
+	var report := {
+		"ok": true,
+		"count": total_count,
+		"gain": total_gain,
+		"shape_exp": total_shape,
+	}
+	slime_fed.emit(report)
+	return report
 
 
 # ============================================================================

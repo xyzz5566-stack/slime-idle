@@ -15,6 +15,11 @@ var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
 var _slot_info: Label = null
 var _expand_btn: Button = null
+## 從突破料理「前往製作」跳過來時要高亮的食譜 id。
+## 只影響下一次重建的外觀，重整後就清掉（避免每次進廚房都亮著）。
+var _highlight_recipe: String = ""
+## recipe_id -> 卡片節點，供跳轉後捲到正確位置。
+var _recipe_card_nodes: Dictionary = {}
 
 
 func _build_body() -> void:
@@ -69,6 +74,40 @@ func _build_body() -> void:
 	content().add_child(_recipe_box)
 
 	enable_scroll()
+
+
+## 外部跳轉入口：史萊姆頁點「突破料理不足」時呼叫。
+## 只負責「定位 + 高亮 + 講清楚還缺什麼」，不自動開煮 ——
+## 自動開煮會直接扣材料，玩家只是想看看要準備什麼就被扣光會很火。
+func open_recipe(recipe_id: String) -> void:
+	if _cooking == null or recipe_id.is_empty():
+		return
+	_highlight_recipe = recipe_id
+	_rebuild_recipes()
+	# 重建是同步的，但版面高度要等一個 frame 才算完，
+	# 這裡立刻 ensure_control_visible 會捲到舊位置。
+	call_deferred("_scroll_to_recipe", recipe_id)
+
+
+func _scroll_to_recipe(recipe_id: String) -> void:
+	var card := _recipe_card_nodes.get(recipe_id, null) as Control
+	if card == null:
+		return
+	var sc := scroll_container()
+	if sc == null:
+		return
+	# 不要用 ensure_control_visible：它只保證「看得到」，卡片常被推到頂端
+	# 緊貼標題列，甚至被上方資源列壓住一半（實際截圖踩到）。
+	# 也不能用 global_position 相減 —— 捲動時卡片和容器一起位移，差值永遠是 0。
+	# 正解是拿「卡片相對內容頂端」的距離，那才是 scroll_vertical 要的值。
+	var content_top := card.get_parent()
+	var offset := 0.0
+	while content_top != null and content_top != sc:
+		offset += (content_top as Control).position.y
+		content_top = content_top.get_parent()
+	offset += card.position.y
+	# 留 120px 呼吸空間，卡片才不會貼死在標題列下緣。
+	sc.scroll_vertical = maxi(0, int(round(offset)) - 120)
 
 
 ## 黃金時間能量條：下鍋／出菜／加速累計。
@@ -171,8 +210,17 @@ func _on_expand_slots() -> void:
 		toast("烹飪台已經全開了")
 		return
 	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": cost})):
-		toast("愛心幣不足（需要 %d）" % cost)
+		# 缺額用紅字講清楚：只說「不足」玩家還得自己算。
+		var have := 0
+		if gm() != null:
+			var inv: Dictionary = gm().get("inventory") as Dictionary
+			have = int(inv.get("heart_coins", 0))
+		_slot_info.text = "愛心幣不足：還缺 %d（需要 %d，現有 %d）" % [
+			maxi(0, cost - have), cost, have,
+		]
+		_slot_info.add_theme_color_override("font_color", UIStyle.CORAL)
 		return
+	_slot_info.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	var next_slot := int(_cooking.call("get_slot_count")) + 1
 	confirm_hearts(
 		"擴充烹飪台",
@@ -252,12 +300,24 @@ func _build_locked_slot(index: int) -> Control:
 	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
 	box.custom_minimum_size = Vector2(0, 150)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 未擴充的格子要能點：直接跳購買視窗，而不是只能去按下面那顆「擴充」。
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.gui_input.connect(_on_locked_slot_input.bind(index))
 
 	var label := UIStyle.label("未擴充\n第 %d 格" % (index + 1), 22, UIStyle.LOCKED)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(label)
 	return box
+
+
+func _on_locked_slot_input(event: InputEvent, _index: int) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_on_expand_slots()
+			accept_event()
 
 
 ## 一格＝一顆大按鈕：只顯示菜名與倒數，其餘一律點開才看。
@@ -380,9 +440,17 @@ func _on_slot_action(slot_index: int) -> void:
 	if _cooking == null:
 		return
 	if bool(_cooking.call("is_slot_ready", slot_index)):
-		var report: Dictionary = _cooking.call("collect_slot", slot_index) as Dictionary
+		# 收取只「入庫」：屬性與體型經驗留到史萊姆頁餵食才套用
+		# （owner 2026-12-04 定義的流程：廚房不出菜、餵食才生效）。
+		var report: Dictionary = _cooking.call("collect_slot", slot_index, true) as Dictionary
 		if not bool(report.get("ok", false)):
 			toast(str(report.get("reason", "收取失敗")))
+			return
+		var recipe: Dictionary = _cooking.call(
+			"get_recipe", str(report.get("recipe_id", ""))) as Dictionary
+		toast("收進食物欄：%s ×%d（到史萊姆頁餵食）" % [
+			str(recipe.get("name", "料理")), int(report.get("count", 1)),
+		])
 		return
 
 	var modal := CookingSlotModal.new()
@@ -406,7 +474,12 @@ func _on_inventory_changed(_inv: Dictionary) -> void:
 
 func _rebuild_recipes() -> void:
 	for child in _recipe_box.get_children():
+		# 一定要先 remove_child 再 queue_free：只 queue_free 的話節點會留到
+		# 這一幀結束才移除，同幀內新舊卡片並存，容器高度會暴增
+		# （實測偏移到 22000px，捲動定位全歪）。
+		_recipe_box.remove_child(child)
 		child.queue_free()
+	_recipe_card_nodes.clear()
 
 	if _cooking == null:
 		return
@@ -420,7 +493,9 @@ func _rebuild_recipes() -> void:
 		if recipe.is_empty():
 			continue
 		var unlocked := ids.has(recipe_id)
-		_recipe_box.add_child(_build_recipe_card(recipe_id, recipe, unlocked, free_slot))
+		var card := _build_recipe_card(recipe_id, recipe, unlocked, free_slot)
+		_recipe_box.add_child(card)
+		_recipe_card_nodes[recipe_id] = card
 
 
 func _find_free_slot() -> int:
@@ -436,7 +511,17 @@ func _find_free_slot() -> int:
 func _build_recipe_card(
 	recipe_id: String, recipe: Dictionary, unlocked: bool, free_slot: int
 ) -> Control:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	var highlighted := recipe_id == _highlight_recipe
+	var card := UIStyle.card_container(
+		UIStyle.BG_PANEL_HI if highlighted else UIStyle.BG_PANEL, 20)
+	# 高亮框：2px 金色描邊。card_container 沒有 border 參數，
+	# 直接覆寫一份同樣的 stylebox 再加邊，才不會吃掉原本的陰影與內距。
+	if highlighted:
+		var box := UIStyle.card(UIStyle.BG_PANEL_HI)
+		box.set_content_margin_all(20.0)
+		box.border_color = UIStyle.GOLD
+		box.set_border_width_all(3)
+		card.add_theme_stylebox_override("panel", box)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var row := HBoxContainer.new()
@@ -467,6 +552,11 @@ func _build_recipe_card(
 		detail_text += "　·　Lv.%d" % int(_cooking.call("get_recipe_level", recipe_id))
 	info.add_child(UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED))
 
+	# 配方升級進度：幾份 / 下一級要幾份。
+	# 玩家最常問的就是「我還要煮幾份才會升級」，直接畫成條比藏在彈窗好。
+	if unlocked:
+		info.add_child(_mastery_row(recipe_id))
+
 	# 獲得預覽（含追趕加成）
 	if unlocked:
 		var preview: Dictionary = _cooking.call("preview_gain", recipe_id) as Dictionary
@@ -484,8 +574,18 @@ func _build_recipe_card(
 		info.add_child(UIStyle.label(gain_text, 22,
 			UIStyle.GOLD if bool(preview.get("catchup_applied", false)) else UIStyle.MINT))
 	else:
+		# 未解鎖時一定要寫「還差多少」，只寫「進度 9 解鎖」玩家得自己算。
 		var req := int(recipe.get("unlock_stage", 0))
-		info.add_child(UIStyle.label("進度 %d 解鎖" % req, 22, UIStyle.LOCKED.lightened(0.45)))
+		var now := int(_cooking.call("get_progress_score")) if _cooking.has_method("get_progress_score") else 0
+		var lack := maxi(0, req - now)
+		var line := "🔒 關卡進度 %d / %d 解鎖　·　還差 %d" % [now, req, lack]
+		var label := UIStyle.label(line, 22, UIStyle.CORAL if highlighted else UIStyle.LOCKED.lightened(0.45))
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(label)
+		if highlighted:
+			var tip := UIStyle.label("先回去打關卡推進度，這道菜就會解鎖", 20, UIStyle.GOLD)
+			tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			info.add_child(tip)
 
 	# 按鈕
 	var btn: Button
@@ -509,6 +609,42 @@ func _build_recipe_card(
 	row.add_child(btn)
 
 	return card
+
+
+## 熟練度進度條：本級已做 / 需要量。滿級與卡突破節點各有不同文案。
+func _mastery_row(recipe_id: String) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+
+	var level := int(_cooking.call("get_recipe_level", recipe_id))
+	var max_level := int(_cooking.get("recipe_max_level"))
+	var mastery := int(_cooking.call("get_recipe_mastery", recipe_id))
+	var need := int(_cooking.call("get_mastery_need", recipe_id))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+
+	var label: Label
+	if level >= max_level:
+		label = UIStyle.label("熟練度　已滿級", 20, UIStyle.GOLD)
+	elif need <= 0:
+		label = UIStyle.label("熟練度　待突破（配方等級 %d）" % level, 20, UIStyle.CORAL)
+	else:
+		label = UIStyle.label("熟練度　%d / %d" % [mini(mastery, need), need], 20, UIStyle.TEXT_MUTED)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 12)
+	bar.show_percentage = false
+	bar.max_value = float(maxi(1, need if need > 0 else 1))
+	bar.value = float(mini(mastery, need)) if need > 0 else float(maxi(1, need))
+	bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 6))
+	bar.add_theme_stylebox_override(
+		"fill", UIStyle.panel(UIStyle.GOLD if level < max_level else UIStyle.MINT, 6))
+	box.add_child(bar)
+	return box
 
 
 func _on_cook_pressed(recipe_id: String) -> void:

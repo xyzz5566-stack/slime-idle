@@ -280,8 +280,28 @@ func _draw_fish(fish: Dictionary) -> void:
 	var dir := float(fish["dir"])
 	var color := _rarity_color(str(fish["rarity"]))
 	var alpha := 1.0 - float(fish["y_norm"]) * 0.30
+	var is_special := bool(fish.get("special", false))
+	var ghost := false
+	if is_special:
+		# 特殊魚：整條魚發亮＋週期性半透明（隱身時只剩 12% 輪廓）。
+		# 隱身時仍然打得到（判定半徑不變），所以一定要留一點輪廓，
+		# 不然玩家會以為牠消失了。
+		ghost = bool(system.call("fish_is_ghost", fish))
+		if ghost:
+			alpha *= 0.12
+		# 外圈光暈：讓「這隻不一樣」一眼可辨，不用讀名字。
+		draw_circle(pos, s * 2.1, Color(color.r, color.g, color.b, alpha * 0.16))
+		draw_arc(pos, s * 1.75, 0.0, TAU, 32,
+			Color(color.r, color.g, color.b, alpha * 0.55), 3.0)
 
 	var body := Color(color.r, color.g, color.b, alpha)
+	# 隱身時只剩水波紋：三圈淡弧暗示「這裡有東西」，不畫實體。
+	if ghost:
+		for i in range(3):
+			var rr := s * (2.4 + 0.5 * float(i))
+			draw_arc(pos, rr, _time * 0.9 + float(i) * 0.7, _time * 0.9 + float(i) * 0.7 + 2.2,
+				20, Color(0.8, 0.95, 1.0, 0.10 - float(i) * 0.02), 2.0)
+		return
 
 	var points := PackedVector2Array()
 	var segments := 18

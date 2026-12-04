@@ -204,6 +204,18 @@
       "gold_per_hour": 0
     }
   },
+  "special": {
+    "_comment": "特殊魚（閃光／幽靈魚）：機率刷出、游得快、游到一半半透明隱身；不會游出畫面消失，只能靠魚叉或撒網抓到。抓到必掉愛心幣。",
+    "chance": 0.07,
+    "cooldown_seconds": 40,
+    "speed_mult": 1.8,
+    "ghost_period": 4.2,
+    "ghost_on_ratio": 0.45,
+    "heart_coins_min": 3,
+    "heart_coins_max": 8,
+    "score_bonus": 2.0,
+    "names": ["閃光鱘", "幽靈鰩"]
+  },
   "items": {
     "currency": "heart_coins",
     "list": [

@@ -249,10 +249,14 @@ func has_pending_breakthrough() -> bool:
 ## 預告資訊：給 UI 顯示「Lv.10 突破需要什麼、目前有多少」。
 ## 只在 level >= preview_from_level 時回傳內容，其餘回傳空字典（UI 不顯示）。
 func get_preview() -> Dictionary:
-	if level < preview_from_level:
-		return {}
 	var b := next_breakthrough()
 	if b.is_empty():
+		return {}
+	# 顯示條件：等級到了預告門檻，或「距離該節點只剩 2 級」。
+	# 後者是 owner 2026-12-04 指定的提前預告（Lv.8 看到 Lv.10 的料理需求），
+	# 讓玩家有時間先去廚房備料，而不是升到 Lv.10 才發現沒飯可吃。
+	var target := int(b.get("level", 0))
+	if level < preview_from_level and level < target - 2:
 		return {}
 
 	var items: Array[Dictionary] = []
@@ -367,6 +371,37 @@ func _apply_bonus_to_gm() -> void:
 
 func _refresh_preview() -> void:
 	breakthrough_preview_changed.emit(get_preview())
+
+
+## 預告中的突破料理需求（給「前往製作」跳轉用）。
+## 回 {recipe_id, need, have, unlocked}；沒有料理需求時回空字典。
+func get_breakthrough_dish_need() -> Dictionary:
+	var b := next_breakthrough()
+	if b.is_empty():
+		return {}
+	# 只有在「預告已顯示」時才算保留量。還沒預告就把料理鎖住，
+	# 玩家會在 Lv.3 發現食物欄突然餵不動，卻沒有任何畫面上的理由。
+	if get_preview().is_empty():
+		return {}
+	var dish: Dictionary = b.get("dish", {})
+	if dish.is_empty():
+		return {}
+	var dish_id := str(dish.get("id", ""))
+	var need := int(dish.get("count", 0))
+	if dish_id.is_empty() or need <= 0:
+		return {}
+	var cook := get_node_or_null("/root/CookingSystem")
+	var unlocked := false
+	var have := 0
+	if cook != null:
+		unlocked = bool(cook.call("is_unlocked", dish_id))
+		have = int(cook.call("get_cooked_count", dish_id))
+	return {
+		"recipe_id": dish_id,
+		"need": need,
+		"have": have,
+		"unlocked": unlocked,
+	}
 
 
 # ---------------------------------------------------------------------------

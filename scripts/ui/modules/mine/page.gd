@@ -20,6 +20,7 @@ var _energy_title: Label = null
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
+var _refill_btn: Button = null
 
 var _mode_buttons: Dictionary = {}   ## mode -> Button
 var _bomb_btn: Button = null
@@ -174,8 +175,22 @@ func _build_energy_card() -> void:
 	_energy_bar.add_theme_stylebox_override("fill", fill)
 	box.add_child(_energy_bar)
 
+	var tail := HBoxContainer.new()
+	tail.add_theme_constant_override("separation", 10)
+	box.add_child(tail)
+
 	_energy_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	box.add_child(_energy_hint)
+	_energy_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_energy_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_energy_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tail.add_child(_energy_hint)
+
+	# 補充購買：以前只有「等它回」，現在可以直接買。
+	# 放在能量條右下角，因為玩家的動機正是看到條快空了。
+	_refill_btn = UIStyle.button("補充", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	_refill_btn.custom_minimum_size = Vector2(210, 76)
+	_refill_btn.pressed.connect(_on_refill_pressed)
+	tail.add_child(_refill_btn)
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +519,46 @@ func _refresh_energy() -> void:
 		_energy_hint.text = "已滿"
 	else:
 		_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
+	_refresh_refill()
+
+
+## 補充按鈕：價格階梯由 RefillShop 決定，這裡只負責顯示與呼叫。
+func _refresh_refill() -> void:
+	if _refill_btn == null or _mining == null:
+		return
+	var price: Dictionary = _mining.call("get_refill_price") as Dictionary
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	var full := int(_mining.call("get_energy")) >= int(_mining.call("get_energy_max"))
+
+	if full:
+		_refill_btn.text = "能量已滿"
+		_refill_btn.disabled = true
+		return
+
+	var label := "%s %d" % [RefillShop.currency_name(currency), amount]
+	_refill_btn.text = label
+	_refill_btn.disabled = not bool((_mining.call("can_buy_refill") as Dictionary).get("ok", false))
+	# 金幣次數用完就轉愛心幣色，玩家一眼知道「今天免費的用完了」。
+	UIStyle.apply_button_style(
+		_refill_btn,
+		UIStyle.GOLD if currency == "gold" else UIStyle.CORAL,
+		UIStyle.TEXT_DARK,
+		_refill_btn.disabled)
+
+
+func _on_refill_pressed() -> void:
+	if _mining == null:
+		return
+	var result: Dictionary = _mining.call("buy_refill") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "購買失敗")))
+		return
+	toast("能量 +10（付 %s %d）" % [
+		RefillShop.currency_name(str(result.get("currency", "gold"))),
+		int(result.get("paid", 0)),
+	])
+	_refresh_energy()
 
 
 func _refresh_tools() -> void:

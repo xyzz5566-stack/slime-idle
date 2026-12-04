@@ -18,6 +18,9 @@ var _feed_arg := ""
 var _recipe_level := 0
 var _cooked_arg := ""
 var _badges_arg := ""    ## --badges=demo：解鎖並裝備幾枚徽章，驗證展示槽與排行榜小圓片
+var _stock_arg := ""     ## --stock=id:count,...：塞料理庫存，驗證食物欄
+var _drain_arg := ""
+var _jump_arg := ""      ## --jump=recipe_id：模擬「前往製作」跳轉（驗高亮與解鎖說明）
 var ui: Control = null
 
 
@@ -55,6 +58,12 @@ func _ready() -> void:
 			_modal_arg = arg.substr(8)
 		elif arg.begins_with("--badges="):
 			_badges_arg = arg.substr(9)
+		elif arg.begins_with("--stock="):
+			_stock_arg = arg.substr(8)
+		elif arg.begins_with("--jump="):
+			_jump_arg = arg.substr(7)
+		elif arg.begins_with("--drain="):
+			_drain_arg = arg.substr(8)
 
 	# 截圖時不要被離線收益彈窗蓋住版面。
 	var gm_node := get_node_or_null("/root/GameManager")
@@ -124,6 +133,15 @@ func _ready() -> void:
 		if slime != null:
 			slime.set("level", _level)
 			slime.set("exp", 0)
+			# 把比目標等級低的節點全部標成已突破，否則 next_breakthrough()
+			# 會一直指向 Lv.5 那個小節點，驗不到 Lv.10 的料理需求。
+			var claimed_now: Dictionary = slime.get("claimed") as Dictionary
+			for entry: Variant in (slime.get("breakthroughs") as Array):
+				if typeof(entry) != TYPE_DICTIONARY:
+					continue
+				var lv := int((entry as Dictionary).get("level", 0))
+				if lv < _level:
+					claimed_now[lv] = true
 			slime.emit_signal("level_changed", _level, 0, int(slime.call("exp_to_next")))
 			for _i2 in range(3):
 				await get_tree().process_frame
@@ -159,6 +177,45 @@ func _ready() -> void:
 			slime_feed.call("add_shape_exp", float(_feed_arg.to_int()), "shot")
 			for _if in range(3):
 				await get_tree().process_frame
+
+	# --stock=id:count,...：塞料理庫存（驗證食物欄與餵食）。
+	if not _stock_arg.is_empty():
+		var cook_s := get_node_or_null("/root/CookingSystem")
+		if cook_s != null:
+			var stock: Dictionary = {}
+			for pair in _stock_arg.split(","):
+				var kv := pair.split(":")
+				if kv.size() == 2:
+					stock[kv[0]] = kv[1].to_int()
+			cook_s.set("dish_stock", stock)
+			# UI 是訂閱 slot_collected 才重建食物欄，直接塞資料不會自己更新。
+			cook_s.emit_signal("slot_collected", 0, {"ok": true, "recipe_id": ""})
+			for _is in range(3):
+				await get_tree().process_frame
+
+	# --jump=recipe_id：走真正的「前往製作」路徑（首頁 → 廚房 → 定位）。
+	if not _jump_arg.is_empty():
+		var pages_j: Dictionary = ui.get("pages")
+		var home_hub: Node = pages_j.get("home", null) as Node
+		if home_hub != null and home_hub.has_method("tab_page"):
+			var home_page: Node = home_hub.call("tab_page", "home") as Node
+			if home_page != null and home_page.has_method("open_cook_recipe"):
+				home_page.call("open_cook_recipe", _jump_arg)
+		for _ij in range(6):
+			await get_tree().process_frame
+
+	# --drain=1：把鎬子能量與魚叉都打到很低，驗證「補充購買」按鈕的價格顯示。
+	if not _drain_arg.is_empty():
+		var mine_d := get_node_or_null("/root/MiningSystem")
+		if mine_d != null:
+			mine_d.set("energy", 4.0)
+			mine_d.emit_signal("energy_changed", 4, int(mine_d.call("get_energy_max")))
+		var fish_d := get_node_or_null("/root/FishingSystem")
+		if fish_d != null:
+			fish_d.set("spear_count", 1.0)
+			fish_d.emit_signal("spears_changed", 1.0, float(fish_d.call("get_spear_max")))
+		for _id in range(3):
+			await get_tree().process_frame
 
 	# --scroll=bottom：把頁面捲到最底，驗證最後一張卡片能不能看到。
 	if not _scroll_to.is_empty():

@@ -9,7 +9,7 @@
   },
   "max_level": 60,
   "preview_from_level": 3,
-  "_preview_comment": "從這個等級開始就顯示下一個節點的預告清單（材料＋目前持有量）。Lv.3 起預告 Lv.5 的小節點，避免突然卡關。",
+  "_preview_comment": "基準預告等級；另外「距離節點 2 級內」一律提前預告（owner 2026-12-04：Lv.8 就看得到 Lv.10 的指定料理，才有時間去廚房準備）。",
   "breakthroughs": [
     {
       "level": 5,

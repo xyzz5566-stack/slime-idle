@@ -53,6 +53,25 @@ var net_count: float = 8.0
 const FIRE_COOLDOWN: float = 0.25
 var _last_shot_at: float = -999.0
 
+## 魚叉補充：每日金幣限購 5 次，之後愛心幣接續（價格見 RefillShop）。
+## 每次固定補 10 支。
+var refill_bought_today: int = 0
+var refill_day_id: String = ""
+const REFILL_AMOUNT: int = 10
+
+# --- 特殊魚（閃光／幽靈魚）--------------------------------------------------
+# 行為差異：游得快、會週期性半透明隱身、不會游出畫面消失（要打到才會走）。
+var special_chance: float = 0.07
+var special_cooldown: float = 40.0
+var special_speed_mult: float = 1.8
+var special_ghost_period: float = 4.2
+var special_ghost_on_ratio: float = 0.45
+var special_heart_min: int = 3
+var special_heart_max: int = 8
+var special_score_bonus: float = 2.0
+var special_names: Array[String] = ["閃光鱘", "幽靈鰩"]
+var _special_timer: float = 0.0
+
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
 ## [{id, name, color, near, far}]
@@ -233,6 +252,7 @@ func _load_config() -> void:
 	_load_net_config(cfg)
 	_load_auto_config(cfg)
 	_load_items_config(cfg)
+	_load_special_config(cfg)
 
 	spear_count = float(get_spear_max())
 	net_count = float(get_net_max())
@@ -294,6 +314,26 @@ func _load_auto_config(cfg: Dictionary) -> void:
 
 	var byp: Dictionary = _dict(a, "byproducts")
 	auto_gold_per_hour = maxf(0.0, _num(byp, "gold_per_hour", auto_gold_per_hour))
+
+
+## 特殊魚設定（閃光／幽靈魚）。
+func _load_special_config(cfg: Dictionary) -> void:
+	var sp: Dictionary = _dict(cfg, "special")
+	if sp.is_empty():
+		return
+	special_chance = clampf(_num(sp, "chance", special_chance), 0.0, 1.0)
+	special_cooldown = maxf(1.0, _num(sp, "cooldown_seconds", special_cooldown))
+	special_speed_mult = maxf(1.0, _num(sp, "speed_mult", special_speed_mult))
+	special_ghost_period = maxf(0.5, _num(sp, "ghost_period", special_ghost_period))
+	special_ghost_on_ratio = clampf(_num(sp, "ghost_on_ratio", special_ghost_on_ratio), 0.05, 0.95)
+	special_heart_min = maxi(1, int(_num(sp, "heart_coins_min", float(special_heart_min))))
+	special_heart_max = maxi(special_heart_min, int(_num(sp, "heart_coins_max", float(special_heart_max))))
+	special_score_bonus = maxf(1.0, _num(sp, "score_bonus", special_score_bonus))
+	var names: Variant = sp.get("names", [])
+	if typeof(names) == TYPE_ARRAY and not (names as Array).is_empty():
+		special_names.clear()
+		for n: Variant in (names as Array):
+			special_names.append(str(n))
 
 
 func _load_items_config(cfg: Dictionary) -> void:
@@ -400,6 +440,80 @@ func buy_item(id: String) -> Dictionary:
 
 func get_spear_max() -> int:
 	return spear_max + int(round(get_item_bonus("spear_max")))
+
+
+# ---------------------------------------------------------------------------
+# 魚叉補充（每日金幣限購 + 愛心幣接續）
+# ---------------------------------------------------------------------------
+
+func _refill_day() -> String:
+	# 跨日重置：用遊戲時間，開發時間加速才會一致。
+	var now := int(_now())
+	return str(int(floor(float(now) / 86400.0)))
+
+
+func _ensure_refill_day() -> void:
+	var today := _refill_day()
+	if refill_day_id == today:
+		return
+	refill_day_id = today
+	refill_bought_today = 0
+
+
+func get_refill_price() -> Dictionary:
+	_ensure_refill_day()
+	return RefillShop.price_for(refill_bought_today)
+
+
+func get_refill_gold_left() -> int:
+	_ensure_refill_day()
+	return RefillShop.gold_left(refill_bought_today)
+
+
+func can_buy_refill() -> Dictionary:
+	_ensure_refill_day()
+	if spear_count >= float(get_spear_max()):
+		return {"ok": false, "reason": "魚叉已滿"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var price := get_refill_price()
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("has_resources", {currency: amount})):
+		return {
+			"ok": false,
+			"reason": "%s不足（需要 %d）" % [RefillShop.currency_name(currency), amount],
+			"price": price,
+		}
+	return {"ok": true, "reason": "", "price": price}
+
+
+## 買一次：扣對應貨幣、補 REFILL_AMOUNT 支魚叉。
+func buy_refill() -> Dictionary:
+	_ensure_refill_day()
+	var check := can_buy_refill()
+	if not bool(check.get("ok", false)):
+		return check
+	var price: Dictionary = check.get("price", {}) as Dictionary
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("spend_resource", currency, amount)):
+		return {"ok": false, "reason": "扣款失敗"}
+
+	# 保留小數：連續買 10 支時不會因為取整而少給。
+	spear_count = minf(float(get_spear_max()), spear_count + float(REFILL_AMOUNT))
+	refill_bought_today += 1
+	_ref_ts = _now()
+	spears_changed.emit(get_spear_count(), get_spear_max())
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return {
+		"ok": true,
+		"spear": get_spear_count(),
+		"paid": amount,
+		"currency": currency,
+		"bought_today": refill_bought_today,
+	}
 
 
 func get_net_max() -> int:
@@ -514,9 +628,54 @@ func _spawn_logic(delta: float) -> void:
 	if _spawn_timer > 0.0:
 		return
 	_spawn_timer = interval
+	# 特殊魚有獨立冷卻：一般魚照常補，特殊魚另外擲。
+	_special_timer = maxf(0.0, _special_timer - interval)
+	if _special_timer <= 0.0 and alive.size() < max_alive and _rng.randf() < special_chance:
+		if _spawn_special():
+			_special_timer = special_cooldown
+			return
 	if alive.size() >= max_alive:
 		return
 	_spawn_one()
+
+
+## 特殊魚：速度更快、分數加成、抓到必掉愛心幣。
+## 刻意不參與「游出畫面就消失」的移除（見 _move_fish），
+## 否則玩家看到牠游過去卻打不到會很嘔。
+func _spawn_special() -> bool:
+	if fish_types.is_empty():
+		return false
+	var base := _pick_type()
+	if base.is_empty():
+		return false
+	var from_left := _rng.randf() < 0.5
+	var y_norm := _rng.randf_range(0.10, 0.90)
+	var spawn_x := -40.0 if from_left else field_size.x + 40.0
+	var name := str(special_names[_rng.randi_range(0, special_names.size() - 1)]) \
+		if not special_names.is_empty() else "閃光魚"
+	var fish := {
+		"id": _next_id,
+		# 圖鑑用固定 id（依名字），否則每隻都是流水號，圖鑑永遠填不滿。
+		"type_id": "special_" + name,
+		"name": name,
+		"rarity": "legendary",
+		"size": float(base["size"]) * 1.15,
+		"size_class": str(base["size_class"]),
+		"speed_class": "fast",
+		"base_score": maxi(1, int(round(float(base["base_score"]) * special_score_bonus))),
+		"drop": {},
+		"y_norm": y_norm,
+		"x": spawn_x,
+		"dir": 1.0 if from_left else -1.0,
+		"speed": float(base["speed"]) * special_speed_mult,
+		"phase": _rng.randf_range(0.0, TAU),
+		"special": true,
+		"ghost_t": _rng.randf_range(0.0, special_ghost_period),
+	}
+	_next_id += 1
+	alive.append(fish)
+	fish_spawned.emit(fish)
+	return true
 
 
 func _pick_type() -> Dictionary:
@@ -643,6 +802,21 @@ func _move_fish(delta: float) -> void:
 		fish["x"] = float(fish["x"]) + float(fish["dir"]) * float(fish["speed"]) * delta
 		fish["phase"] = float(fish["phase"]) + delta * 1.6
 
+		var is_special := bool(fish.get("special", false))
+		if is_special:
+			# 隱身週期：ghost_t 在 0～period 之間循環，前段是「現形」，
+			# 後段半透明。純視覺狀態，判定半徑不變（不然玩家會覺得打不到）。
+			fish["ghost_t"] = fmod(float(fish.get("ghost_t", 0.0)) + delta, special_ghost_period)
+			# 游到邊界就轉身，不消失。
+			var margin_s := float(fish["size"]) * 2.0
+			var xs := float(fish["x"])
+			if float(fish["dir"]) > 0.0 and xs > field_size.x - margin_s:
+				fish["dir"] = -1.0
+			elif float(fish["dir"]) < 0.0 and xs < margin_s:
+				fish["dir"] = 1.0
+			out.append(fish)
+			continue
+
 		var margin := float(fish["size"]) * 2.0
 		var x := float(fish["x"])
 		if float(fish["dir"]) > 0.0 and x > field_size.x + margin:
@@ -651,6 +825,14 @@ func _move_fish(delta: float) -> void:
 			continue
 		out.append(fish)
 	alive = out
+
+
+## 特殊魚目前是否處於隱身（UI 畫半透明用）。
+func fish_is_ghost(fish: Dictionary) -> bool:
+	if not bool(fish.get("special", false)):
+		return false
+	var phase := fmod(float(fish.get("ghost_t", 0.0)), special_ghost_period) / special_ghost_period
+	return phase > (1.0 - special_ghost_on_ratio)
 
 
 ## 魚在畫面上的實際位置（含上下擺動）。
@@ -897,6 +1079,11 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 		if amount <= 0:
 			continue
 		gained[str(key)] = amount
+
+	# 特殊魚：抓到必定掉愛心幣（這是牠唯一的產出，也是打牠的理由）。
+	if bool(fish.get("special", false)):
+		var hearts := _rng.randi_range(special_heart_min, special_heart_max)
+		gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts
 
 	# 稀有掉落：遠距離的大魚才吃得到（魚叉或撒網都會擲，撒網機率打折）。
 	var rare := _roll_rare_drops(fish, at, score_factor < 1.0)
@@ -1250,6 +1437,8 @@ func _restore_from_save() -> void:
 
 	var cap_s := float(get_spear_max())
 	var cap_n := float(get_net_max())
+	refill_bought_today = maxi(0, int(_num(section, "refill_bought", 0.0)))
+	refill_day_id = str(section.get("refill_day", ""))
 	spear_count = clampf(_num(section, "spear", cap_s), 0.0, cap_s)
 	net_count = clampf(_num(section, "net", cap_n), 0.0, cap_n)
 
@@ -1277,6 +1466,8 @@ func _push_save_section() -> void:
 		return
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
 		"spear": spear_count,
+		"refill_bought": refill_bought_today,
+		"refill_day": refill_day_id,
 		"net": net_count,
 		"ts": _now(),
 		"species": discovered_species.keys(),

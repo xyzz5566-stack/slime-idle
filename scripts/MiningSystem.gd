@@ -104,6 +104,11 @@ var drop_chance: float = 0.15
 var drop_daily_cap: int = 10
 var drops_today: int = 0
 
+## 鎬子能量補充：每日金幣限購 5 次，之後愛心幣接續（價格見 RefillShop）。
+## 每次固定補 10 點能量 —— 不補滿，否則每天買 5 次就能無限挖。
+var refill_bought_today: int = 0
+const REFILL_AMOUNT: int = 10
+
 
 ## --- 礦工（自動掛機產出）--------------------------------------------------
 var miner_level: int = 1
@@ -1110,6 +1115,64 @@ func get_tool_price(kind: String) -> int:
 	return int(min(ceil(price), float(tool_max_price.get(kind, 99999))))
 
 
+# ---------------------------------------------------------------------------
+# 鎬子能量補充（每日金幣限購 + 愛心幣接續）
+# ---------------------------------------------------------------------------
+
+## 下一次補充要付什麼、付多少。UI 與購買共用這一份，避免顯示���實扣不同步。
+func get_refill_price() -> Dictionary:
+	return RefillShop.price_for(refill_bought_today)
+
+
+## 今天還能用金幣補幾次。
+func get_refill_gold_left() -> int:
+	_ensure_day()
+	return RefillShop.gold_left(refill_bought_today)
+
+
+func can_buy_refill() -> Dictionary:
+	if energy >= energy_max:
+		return {"ok": false, "reason": "能量已滿"}
+	var price := get_refill_price()
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("has_resources", {currency: amount})):
+		return {
+			"ok": false,
+			"reason": "%s不足（需要 %d）" % [RefillShop.currency_name(currency), amount],
+			"price": price,
+		}
+	return {"ok": true, "reason": "", "price": price}
+
+
+## 買一次：扣對應貨幣、補 REFILL_AMOUNT 點能量。
+func buy_refill() -> Dictionary:
+	_ensure_day()
+	var check := can_buy_refill()
+	if not bool(check.get("ok", false)):
+		return check
+	var price: Dictionary = check.get("price", {}) as Dictionary
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("spend_resource", currency, amount)):
+		return {"ok": false, "reason": "扣款失敗"}
+
+	energy = minf(energy_max, energy + float(REFILL_AMOUNT))
+	refill_bought_today += 1
+	_last_energy_ts = _now()
+	energy_changed.emit(get_energy(), get_energy_max())
+	_gm.call("mark_dirty")
+	return {
+		"ok": true,
+		"energy": get_energy(),
+		"paid": amount,
+		"currency": currency,
+		"bought_today": refill_bought_today,
+	}
+
+
 func buy_tool(kind: String) -> Dictionary:
 	if not tool_counts.has(kind):
 		return {"ok": false, "reason": "未知工具"}
@@ -1144,6 +1207,7 @@ func _ensure_day() -> void:
 			tool_counts[kind] = free
 	bought_today = {"bomb": 0, "drill": 0}
 	drops_today = 0
+	refill_bought_today = 0
 	tools_changed.emit(tool_counts.duplicate())
 
 
@@ -1225,6 +1289,7 @@ func _restore_from_save() -> void:
 
 	day_id = str(section.get("day_id", ""))
 	drops_today = maxi(0, int(_num(section, "drops_today", 0.0)))
+	refill_bought_today = maxi(0, int(_num(section, "refill_bought_today", 0.0)))
 	var saved_bought: Variant = section.get("bought_today", {})
 	if typeof(saved_bought) == TYPE_DICTIONARY:
 		for kind: Variant in (saved_bought as Dictionary).keys():
@@ -1276,6 +1341,7 @@ func _push_save_section() -> void:
 		"day_id": day_id,
 		"drops_today": drops_today,
 		"bought_today": bought_today.duplicate(),
+		"refill_bought_today": refill_bought_today,
 		"miner_level": miner_level,
 		"forge_level": forge_level,
 		"auto_ts": auto_last_ts,
