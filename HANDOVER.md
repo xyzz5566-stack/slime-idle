@@ -1,4 +1,4 @@
-# 交接 2026-12-01（更新於第 3 批後）
+# 交接（最後更新：2026-12-04 第 26 批後）
 
 ## 規範
 Godot 4.5/GDScript/1080×1920 直屏，Android+Web。禁改 .tscn/.tres（唯 Main.tscn），UI 動態生成走 `UIStyle.gd`。數值全在 `data/*.json`，資源真相 `resources.json`，金幣只由戰鬥產出。時間走 `GameManager.now_unix()`；上架前 `dev_config.json` enabled=false。存檔 JSON→XOR→Base64+SHA256。
@@ -11,7 +11,7 @@ Godot 4.5/GDScript/1080×1920 直屏，Android+Web。禁改 .tscn/.tres（唯 Ma
 | 項目 | 狀態 |
 |---|---|
 | 對戰動畫 `BattleView`（戰鬥主畫面動態演出） | **下一批做這個** |
-| 金流 IAP（Google Play 內購／驗證據） | 暫緩（`grant_premium()` 已就緒，缺的只有收據驗證） |
+| 金流 IAP（Google Play 內購／收據驗證） | 暫緩（`grant_premium()` 已就緒，缺的只有收據驗證） |
 | 雙人解鎖支線（不對稱帶飛副本等） | 暫緩（規格已寫完，見下方設計備忘錄） |
 | 美工圖檔（紅圈圖／綠圈內容／九圓鍵 PNG） | 暫緩，等 owner 素材 |
 | APK／AAB 打包、Play 商店上架 | 暫緩（owner 明確說先不做） |
