@@ -17,8 +17,10 @@
    ```
 
    推完在回覆末尾告知 commit 短 hash 即可。
-3. **由使用者本機試玩**：owner 會自行 `git pull` 後用本機 Godot 匯出／執行，
-   容器不負責產出任何發行檔（`index.pck` / APK / AAB 一律不在這裡生成）。
+3. **雲端匯出、容器只推程式碼**：Web 版由 GitHub Actions
+   （`.github/workflows/deploy-web.yml`）在 push main 時自動匯出並部署到 `gh-pages`，
+   線上網址 `https://xyzz5566-stack.github.io/slime-idle/`。
+   容器不產任何發行檔（`index.pck` / APK / AAB）。
 4. **兩次失敗即停損**：任何指令**連續失敗 2 次**立刻停止並回報原因，
    嚴禁反覆試錯或自行猜測環境底層參數。
 5. **精簡回覆**：單輪回覆保持精簡，不要輸出冗長思考過程或貼出整份未修改的程式碼。
