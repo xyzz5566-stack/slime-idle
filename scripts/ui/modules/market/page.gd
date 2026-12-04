@@ -100,19 +100,26 @@ func _build_row(key: String) -> Control:
 	var gold_label := UIStyle.label("", 22, UIStyle.MINT)
 	info.add_child(gold_label)
 
+	# 兩顆賣出鍵並排：直式堆疊時每張卡片被拉高到 230px，五種素材就要
+	# 滑三下才看完（實際截圖確認）。橫放後一頁能看到全部。
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(col)
 
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	col.add_child(btn_row)
+
 	var b_all := UIStyle.button("全賣", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
-	b_all.custom_minimum_size = Vector2(130, 0)
+	b_all.custom_minimum_size = Vector2(104, 64)
 	b_all.pressed.connect(_on_sell.bind(key, -1))
-	col.add_child(b_all)
+	btn_row.add_child(b_all)
 
 	var b_ten := UIStyle.button("賣 10", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
-	b_ten.custom_minimum_size = Vector2(130, 0)
+	b_ten.custom_minimum_size = Vector2(104, 64)
 	b_ten.pressed.connect(_on_sell.bind(key, 10))
-	col.add_child(b_ten)
+	btn_row.add_child(b_ten)
 
 	_rows[key] = {
 		"amount": amount_label,
