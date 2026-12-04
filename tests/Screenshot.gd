@@ -310,6 +310,18 @@ func _ready() -> void:
 			for _ibm in range(6):
 				await get_tree().process_frame
 			path = ""
+		elif _modal_arg == "job_detail":
+			var jd: Control = load("res://scripts/ui/modals/JobDetailModal.gd").new()
+			ui.call("show_modal", jd)
+			for _ijd in range(6):
+				await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "job_select":
+			var js: Control = load("res://scripts/ui/modals/JobSelectModal.gd").new()
+			ui.call("show_modal", js)
+			for _ijs in range(6):
+				await get_tree().process_frame
+			path = ""
 		elif _modal_arg == "achievements":
 			# 驗證成就清單的版面（徽章方塊／進度條／裝備鍵）。
 			var ach_modal: Control = load("res://scripts/ui/modals/AchievementsModal.gd").new()

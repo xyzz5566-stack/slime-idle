@@ -143,6 +143,31 @@ func _run() -> void:
 	slime.call("reset_job")
 	var ok_job: Dictionary = slime.call("choose_job", "knight") as Dictionary
 	check("切回騎士", bool(ok_job.get("ok", false)), str(ok_job))
+
+	# 真的走一次記錄流程，確認計數會累加（不是只有欄位存在）。
+	# 計數來源沒接線的話，【不屈壁壘】永遠停在 0（實際發生過）。
+	var battle_sys := get_node_or_null("/root/BattleSystem")
+	if battle_sys != null:
+		var guard_before := int(ach.call("value_of", "knight_guard_triggered"))
+		battle_sys.call("_record_achievements", {
+			"damage_taken": 10.0, "hp_ratio": 1.0,
+			"enemy_hits": 7, "enemies_killed": 3,
+		})
+		check("騎士受擊累計護盾觸發",
+			int(ach.call("value_of", "knight_guard_triggered")) == guard_before + 7,
+			str(ach.call("value_of", "knight_guard_triggered")))
+		var mage_before := int(ach.call("value_of", "mage_skill_kills"))
+		slime.call("reset_job")
+		slime.call("choose_job", "mage")
+		battle_sys.call("_record_achievements", {
+			"damage_taken": 10.0, "hp_ratio": 1.0,
+			"enemy_hits": 2, "enemies_killed": 4,
+		})
+		check("法師擊殺累計",
+			int(ach.call("value_of", "mage_skill_kills")) == mage_before + 4,
+			str(ach.call("value_of", "mage_skill_kills")))
+		slime.call("reset_job")
+		slime.call("choose_job", "knight")
 	for i in range(5):
 		ach.call("bump_job", "job_knight_wins", "knight")
 	check("見習鐵衛解鎖", bool(ach.call("is_unlocked", "job_knight_5")))
@@ -171,6 +196,13 @@ func _run() -> void:
 	check("戰場工程師解鎖", bool(ach.call("is_unlocked", "job_artisan_engineering")))
 	ach.call("_check_unlocks")
 	check("全能史萊姆大師解鎖", bool(ach.call("is_unlocked", "all_job_master")))
+
+	# 職業成就的計數來源：沒有接線就永遠解不開（實際發生過）。
+	# 騎士：受擊次數 → 護盾觸發；法師：擊殺數；工匠：砲台 + 後場收成。
+	if battle_sys != null:
+		var battle_try: Dictionary = battle_sys.call(
+			"resolve_battle", "stage_01_meadow") as Dictionary
+		check("戰鬥結果帶 enemy_hits", battle_try.has("enemy_hits"), str(battle_try.get("reason", "")))
 
 	# 職業頭飾：成就獎勵要真的解鎖外觀（不是只有文字寫著「解鎖」）。
 	check("不屈壁壘頭飾已解鎖",

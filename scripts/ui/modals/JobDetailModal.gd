@@ -25,10 +25,10 @@ func _ready() -> void:
 
 func _build_content(box: VBoxContainer) -> void:
 	if _job.is_empty():
-		var empty := UIStyle.label("尚未轉職（Lv.10 突破後可選擇職業）", 28, UIStyle.TEXT_MUTED)
+		var empty := UIStyle.label("尚未轉職（Lv.10 突破後可選擇職業）", 28, UIStyle.CARD_TEXT_MUTED)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(empty)
-		add_primary_button(box, "關閉", UIStyle.BG_PANEL_HI)
+		add_primary_button(box, "關閉", UIStyle.MINT)
 		return
 
 	var color := Color(str(_job.get("color", "#6ee7b7")))
@@ -36,13 +36,13 @@ func _build_content(box: VBoxContainer) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	var role := UIStyle.label(str(_job.get("title", "")), 24, UIStyle.TEXT_MUTED)
+	var role := UIStyle.label(str(_job.get("title", "")), 24, UIStyle.CARD_TEXT_MUTED)
 	role.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(role)
 
 	var passive: Dictionary = _job.get("passive", {}) as Dictionary
-	box.add_child(UIStyle.label("常駐被動【%s】" % str(passive.get("name", "")), 26, UIStyle.GOLD))
-	var desc := UIStyle.label(str(passive.get("desc", "")), 22, UIStyle.TEXT_LIGHT)
+	box.add_child(UIStyle.label("常駐被動【%s】" % str(passive.get("name", "")), 26, UIStyle.CARD_GOLD))
+	var desc := UIStyle.label(str(passive.get("desc", "")), 22, UIStyle.TEXT_DARK)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(desc)
 
@@ -65,7 +65,7 @@ func _build_content(box: VBoxContainer) -> void:
 	if back > 0.0:
 		lines.append("後場產出 +%d%%" % int(round(back * 100.0)))
 	if not lines.is_empty():
-		var live := UIStyle.label("目前生效：%s" % "　·　".join(lines), 22, UIStyle.MINT)
+		var live := UIStyle.label("目前生效：%s" % "　·　".join(lines), 22, UIStyle.MINT_DARK)
 		live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(live)
 
@@ -74,11 +74,11 @@ func _build_content(box: VBoxContainer) -> void:
 		if typeof(skill) == TYPE_DICTIONARY:
 			skill_names.append(str((skill as Dictionary).get("name", "")))
 	if not skill_names.is_empty():
-		var skills := UIStyle.label("專屬技能：%s" % "、".join(skill_names), 22, UIStyle.TEXT_LIGHT)
+		var skills := UIStyle.label("專屬技能：%s" % "、".join(skill_names), 22, UIStyle.TEXT_DARK)
 		skills.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(skills)
 
-	_feedback = UIStyle.label("", 20, UIStyle.CORAL)
+	_feedback = UIStyle.label("", 20, Color("#c0392b"))
 	_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_feedback)
 
@@ -88,7 +88,7 @@ func _build_content(box: VBoxContainer) -> void:
 	reset_btn.pressed.connect(_on_reset_pressed)
 	box.add_child(reset_btn)
 
-	add_primary_button(box, "關閉", UIStyle.BG_PANEL_HI)
+	add_primary_button(box, "關閉", UIStyle.MINT)
 
 
 func _on_reset_pressed() -> void:

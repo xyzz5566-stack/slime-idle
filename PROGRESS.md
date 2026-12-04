@@ -529,3 +529,30 @@
 - 回歸：main 0 失敗、newmods 247、batch11 55、stage4 0 失敗。
 - 截圖參數新增 `--jobach=demo[:mid]`（解鎖職業里程碑並捲到該區）、
   `--modal=badges`（徽章與外觀頁）。
+
+## 第 23 批（2026-12-04）：職業成就計數接線（原本全斷）
+
+### 問題
+`data/achievements.json` 的 10 個職業里程碑 metric，程式中**完全沒有寫入點**
+（`grep job_knight_wins` 只命中 AchievementSystem 自己）。也就是說 owner 要的
+「鋼鐵意志／奧術洪流／工程奇蹟」三系列成就，玩家再怎麼玩都停在 0/5、0/100，
+只有測試手動 `bump` 才看得到。
+
+### 補上的來源
+| metric | 來源 |
+|---|---|
+| `job_<job>_wins` | `BattleSystem._record_job_progress()`（原本就有，這次確認接線）|
+| `knight_guard_triggered` | 新增 `_build_result.enemy_hits`（敵人實際命中玩家的次數），勝利時累加 |
+| `mage_skill_kills` | 本場 `enemies_killed`（法師流派才累加）|
+| `artisan_turrets_deployed` | 戰鬥：本場自動小砲台等級；後場：`HomesteadSystem.collect_auto()` 每次收成 +1 |
+| `*_triple_max` | `_record_run_skills()`（原本就有）|
+
+- `_record_achievements()` 依 `SlimeLevelSystem.job_id` 分派，切職業不清既有進度。
+- 工匠的後場收成用 `CodexSystem.is_unlocked("job:artisan")` 判定「曾經是工匠」，
+  所以重置職業後仍會繼續計數（成就是歷史累計）。
+
+### 測試
+- `TestCodex` 擴到 52 pass / 0 fail（新增 3 項：`enemy_hits` 欄位存在、
+  騎士受擊累加 7、法師擊殺累加 4）。
+- 全套 11 個 suite 回歸全 0 失敗（main／stage2／stage3／stage4／round2 皆 0 failures；
+  batch10 56、batch11 55、mining 76、newmods 247、feedjump 61、codex 52）。

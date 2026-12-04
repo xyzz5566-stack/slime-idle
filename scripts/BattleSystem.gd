@@ -399,6 +399,13 @@ func _record_run_skills() -> void:
 	if all_max:
 		ach.call("bump", "%s_triple_max" % jid, 1)
 
+	# 工匠【戰場工程師】的「累計部署砲台」：本場有自動小砲台就依等級計數。
+	# 這是唯一能從戰鬥端觀察到的部分；「收成後場產物」由 HomesteadSystem 補。
+	if jid == "artisan":
+		var turrets := int(skills.get("auto_turret", 0))
+		if turrets > 0:
+			ach.call("bump", "artisan_turrets_deployed", turrets)
+
 
 ## 戰鬥成就：毫髮無傷通關、殘血反殺 Boss。
 ## 判定放在結算，因為只有打完才知道傷害與剩餘血量。
@@ -408,6 +415,25 @@ func _record_achievements(battle: Dictionary) -> void:
 		return
 	if float(battle.get("damage_taken", 0.0)) <= 0.01:
 		ach.call("bump", "no_damage_clears", 1)
+
+	# 職業里程碑（owner 定義的計數）：
+	#   騎士【不屈壁壘】= 狀態下觸發護盾／反傷。護盾是「每次受擊」判定，
+	#   所以用本場 enemy_hits 當觸發次數（有盾才有反彈，近似且單調）。
+	#   法師【災厄詠唱者】= 用技能擊殺數，本場擊殺數在技能流派成立時全算。
+	# 兩者都只在「當前職業符合」時累加，切職業不清進度。
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null:
+		return
+	var jid := str(slime.get("job_id"))
+	match jid:
+		"knight":
+			var guard := int(battle.get("enemy_hits", 0))
+			if guard > 0:
+				ach.call("bump", "knight_guard_triggered", guard)
+		"mage":
+			var kills := int(battle.get("enemies_killed", 0))
+			if kills > 0:
+				ach.call("bump", "mage_skill_kills", kills)
 	# 殘血 <10% 擊敗 Boss（最後一隻敵人 id 含 boss 或關卡標記 boss）。
 	var hp_ratio := float(battle.get("hp_ratio", 1.0))
 	if hp_ratio > 0.0 and hp_ratio < 0.1:
@@ -605,6 +631,9 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	var damage_taken := 0.0
 	var hits := 0
 	var crits := 0
+	# 敵人成功打到玩家的次數：騎士的護盾／反傷是「每次受擊」觸發，
+	# 沒有這個計數就無法推進【不屈壁壘】。
+	var enemy_hits := 0
 
 	var current: Dictionary = instances[0]
 	enemy_timer = float(current["interval"])
@@ -652,7 +681,8 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 				if enemy_index >= instances.size():
 					# 全殲 → 勝利
 					return _build_result(true, t, player_hp, player_max_hp, killed,
-						instances.size(), damage_dealt, damage_taken, hits, crits, "", events, stage_id)
+						instances.size(), damage_dealt, damage_taken, hits, crits, "", events,
+						stage_id, enemy_hits)
 
 				current = instances[enemy_index]
 				enemy_timer = float(current["interval"])
@@ -666,6 +696,7 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 			incoming *= (1.0 - reduction)
 			player_hp = maxf(0.0, player_hp - incoming)
 			damage_taken += incoming
+			enemy_hits += 1
 
 			if record_events:
 				events.append({
@@ -679,7 +710,8 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 			if player_hp <= 0.0:
 				# 陣亡 → 失敗
 				return _build_result(false, t, 0.0, player_max_hp, killed,
-					instances.size(), damage_dealt, damage_taken, hits, crits, "player_dead", events, stage_id)
+					instances.size(), damage_dealt, damage_taken, hits, crits, "player_dead",
+					events, stage_id, enemy_hits)
 
 		# --- 回血（hp_regen 每秒固定回復）---
 		if hp_regen > 0.0 and player_hp > 0.0 and player_hp < player_max_hp:
@@ -690,7 +722,8 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	# 時間到仍沒打完
 	var reason := "timeout" if killed < instances.size() else ""
 	return _build_result(false, time_limit, player_hp, player_max_hp, killed,
-		instances.size(), damage_dealt, damage_taken, hits, crits, reason, events, stage_id)
+		instances.size(), damage_dealt, damage_taken, hits, crits, reason, events,
+		stage_id, enemy_hits)
 
 
 func _build_result(
@@ -706,7 +739,8 @@ func _build_result(
 	crits: int,
 	fail_reason: String,
 	events: Array,
-	stage_id: String
+	stage_id: String,
+	enemy_hits: int = 0
 ) -> Dictionary:
 	return {
 		"ok": true,
@@ -723,6 +757,7 @@ func _build_result(
 		"damage_taken": snappedf(damage_taken, 0.01),
 		"hits": hits,
 		"crits": crits,
+		"enemy_hits": enemy_hits,
 		"events": events,
 	}
 

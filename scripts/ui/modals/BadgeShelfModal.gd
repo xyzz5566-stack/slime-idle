@@ -24,7 +24,7 @@ func _ready() -> void:
 
 
 func _build_content(box: VBoxContainer) -> void:
-	var title := UIStyle.title("徽章與外觀", 38, UIStyle.GOLD)
+	var title := UIStyle.title("徽章與外觀", 38, UIStyle.CARD_GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -82,7 +82,7 @@ func _refresh_status() -> void:
 		var a: Dictionary = _ach.call("definition_of", str(ach_id)) as Dictionary
 		names.append(str(a.get("name", "")))
 	_status.text = "佩戴中：%s" % "、".join(names)
-	_status.add_theme_color_override("font_color", UIStyle.GOLD)
+	_status.add_theme_color_override("font_color", UIStyle.CARD_GOLD)
 
 
 func _refresh_hats() -> void:

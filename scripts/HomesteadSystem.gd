@@ -1039,8 +1039,26 @@ func collect_auto() -> Dictionary:
 			_gm.call("add_resource_from", "homestead", str(key), int(pending[key]))
 	auto_last_ts = _now()
 	_gm.call("mark_dirty")
+	_record_artisan_harvest()
 	auto_progress_changed.emit({}, get_auto_rate_per_hour())
 	return {"ok": true, "gained": pending}
+
+
+## 工匠【戰場工程師】的另一半條件：後場收成次數。
+## 成就只有一個 metric，所以和砲台部署共用同一個計數（見 achievements.json 說明）。
+func _record_artisan_harvest() -> void:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	var ach := get_node_or_null("/root/AchievementSystem")
+	if slime == null or ach == null:
+		return
+	# 用圖鑑判定曾經轉職過工匠：收成時玩家可能已重置職業，
+	# 但成就是「歷史累計」，不該因為重置而停止計數。
+	var codex := get_node_or_null("/root/CodexSystem")
+	var is_artisan := str(slime.get("job_id")) == "artisan"
+	if not is_artisan and codex != null and codex.has_method("is_unlocked"):
+		is_artisan = bool(codex.call("is_unlocked", "job:artisan"))
+	if is_artisan:
+		ach.call("bump", "artisan_turrets_deployed", 1)
 
 
 # ============================================================================

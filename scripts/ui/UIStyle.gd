@@ -45,6 +45,9 @@ const TEXT_MUTED := Color("#7c8b99")
 ## TEXT_MUTED 在 #f6f1e7 上對比只有 2.8:1，整排「？？？」會糊成一片（實測），
 ## 所以卡片內一律改用這組深一階的顏色。
 const CARD_TEXT_MUTED := Color("#6b6155")
+## 奶油底上的「強調金」。GOLD #ffd166 在 #f6f1e7 上對比只有 1.3:1，
+## 標題會淡到快看不見（實測），卡片內一律用這支深金。
+const CARD_GOLD := Color("#9a6b12")
 const TEXT_LIGHT := Color("#eaf2f8")
 const MINT := Color("#6ee7b7")
 const MINT_DARK := Color("#2fa87c")

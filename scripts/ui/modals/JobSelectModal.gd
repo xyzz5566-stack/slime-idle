@@ -20,18 +20,18 @@ var _hint: Label = null
 func _ready() -> void:
 	_slime = get_node_or_null("/root/SlimeLevelSystem")
 	super._ready()
-	_card.custom_minimum_size = Vector2(980, 0)
+	_card.custom_minimum_size = Vector2(920, 0)
 
 
 func _build_content(box: VBoxContainer) -> void:
-	var title := UIStyle.title("選擇轉職職業", 44, UIStyle.GOLD)
+	var title := UIStyle.title("選擇轉職職業", 44, UIStyle.CARD_GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	var sub := UIStyle.label(
 		"Lv.10 突破完成！職業決定被動天賦與戰鬥技能流派，轉職後可花 %d 愛心幣重置。"
 		% int(_slime.get("job_reset_cost") if _slime != null else 50),
-		22, UIStyle.TEXT_MUTED)
+		22, UIStyle.CARD_TEXT_MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(sub)
@@ -40,11 +40,11 @@ func _build_content(box: VBoxContainer) -> void:
 		for job: Dictionary in (_slime.call("get_jobs") as Array):
 			box.add_child(_job_card(job))
 
-	_hint = UIStyle.label("請選擇一個職業", 22, UIStyle.TEXT_MUTED)
+	_hint = UIStyle.label("請選擇一個職業", 22, UIStyle.CARD_TEXT_MUTED)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_hint)
 
-	_confirm_btn = UIStyle.button("確認轉職", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 34)
+	_confirm_btn = UIStyle.button("確認轉職", UIStyle.LOCKED, Color("#c3d0db"), 34)
 	_confirm_btn.custom_minimum_size = Vector2(0, 88)
 	_confirm_btn.disabled = true
 	_confirm_btn.pressed.connect(_on_confirm)
@@ -82,9 +82,10 @@ func _job_card(job: Dictionary) -> Control:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(name_label)
 
-	var role := UIStyle.label(str(job.get("title", "")), 22, UIStyle.TEXT_MUTED)
-	role.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(role)
+	# 副標題不放在標題列右側：卡片右緣會被右側那排圓形捷徑鍵蓋住，
+	# 右對齊的字剛好整段被吃掉（實測「近戰坦傷／護盾反擊」整句不見）。
+	var role := UIStyle.label(str(job.get("title", "")), 20, UIStyle.TEXT_LIGHT)
+	box.add_child(role)
 
 	var passive: Dictionary = job.get("passive", {}) as Dictionary
 	var passive_line := UIStyle.label(
@@ -136,11 +137,11 @@ func _refresh_selection() -> void:
 	UIStyle.apply_button_style(
 		_confirm_btn,
 		UIStyle.MINT if not _selected.is_empty() else UIStyle.LOCKED,
-		UIStyle.TEXT_DARK if not _selected.is_empty() else UIStyle.TEXT_MUTED,
+		UIStyle.TEXT_DARK if not _selected.is_empty() else Color("#c3d0db"),
 		_selected.is_empty())
 	_hint.text = label
 	_hint.add_theme_color_override(
-		"font_color", UIStyle.GOLD if not _selected.is_empty() else UIStyle.TEXT_MUTED)
+		"font_color", UIStyle.CARD_GOLD if not _selected.is_empty() else UIStyle.CARD_TEXT_MUTED)
 
 
 func _on_confirm() -> void:

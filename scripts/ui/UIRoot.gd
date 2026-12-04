@@ -332,6 +332,11 @@ func _build_layout() -> void:
 	_build_corner_buttons()
 	_build_back_button()
 
+	# ModalLayer 目前排在 corner 按鈕之前，但右上那四顆圓鍵若後加就會蓋在彈窗上：
+	# 彈窗右緣（卡片寬 900+ 時）會被「每日／地盤／市集／商店」壓住並吃掉點擊。
+	# 把 modal layer 移到最低、只留 toast 在它上面，彈窗才會真的在最上層。
+	move_child(_modal_layer, get_child_count() - 1)
+
 	_toast = UIStyle.label("", 30, UIStyle.TEXT_LIGHT)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
