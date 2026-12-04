@@ -55,6 +55,7 @@ func _ready() -> void:
 	_test_fun_achievements()
 	_test_privilege_tiers()
 	_test_privilege_affects_rate()
+	_test_shop_privilege_items()
 	_test_fever_barriers()
 	_test_fishing_fire_cooldown()
 	_test_drag_preview()
@@ -235,6 +236,60 @@ func _test_privilege_affects_rate() -> void:
 
 
 # ---------------------------------------------------------------------------
+# 商店：自動作業特權
+# ---------------------------------------------------------------------------
+
+## 商店賣的「全自動 N 天」若只寫在 shop.json 而不接 AutoPrivilegeSystem，
+## 玩家付了愛心幣卻什麼都沒拿到。這裡驗兩件事：資料存在且 live，
+## 以及 grant_premium() 真的會把 tier 推上 premium。
+func _test_shop_privilege_items() -> void:
+	var f := FileAccess.open("res://data/shop.json", FileAccess.READ)
+	check("shop.json 可讀", f != null)
+	if f == null:
+		return
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	check("shop.json 是物件", typeof(data) == TYPE_DICTIONARY)
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+
+	var section: Dictionary = {}
+	for s: Variant in ((data as Dictionary).get("sections", []) as Array):
+		if typeof(s) == TYPE_DICTIONARY and str((s as Dictionary).get("id", "")) == "auto":
+			section = s as Dictionary
+	check("商店有自動作業區", not section.is_empty())
+	if section.is_empty():
+		return
+
+	var items: Array = section.get("items", []) as Array
+	check("自動作業有商品", items.size() >= 2, str(items.size()))
+	for it: Variant in items:
+		if typeof(it) != TYPE_DICTIONARY:
+			continue
+		var item := it as Dictionary
+		check("商品 %s 已上架" % str(item.get("id", "")),
+			str(item.get("status", "")) == "live")
+		check("商品 %s 收愛心幣" % str(item.get("id", "")),
+			str(item.get("currency", "")) == "heart_coins")
+		var grant: Dictionary = item.get("grant", {}) as Dictionary
+		check("商品 %s 給的是特權時數" % str(item.get("id", "")),
+			int(grant.get("privilege_hours", 0)) > 0, str(grant))
+
+	# 實際開通：1 天 → tier 變 premium、間隔變 5 秒。
+	priv.call("revoke_premium")
+	priv.set("trial_expires_at", 0.0)
+	priv.call("grant_premium", 1.0)
+	check("買 1 天後變特權", str(priv.call("current_tier")) == "premium",
+		str(priv.call("current_tier")))
+	check("特權間隔 5 秒", is_equal_approx(float(priv.call("auto_interval")), 5.0),
+		str(priv.call("auto_interval")))
+	check("特權支援離線", bool(priv.call("supports_offline_auto")))
+	check("狀態文字顯示剩餘", str(priv.call("status_text")).contains("特權"),
+		str(priv.call("status_text")))
+	priv.call("revoke_premium")
+
+
+# ---------------------------------------------------------------------------
 # 黃金時間
 # ---------------------------------------------------------------------------
 
@@ -256,6 +311,67 @@ func _test_fever_barriers() -> void:
 	# 狂熱中不重複累計，冷卻中也擋。
 	var blocked: Dictionary = fever.call("add_charge", "mining", 1) as Dictionary
 	check("no charge while active", bool(blocked.get("triggered", true)) == false)
+
+	# 黃金時間不只有挖礦：烹飪減半、農場 ÷5。這兩邊的 handler 曾經
+	# 只收 1 個參數，而訊號送 2 個 —— 一觸發就丟錯，效果等於沒接。
+	_test_fever_shortens_cook_and_farm()
+
+
+## 觸發後，正在煮的欄位與正在長的作物「真的變快」。
+## 沒接線的話數值完全不動，但 UI 仍會顯示「黃金時間」——最惡的一種假功能。
+func _test_fever_shortens_cook_and_farm() -> void:
+	fever.set("charges", {})
+	fever.set("active_until", {})
+	fever.set("cooldown_until", {})
+
+	# 烹飪：先塞一鍋在煮，記下剩餘時間，觸發後應該只剩一半。
+	var slots: Array = cooking.get("slots") as Array
+	var recipe_id := ""
+	var recipes: Dictionary = cooking.get("recipes") as Dictionary
+	for rid: Variant in recipes.keys():
+		recipe_id = str(rid)
+		break
+	if slots.size() > 0 and not recipe_id.is_empty():
+		var slot: Dictionary = slots[0]
+		slot["recipe_id"] = recipe_id
+		slot["finish_at"] = float(gm.call("now_unix")) + 100.0
+		var before_finish := float(slot.get("finish_at", 0.0))
+		cooking.call("_on_fever_triggered", "cooking", 45.0)
+		var after_finish := float(slot.get("finish_at", 0.0))
+		check("黃金時間讓烹飪剩餘時間減半", after_finish < before_finish,
+			"%.0f -> %.0f" % [before_finish, after_finish])
+		slot["recipe_id"] = ""
+		slot["finish_at"] = 0.0
+
+	# 農場：同樣手法，驗剩餘時間變短。
+	var plots: Array = home.get("plots") as Array
+	if plots.size() > 0:
+		var plot: Dictionary = plots[0]
+		var crop_id := ""
+		var crops: Array = home.get("crops") as Array
+		if crops.size() > 0 and typeof(crops[0]) == TYPE_DICTIONARY:
+			crop_id = str((crops[0] as Dictionary).get("id", ""))
+		if not crop_id.is_empty():
+			plot["crop_id"] = crop_id
+			plot["ready_at"] = float(gm.call("now_unix")) + 1000.0
+			var before_ready := float(plot.get("ready_at", 0.0))
+			home.call("_on_fever_triggered", "homestead", 45.0)
+			var after_ready := float(plot.get("ready_at", 0.0))
+			check("黃金時間讓作物成熟變快", after_ready < before_ready,
+				"%.0f -> %.0f" % [before_ready, after_ready])
+			plot["crop_id"] = ""
+			plot["ready_at"] = 0.0
+
+	# 別的域不能誤觸發（挖礦觸發不該動到廚房）。
+	if plots.size() > 0:
+		var plot2: Dictionary = plots[0]
+		plot2["crop_id"] = "wheat"
+		plot2["ready_at"] = float(gm.call("now_unix")) + 1000.0
+		home.call("_on_fever_triggered", "mining", 45.0)
+		check("挖礦的黃金時間不會動到農場", is_equal_approx(float(plot2.get("ready_at", 0.0)), float(gm.call("now_unix")) + 1000.0),
+			str(plot2.get("ready_at", 0.0)))
+		plot2["crop_id"] = ""
+		plot2["ready_at"] = 0.0
 
 
 # ---------------------------------------------------------------------------

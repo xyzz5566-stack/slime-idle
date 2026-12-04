@@ -11,7 +11,9 @@
           "id": "heart_pack_s",
           "name": "一小袋愛心",
           "desc": "20 愛心幣",
-          "grant": {"heart_coins": 20},
+          "grant": {
+            "heart_coins": 20
+          },
           "currency": "twd",
           "price": 33,
           "status": "soon"
@@ -20,7 +22,9 @@
           "id": "heart_pack_m",
           "name": "一袋愛心",
           "desc": "60 愛心幣（多送 6）",
-          "grant": {"heart_coins": 66},
+          "grant": {
+            "heart_coins": 66
+          },
           "currency": "twd",
           "price": 99,
           "status": "soon"
@@ -29,10 +33,42 @@
           "id": "heart_pack_l",
           "name": "一箱愛心",
           "desc": "200 愛心幣（多送 30）",
-          "grant": {"heart_coins": 230},
+          "grant": {
+            "heart_coins": 230
+          },
           "currency": "twd",
           "price": 290,
           "status": "soon"
+        }
+      ]
+    },
+    {
+      "id": "auto",
+      "title": "自動作業特權",
+      "note": "免費版每 30 秒自動一次；特權縮短到 5 秒並支援離線結算。用愛心幣開通，不必等金流。",
+      "privilege_status": true,
+      "items": [
+        {
+          "id": "auto_day",
+          "name": "全自動 1 天",
+          "desc": "24 小時全自動（5 秒／次、離線照算）",
+          "grant": {
+            "privilege_hours": 24
+          },
+          "currency": "heart_coins",
+          "price": 60,
+          "status": "live"
+        },
+        {
+          "id": "auto_week",
+          "name": "全自動 7 天",
+          "desc": "168 小時全自動，比買七次單日省 120 愛心",
+          "grant": {
+            "privilege_hours": 168
+          },
+          "currency": "heart_coins",
+          "price": 300,
+          "status": "live"
         }
       ]
     },
@@ -45,7 +81,9 @@
           "id": "ore_bundle",
           "name": "礦石 ×50",
           "desc": "鍛造與建築用",
-          "grant": {"ore": 50},
+          "grant": {
+            "ore": 50
+          },
           "currency": "gold",
           "price": 300,
           "status": "live"
@@ -54,7 +92,9 @@
           "id": "fish_bundle",
           "name": "魚獲 ×50",
           "desc": "烹飪與圖鑑用",
-          "grant": {"fish": 50},
+          "grant": {
+            "fish": 50
+          },
           "currency": "gold",
           "price": 450,
           "status": "live"
@@ -63,7 +103,9 @@
           "id": "crops_bundle",
           "name": "農作 ×50",
           "desc": "烹飪主要材料",
-          "grant": {"crops": 50},
+          "grant": {
+            "crops": 50
+          },
           "currency": "gold",
           "price": 200,
           "status": "live"
@@ -72,7 +114,9 @@
           "id": "meat_bundle",
           "name": "肉類 ×30",
           "desc": "小節點突破素材",
-          "grant": {"meat": 30},
+          "grant": {
+            "meat": 30
+          },
           "currency": "gold",
           "price": 400,
           "status": "live"
@@ -81,7 +125,9 @@
           "id": "leather_bundle",
           "name": "皮革 ×30",
           "desc": "小節點突破素材",
-          "grant": {"leather": 30},
+          "grant": {
+            "leather": 30
+          },
           "currency": "gold",
           "price": 480,
           "status": "live"
@@ -97,7 +143,9 @@
           "id": "heart_ore",
           "name": "礦石 ×80",
           "desc": "急救用",
-          "grant": {"ore": 80},
+          "grant": {
+            "ore": 80
+          },
           "currency": "heart_coins",
           "price": 8,
           "status": "live"
@@ -106,7 +154,9 @@
           "id": "heart_fish",
           "name": "魚獲 ×80",
           "desc": "急救用",
-          "grant": {"fish": 80},
+          "grant": {
+            "fish": 80
+          },
           "currency": "heart_coins",
           "price": 10,
           "status": "live"
@@ -115,7 +165,9 @@
           "id": "heart_crops",
           "name": "農作 ×80",
           "desc": "急救用",
-          "grant": {"crops": 80},
+          "grant": {
+            "crops": 80
+          },
           "currency": "heart_coins",
           "price": 6,
           "status": "live"

@@ -17,6 +17,7 @@ const SHOP_PATH: String = "res://data/shop.json"
 var _sections: Array = []
 var _heart_label: Label = null
 var _gold_label: Label = null
+var _priv_label: Label = null
 
 
 func _build_body() -> void:
@@ -95,11 +96,30 @@ func _build_section(section: Dictionary) -> Control:
 		note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(note_label)
 
+	# 自動作業這一區要順便講「現在是什麼狀態」，不然玩家不知道
+	# 自己買了沒、還剩多久，只能回去生活系統頁翻。
+	if bool(section.get("privilege_status", false)):
+		_priv_label = UIStyle.label("", 22, UIStyle.MINT)
+		_priv_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(_priv_label)
+		_refresh_privilege_line()
+
 	for item: Variant in (section.get("items", []) as Array):
 		if typeof(item) != TYPE_DICTIONARY:
 			continue
 		box.add_child(_build_item_row(item as Dictionary))
 	return card
+
+
+## 自動作業狀態一行：基礎版／體驗中剩 N 小時／特權到某日。
+func _refresh_privilege_line() -> void:
+	if _priv_label == null:
+		return
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv == null:
+		_priv_label.text = "自動作業狀態未就緒"
+		return
+	_priv_label.text = "目前：%s" % str(priv.call("status_text"))
 
 
 func _build_item_row(item: Dictionary) -> Control:
@@ -191,6 +211,13 @@ func _refresh() -> void:
 func _connect_signals() -> void:
 	if gm() != null and gm().has_signal("inventory_changed"):
 		gm().connect("inventory_changed", func(_inv: Dictionary) -> void: _refresh())
+	# 特權到期／開通時，那一行狀態要自己變，不必重進頁面。
+	var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+	if priv != null and priv.has_signal("privilege_changed"):
+		priv.connect("privilege_changed", func(_tier: String, _until: float) -> void:
+			_refresh_privilege_line()
+			_refresh()
+		)
 
 
 func _on_buy(item_id: String) -> void:
@@ -232,13 +259,26 @@ func _do_buy(item_id: String) -> void:
 		return
 
 	var grant: Dictionary = item.get("grant", {}) as Dictionary
-	for key: Variant in grant.keys():
-		gm().call("add_resource", str(key), int(grant[key]))
-
 	var parts: Array[String] = []
+
+	# 特權是「時間」不是「資源」：走 AutoPrivilegeSystem，不能當一般資源加。
+	var priv_hours := int(grant.get("privilege_hours", 0))
+	if priv_hours > 0:
+		var priv := get_node_or_null("/root/AutoPrivilegeSystem")
+		if priv == null:
+			toast("自動作業系統未就緒")
+			return
+		priv.call("grant_premium", float(priv_hours) / 24.0)
+		parts.append("全自動 %d 小時" % priv_hours)
+
 	for key: Variant in grant.keys():
+		if str(key) == "privilege_hours":
+			continue
+		gm().call("add_resource", str(key), int(grant[key]))
 		parts.append("%s +%d" % [resource_name(str(key)), int(grant[key])])
+
 	toast("買到　%s" % "　".join(parts))
+	_refresh_privilege_line()
 	_refresh()
 
 

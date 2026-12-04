@@ -1480,7 +1480,7 @@ func _charge_fever() -> void:
 
 
 ## 觸發瞬間：所有製作中的欄位剩餘時間減半（不是歸零，仍要看得到進度在跑）。
-func _on_fever_triggered(domain: String) -> void:
+func _on_fever_triggered(domain: String, _duration: float = 0.0) -> void:
 	if domain != "cooking":
 		return
 	var now := _now()

@@ -35,7 +35,7 @@ DISPLAY=:99 $GODOT --path <tmp> --rendering-driver opengl3 --resolution 1080x192
   每級屬性／體型經驗 +6%（`get_recipe_mult`）。
 - 體型成長：`SlimeLevelSystem.get_body_scale()` = 1.0 + 0.6×等級進度 + 0.2×餵食進度（上限 1.8）；
   `SlimeView.set_body_scale()` 只放大身體半徑。外觀 look（aura / crown）名稱讀 `slime_level.json` 的 `looks`。
-- ��試：新增 `tests/TestRound2.gd`（108 pass）與 `tests/project_round2.godot`；`tools/run_all_tests.sh` 的 9 套仍 0 failing。
+- 測試：新增 `tests/TestRound2.gd`（108 pass）與 `tests/project_round2.godot`；`tools/run_all_tests.sh` 的 9 套仍 0 failing。
 - 截圖工具新參數：`--feed=N`、`--recipe-level=N`、`--cooked=id:count`。
 - 注意：`tests/project_shot.godot` 必須有 `RareDropTable` autoload，否則稀有物不會註冊、商店與資源查詢會缺。
 
@@ -77,7 +77,7 @@ PLAN_v2 第 7 批已全部達成（右上四泡泡／底部六格／刪左上標
   扣款不減、讀檔也不會被舊存檔蓋回去。上架前記得與 `enabled` 一起關掉。
 - 種子：`homestead.json` 八種作物各一顆 `seed_id`；種植先扣種子、沒種子才扣金幣；
   `plant_all()` 一鍵種滿；種子商店（買／3 換 1）在農場玩法頁底部；種子不能賣錢。
-- 農場作物���擇器改 4 欄 GridContainer（一列八顆會爆版）。
+- 農場作物選擇器改 4 欄 GridContainer（一列八顆會爆版）。
 - 戰鬥體力 30 點／8 小時，戰鬥頁最上方獨立體力卡；體力不足時出戰鍵直接寫明。
 - 掃蕩中途戰敗 → 退回 N-1 並停止；手動挑戰失敗 → 留在原關卡可重試。
 - 礦坑：`mine_cells.json` vein 0.70／hard 0.19／obsidian 0.11；`ore_tiers.json`
@@ -341,7 +341,7 @@ for n in z.namelist():
 
 ## 一、核心原則
 
-- **雙方獲��完全對等的「通關寶箱」**：零戰力的輔助只要解完機關，
+- **雙方獲獎完全對等的「通關寶箱」**：零戰力的輔助只要解完機關，
   獎勵拿滿。這一條不能打折——否則沒人願意玩後場。
 - **助戰愛心點數**：前場帶「未通關過該 Boss 的玩家」完成首通，
   每次額外 **50 愛心幣 + 帶飛積分**（可兌換限定特效）。
@@ -427,6 +427,28 @@ for n in z.namelist():
 - **奶油底彈窗的字色**：`UIStyle.CARD` 上任何標題都要 `TEXT_DARK`；
   `TEXT_LIGHT` 在奶油底等於隱形。
 - 截圖：`--modal=badges`、`--jobach=demo:mid`（捲到職業里程碑區）。
+
+## 第 25 批（2026-12-04）：商店特權／黃金時間接線／戰鬥頁按鈕
+
+### 商店可以買自動作業了
+`grant_premium()` 一直沒有呼叫端，玩家看得到「5 秒／次、離線照算」卻買不到。
+`data/shop.json` 新增 `auto` 區塊（1 天 60 愛心、7 天 300 愛心），
+`grant.privilege_hours` 是「時間」不是資源，`_do_buy()` 看到這個 key
+改走 `grant_premium(hours / 24.0)`。該區頂端一行即時狀態，買完當場變字。
+
+### 黃金時間在烹飪／農場是假的（真 bug，已修）
+`fever_triggered(domain, duration)` 送兩個參數，兩個 handler 只收一個，
+Godot 只在執行期印 `Method expected 1 argument(s)`，效果完全不生效，
+但 UI 的黃金時間跑條照樣在跑。修法：兩個 handler 補 `_duration: float = 0.0`。
+教訓：**新增 signal 參數時，用 grep 找全部 connect 端**，別只改自己寫的那個。
+
+### 戰鬥頁
+出戰／掃蕩改同一列並排（原本上下堆疊，掃蕩被底部導覽列蓋掉）。
+鎖住文案縮成「掃蕩 鎖定」，半寬按鈕才塞得下。
+
+### 匯出踩到記憶體上限
+Gateway 容器 818 MiB 上限，`--export-release` / `--export-pack` 前景跑都會被 kill。
+改用 exec `background: true`（脫離前景記憶體計量）即可完成。
 
 ## 第 23 批（2026-12-04）：職業成就計數／彈窗圖層
 

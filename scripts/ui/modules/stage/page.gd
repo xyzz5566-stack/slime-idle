@@ -426,11 +426,17 @@ func _refresh_detail() -> void:
 
 
 ## 出戰／掃蕩按鈕：放在頁面下方獨立卡，不塞進右上角的戰況卡。
+## 兩顆鍵並排：直屏上上下堆疊時，掃蕩鍵會被底部導覽列推出去，
+## 玩家得先捲一下才發現有掃蕩（實際截圖踩到）。
 func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -> void:
 	if _action_box == null:
 		return
 	for child in _action_box.get_children():
 		child.queue_free()
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_action_box.add_child(row)
 
 	# 出戰按鈕
 	var can := _stage.call("can_challenge", stage_id) as Dictionary
@@ -455,22 +461,27 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 
 	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 36)
 	fight_btn.disabled = not can_go or _busy
+	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fight_btn.pressed.connect(_on_fight_pressed.bind(stage_id))
-	_action_box.add_child(fight_btn)
+	row.add_child(fight_btn)
 
 	var grind_btn := UIStyle.button("連續掃蕩 ×5", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
 	# 掃蕩解鎖：歷史曾首通就永久可掃蕩。
 	var grind_gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	var can_grind := bool(grind_gate.get("ok", false))
 	if not can_grind:
-		grind_btn.text = "掃蕩鎖定　·　%s" % str(grind_gate.get("reason", "尚未通關"))
+		# 兩顆鍵並排後每顆只有一半寬，「掃蕩鎖定 · 尚未通關任何關卡」
+		# 這種完整句子會撐破按鈕（實測截圖）。按鈕只留兩個詞，
+		# 完整原因交給下方的說明行與選關彈窗。
+		grind_btn.text = "掃蕩 鎖定"
 		grind_btn.disabled = true
 		# 保留底色：灰底配灰字在深色背景上幾乎看不見，玩家會以為按鈕壞了。
 		UIStyle.apply_button_style(grind_btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, true)
 	else:
 		grind_btn.disabled = not can_go or _busy
 	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
-	_action_box.add_child(grind_btn)
+	grind_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(grind_btn)
 
 
 ## 戰況卡的數字一律壓成 K/M：

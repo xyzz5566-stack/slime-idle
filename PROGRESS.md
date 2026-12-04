@@ -87,7 +87,7 @@
   全遊戲扣愛心幣前一律二次確認：農地開墾、烹飪台擴充、釣魚道具、造型解鎖、每日月卡、
   商店兌換、離線雙倍領取。
 - 農場「玩法」頁：建築升級區塊移除（統一在「掛機」分頁）；擴地鈕移除，
-  未開墾格子自己標「未開墾 / 消耗 XX 愛心幣���並可點，買不起會提示差多少。
+  未開墾格子自己標「未開墾 / 消耗 XX 愛心幣」並可點，買不起會提示差多少。
 - 新增商店頁 `scripts/ui/modules/shop/`，右上第五顆圓鍵；`data/shop.json` 三區。
 - 修 `stage/page.gd` 遺失的 `_refresh()`（改版時被砍，詳情卡整片空白）。
 - 截圖工具：`_scroll_page` 只捲可見的 ScrollContainer（隱藏分頁 size=0 會捲錯），
@@ -348,7 +348,7 @@
   現在 Mining／Fishing／Cooking 的自動那一段、Homestead 的佃農自動耕作，
   都先問 `_offline_auto_allowed()`；免費版照規格離線不累積自動作業。
   （Homestead 的「建築被動產出」不算自動作業，免費版照給。）
-- **掛機頁把差別寫出來**：特權卡���狀態下面多一行
+- **掛機頁把差別寫出來**：特權卡的狀態下面多一行
   「每 30 秒自動一次　·　離線不累積（免費）／離線也照此結算（特權）」。
   原本只寫「基礎版　·　自動 30 秒／次」，玩家看不出買特權差在哪。
 - 回歸：b11 40 pass（新增「免費礦坑離線結算必須為空」）、t1／t3／t4／r2 0 失敗、
@@ -481,7 +481,7 @@
 - 新增 `tests/TestFeedJump.gd`（+ `MainFeedJump.tscn`、`project_feedjump.godot`）：61 pass / 0 fail。
 - 全套 11 個 suite 回歸：全部 0 失敗
   （main 0、batch10 56、batch11 55、round2 0、stage2/3/4 0、mining 76、newmods 247、devclock 0、feedjump 61）。
-- 截圖驗證：主頁食物欄、Lv.8 提前預�� + 「＋前往製作」徽章、跳轉後金框高亮、
+- 截圖驗證：主頁食物欄、Lv.8 提前預告 + 「＋前往製作」徽章、跳轉後金框高亮、
   挖礦補充鍵（金幣 500／能量已滿）、釣魚補充鍵（金幣 500 + 剩 5 次）。
 
 ## 第 22 批（2026-12-04）：職業成就獎勵領取／頭飾與徽章外觀頁
@@ -599,3 +599,50 @@ HANDOVER 早就列了這個待辦，但一直沒動工。
 - 全套 16 個 suite 全 0 失敗（t1～t10；batch10 56、batch11 55、codex 52、
   feedjump 61、mining 76、newmods 247、datalayer 178、round2 0 failures）。
 - 截圖新增 `--tut=<step_id|done|off>`，可拍任一步的引導卡與鎖頭狀態。
+
+## 第 25 批（2026-12-04）：商店賣自動作業特權、黃金時間接線修復、戰鬥頁按鈕
+
+### 商店：自動作業特權（原本買不到）
+`AutoPrivilegeSystem` 的 `grant_premium()` 早就寫好，但整個遊戲沒有任何入口呼叫它——
+玩家看得到「特權縮短到 5 秒並支援離線」，卻永遠買不到。現在：
+
+- `data/shop.json` 新增 `auto` 區塊（排在愛心幣之後）：全自動 1 天 60 愛心、
+  7 天 300 愛心（比買七次省 120）。`currency` 走 `heart_coins`，
+  不碰金幣，也不依賴還沒開通的金流。
+- 商品用 `grant.privilege_hours` 表達「給的是時間不是資源」；
+  `shop/page.gd` 的 `_do_buy()` 看到這個 key 就改呼叫 `grant_premium(hours/24)`，
+  其餘 grant 仍走一般資源。特權是時間，混進資源表會變成一個沒人讀的假欄位。
+- 該區多一行即時狀態「目前：基礎版／全自動體驗中 · 剩 N 小時／特權完全體」，
+  並訂閱 `privilege_changed`，買完當場變字，不必重進頁面。
+- 愛心幣消費一律走既有的二次確認（`confirm_hearts`）。
+
+### 黃金時間：烹飪／農場其實沒接上（真 bug）
+`FeverSystem.fever_triggered` 送 `(domain, duration)` 兩個參數，
+但 `CookingSystem._on_fever_triggered` 與 `HomesteadSystem._on_fever_triggered`
+只宣告一個參數。Godot 不會報編譯錯，只在觸發瞬間印
+`Method expected 1 argument(s), but called with 2`——效果完全沒生效，
+而 UI 照樣顯示「黃金時間」跑條。玩家看到的是「觸發了但什麼都沒變」。
+
+- 兩個 handler 補上 `_duration: float = 0.0`。
+- `TestBatch11` 新增三段：烹飪剩餘時間減半、作物成熟時間變短、
+  挖礦的黃金時間不會誤動農場（域隔離）。
+- 另寫一次性掃描腳本比對全部 106 個 signal 與 101 個 connect，
+  沒有其他參數數量不符的接線。
+
+### 戰鬥頁：掃蕩鍵被推出畫面
+出戰／掃蕩原本上下堆疊，直屏上掃蕩鍵整個落在底部導覽列後面，
+玩家得先捲一下才知道有掃蕩這功能。改成同一列並排（各 50% 寬）。
+連帶把鎖住時的文案從「掃蕩鎖定　·　尚未通關任何關卡」縮成「掃蕩 鎖定」——
+半寬按鈕塞不下整句，會撐出邊界。
+
+### 部署
+- Web 匯出在 Gateway 容器內會被 819 MiB 記憶體上限殺掉（`--export-release`
+  與 `--export-pack` 都一樣），改用 exec 背景工作（`background: true`）
+  讓它脫離前景記憶體計量即可完成。
+- gh-pages `a395e1e`，`index.pck` 10253884 bytes、
+  sha256 `33d54dc0c37d8f287242ad5bf895f3cb488ebc5dff581e55b63bae84cafebbfd`，
+  線上 curl 比對 MATCH。
+
+### 測試
+全套 16 個 suite 全 0 失敗（t1～t10；batch10 56、batch11 72、codex 52、
+feedjump 61、mining 76、newmods 247、datalayer 178、round2 0 failures）。

@@ -654,7 +654,7 @@ func _charge_fever() -> void:
 
 
 ## 觸發瞬間：場上所有生長中的作物剩餘時間 ÷5。
-func _on_fever_triggered(domain: String) -> void:
+func _on_fever_triggered(domain: String, _duration: float = 0.0) -> void:
 	if domain != "homestead":
 		return
 	var now := _now()
