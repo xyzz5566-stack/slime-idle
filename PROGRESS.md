@@ -384,3 +384,5 @@
   改成 `_process` 每幀把 `scroll_vertical` 釘回按下時的值。
 - 切頁（`on_page_hidden`）會把拖曳狀態收乾淨，避免 `_input` 卡在半途。
 - 回歸：b11 55 pass（新增冷卻 5 項＋拖曳預覽 8 項）、t6 247、t9 178、t1/t3/t4/t5/t8/r2/b10 0 失敗。
+- 部署：main `309d8d8`、gh-pages `c4442a6`，`index.pck` 10100712 bytes、
+  sha256 `eac2517fb38cc90106ad7e40ea330dc4de7ddebae64a0ef9a28ccbbe5180b2ac`，線上 curl 比對 MATCH。
