@@ -6,6 +6,15 @@ PROJ="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT="${GODOT:-godot}"
 FAILED=0
 
+# 規則 17-1：只有在「整份 TODO.md 全部勾選完畢」時才允許跑全套。
+# 中途跑全套＝浪費額度。用 SLIME_FULL_SUITE=1 明確覆寫。
+if [ "${SLIME_FULL_SUITE:-0}" != "1" ]; then
+	if grep -q '^- \[ \]' "$PROJ/TODO.md" 2>/dev/null; then
+		echo "SKIP：TODO.md 仍有未勾選項目；只跑單一測試檔。要強制全套請設 SLIME_FULL_SUITE=1" >&2
+		exit 0
+	fi
+fi
+
 prepare() {
 	local dir=$1 projfile=$2
 	rm -rf "$dir"

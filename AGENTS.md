@@ -307,3 +307,37 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
    `tests/Screenshot.gd` 與任何 `--shot=` 指令一律不執行，重試也不行。
    驗收一律只跑單元測試（`godot --headless --path …`），
    結案註明「截圖未驗」即可；截圖失敗不可當成程式壞掉的證據。
+
+## 17. 極速省資源規則（2026-12-05 追加，最高優先級）
+
+1. **測試範圍最小化**：禁止 X11／Xvfb 截圖測試（`Screenshot.gd`、`--shot=` 一律不跑）。
+   單元測試**只跑本次修改對應的那一個測試檔**；
+   只有「整份 TODO.md 全部勾選完畢」時才允許跑一次全套 `tools/run_all_tests.sh`。
+   中途跑全套＝浪費額度，不是嚴謹。
+2. **禁止整檔重寫**：任何超過 200 行的腳本不得整檔覆寫，
+   一律用局部精準替換（edit／apply_patch），只改真正要改的片段。
+   新建檔案不受此限，但不得藉「新建」繞過既有檔案的局部修改。
+3. **先查地圖再動手**：開工先讀下面的核心路徑地圖直接定位，禁止全專案盲搜
+   （`grep -r`／`find` 全樹）。地圖沒有才做一次限定目錄的搜尋，
+   找到後**順手把新路徑補進地圖**，下一個人不必再找。
+
+### 核心路徑地圖（新增核心檔請補在這裡）
+
+| 用途 | 路徑 |
+|---|---|
+| 主場景／外殼組裝 | `scenes/Main.tscn`、`scripts/ui/UIRoot.gd` |
+| 頁面基底／分頁外框 | `scripts/ui/shared/UIPage.gd`、`scripts/ui/shared/TabbedHub.gd` |
+| 樣式與共用元件 | `scripts/ui/UIStyle.gd`、`scripts/ui/shared/{UIBridge,FloatingText,BattleView}.gd` |
+| 底部導覽模組清單 | `data/ui_modules.json`（＋ `scripts/ui/modules/<id>/module.gd`） |
+| 史萊姆頁四分頁 | `scripts/ui/modules/home/hub.gd` |
+| 圖鑑（資料／UI） | `scripts/CodexSystem.gd`、`scripts/ui/modules/codex/page.gd`、`data/codex.json` |
+| 戰鬥與關卡 | `scripts/BattleSystem.gd`、`scripts/StageSystem.gd`、`data/stages.json` |
+| 釣魚／挖礦 | `scripts/FishingSystem.gd`、`scripts/MiningSystem.gd`、`data/fishing.json`、`data/ore_tiers.json`、`data/mine_cells.json` |
+| 農場／烹飪 | `scripts/HomesteadSystem.gd`、`scripts/CookingSystem.gd`、`data/homestead.json`、`data/recipes.json` |
+| 領地／每日／特權 | `scripts/TerritorySystem.gd`、`scripts/DailySystem.gd`、`scripts/AutoPrivilegeSystem.gd` |
+| 全域狀態／存檔／戰力 | `scripts/GameManager.gd`（`get_player_combat_stats`、`calculate_offline_bundle`） |
+| 等級與突破 | `scripts/SlimeLevelSystem.gd`、`data/slime_level.json` |
+| 資源／掉落表 | `scripts/ResourceDB.gd`、`scripts/RareDropTable.gd`、`data/resources.json` |
+| 教學 | `scripts/TutorialSystem.gd`、`data/tutorial.json` |
+| 測試 | `tests/Test*.gd` ＋ 對應 `tests/project_*.godot`／`tests/Main*.tscn` |
+| 全套測試入口 | `tools/run_all_tests.sh` |
