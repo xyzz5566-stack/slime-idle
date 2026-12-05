@@ -7,6 +7,8 @@ extends UIPage
 ## 不依賴 CookingSystem 每幀發訊號——那是效能陷阱。
 ## ============================================================================
 
+const ConfirmModalScript := preload("res://scripts/ui/modals/ConfirmModal.gd")
+
 var _cooking: Node = null
 
 var _slot_grid: GridContainer = null
@@ -338,10 +340,15 @@ func _on_locked_slot_input(event: InputEvent, _index: int) -> void:
 ## 一格＝一顆大按鈕：只顯示菜名與倒數，其餘一律點開才看。
 ## 玩家掃一眼就知道哪格空著、哪格快好了，不必逐格讀小字。
 func _build_slot_cell(index: int) -> Dictionary:
+	var root := VBoxContainer.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation", 4)
+
 	var btn := UIStyle.button("", UIStyle.BG_DEEP, UIStyle.TEXT_MUTED, 24)
-	btn.custom_minimum_size = Vector2(0, 150)
+	btn.custom_minimum_size = Vector2(0, 132)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.pressed.connect(_on_slot_action.bind(index))
+	root.add_child(btn)
 
 	var recipe_label := UIStyle.label("空閒", 22, UIStyle.TEXT_MUTED)
 	recipe_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -359,7 +366,17 @@ func _build_slot_cell(index: int) -> Dictionary:
 	time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(time_label)
 
-	return {"root": btn, "recipe_label": recipe_label, "time_label": time_label, "btn": btn}
+	# 循環開關：未解鎖顯示鎖頭，解鎖後可切換；缺料暫停時顯示紅字。
+	var cycle := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 18)
+	cycle.custom_minimum_size = Vector2(0, 46)
+	cycle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cycle.pressed.connect(_on_cycle_pressed.bind(index))
+	root.add_child(cycle)
+
+	return {
+		"root": root, "recipe_label": recipe_label, "time_label": time_label,
+		"btn": btn, "cycle_btn": cycle, "index": index,
+	}
 
 
 func _on_slot_changed(_slot_index: int = -1, _recipe_id: String = "", _finish_at: float = 0.0) -> void:
@@ -448,6 +465,61 @@ func _update_slot_timers() -> void:
 			time_label.text = UIStyle.fmt_clock(remaining)
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+
+	_refresh_cycle_buttons()
+
+
+## 循環開關：未解鎖 → 50 心確認解鎖；已解鎖 → 直接切換。
+func _on_cycle_pressed(slot_index: int) -> void:
+	if _cooking == null:
+		return
+	if bool(_cooking.call("is_cycle_unlocked", slot_index)):
+		var res: Dictionary = _cooking.call("set_cycle", slot_index,
+			not bool(_cooking.call("is_cycle_on", slot_index))) as Dictionary
+		if not bool(res.get("ok", false)):
+			toast(str(res.get("reason", "無法切換循環")))
+		_rebuild_slots()
+		return
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	var confirm: Control = ConfirmModalScript.new()
+	confirm.setup("解鎖循環排程", [
+		"第 %d 格烹飪台" % (slot_index + 1),
+		"開啟後料理完成會自動收成並重煮",
+		"材料不足時自動暫停",
+	], int(_cooking.get("CYCLE_UNLOCK_COST")))
+	confirm.confirmed.connect(func() -> void:
+		var res: Dictionary = _cooking.call("unlock_cycle", slot_index) as Dictionary
+		if not bool(res.get("ok", false)):
+			toast(str(res.get("reason", "解鎖失敗")))
+			return
+		toast("已解鎖循環排程")
+		_rebuild_slots()
+	)
+	if shell != null and shell.has_method("show_modal"):
+		shell.call("show_modal", confirm)
+
+
+func _refresh_cycle_buttons() -> void:
+	if _cooking == null:
+		return
+	for widget: Dictionary in _slot_widgets:
+		var index := int(widget.get("index", -1))
+		var btn: Button = widget.get("cycle_btn")
+		if btn == null or index < 0:
+			continue
+		if not bool(_cooking.call("is_cycle_unlocked", index)):
+			btn.text = "循環 🔒 %d" % int(_cooking.get("CYCLE_UNLOCK_COST"))
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+			continue
+		if bool(_cooking.call("is_cycle_paused", index)):
+			btn.text = "缺料暫停"
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
+		elif bool(_cooking.call("is_cycle_on", index)):
+			btn.text = "循環 開"
+			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+		else:
+			btn.text = "循環 關"
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 
 
@@ -560,9 +632,18 @@ func _build_recipe_card(
 
 	var duration := float(recipe.get("duration_seconds", 0.0))
 	var cost: Dictionary = recipe.get("cost", {})
+	var inv := {}
+	var gm_node := gm()
+	if gm_node != null:
+		inv = gm_node.get("inventory") as Dictionary
 	var cost_parts: Array[String] = []
+	var short_keys: Array[String] = []
 	for key: String in cost.keys():
-		cost_parts.append("%s×%d" % [resource_name(key), int(cost[key])])
+		var need := int(cost[key])
+		var have := int(inv.get(key, 0))
+		cost_parts.append("%s %d/%d" % [resource_name(key), have, need])
+		if have < need:
+			short_keys.append(key)
 
 	var detail_text := "%s　·　%s" % [
 		UIStyle.fmt_clock(duration),
@@ -573,7 +654,11 @@ func _build_recipe_card(
 		detail_text += "　·　已做 %d 份" % made
 	if unlocked:
 		detail_text += "　·　Lv.%d" % int(_cooking.call("get_recipe_level", recipe_id))
-	info.add_child(UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED))
+	# 缺料整行紅字（含「現有/需求」），玩家不必逐項比對就知道缺什麼。
+	var detail_color := UIStyle.CORAL if unlocked and not short_keys.is_empty() else UIStyle.TEXT_MUTED
+	var detail_label := UIStyle.label(detail_text, 22, detail_color)
+	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(detail_label)
 
 	# 戰力預估：玩家最想知道「這一鍋煮完我會不會打得過下一關」。
 	if unlocked:

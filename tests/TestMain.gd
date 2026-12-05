@@ -144,16 +144,13 @@ func _ready() -> void:
 	gm2._apply_offline_progress()
 	# 新設計：離線只「計算 + 建報告」，入庫要按下領取（claim_offline_bundle）。
 	check("1h offline not auto-granted", int(gm2.inventory["gold"]) == 0, str(gm2.inventory["gold"]))
-	check("offline report filled", int(gm2.last_offline_report.get("seconds", 0)) >= 3595)
-	var bundle_gold := int((gm2.last_offline_report.get("rewards", {}) as Dictionary).get("gold", 0))
-	# 金幣的唯一來源是戰鬥：本測試專案沒有掛 BattleSystem，所以離線金幣為 0 是正確結果，
-	# 「離線有金幣」由 TestDevClock（有完整 autoload）驗證。
-	check("1h offline report gold 由戰鬥決定（此專案無戰鬥系統時為 0）", bundle_gold == 0, str(bundle_gold))
+	# 新規則：沒有任何掛機產出時靜默處理，不建立報告（也就不會彈「歡迎回來」）。
+	# 本測試專案沒有掛 BattleSystem / 子系統，因此 1 小時離線的包裹是空的。
+	check("無產出時不建立離線報告", gm2.last_offline_report.is_empty(), str(gm2.last_offline_report))
 	var claimed: Dictionary = gm2.claim_offline_bundle(gm2.last_offline_report, 1)
-	# 沒有戰鬥系統時離線包裹可能是空的；claim 只要不崩、不亂發就好。
-	check("claim 不會亂發資源", int(gm2.inventory["gold"]) == 0, str(gm2.inventory["gold"]))
-	var rep: Dictionary = gm2.take_offline_report()
-	check("take_offline_report clears", not rep.is_empty() and gm2.last_offline_report.is_empty())
+	check("空報告 claim 不亂發資源", int(gm2.inventory["gold"]) == 0 and not bool(claimed.get("ok", false)),
+		str(gm2.inventory["gold"]))
+	check("take_offline_report clears", gm2.last_offline_report.is_empty())
 
 	# --- 離線超過上限 -> 夾在上限 ---
 	gm2.time_high_water = 0.0

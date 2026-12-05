@@ -59,6 +59,8 @@ var _modal_layer: Control = null
 var _toast: Label = null
 var _toast_timer: float = 0.0
 var _gm: Node = null
+## 啟動離線彈窗只檢查一次：避免場景初始化與聚焦事件各彈一次。
+var _offline_popup_checked: bool = false
 
 
 func _ready() -> void:
@@ -747,6 +749,10 @@ func _on_offline_rewards(report: Dictionary) -> void:
 	# 所以這裡只處理「遊戲進行中」的離線（例如切回前景）。
 	if not is_inside_tree():
 		return
+	# 啟動階段（尚未做過一次性檢查）交給 _maybe_show_offline_reward，
+	# 否則同一次結算會被訊號與 deferred 各彈一次。
+	if not _offline_popup_checked:
+		return
 	show_offline_reward(report)
 
 
@@ -763,12 +769,22 @@ func show_modal(modal: Control) -> void:
 
 func show_offline_reward(report: Dictionary) -> void:
 	# 用新的結算彈窗：分系統列出收益、可雙倍領取、按下領取才真的入庫。
+	# 去重：場景初始化與視窗聚焦可能各觸發一次，這裡只允許一個離線彈窗。
+	if _modal_layer == null:
+		return
+	for child: Node in _modal_layer.get_children():
+		if child is OfflineRewardPopup:
+			return
 	var popup := OfflineRewardPopup.new()
 	popup.setup(report)
 	_modal_layer.add_child(popup)
 
 
 func _maybe_show_offline_reward() -> void:
+	# 鎖定防呆：_ready 的 deferred 呼叫與後續訊號只能跑一次。
+	if _offline_popup_checked:
+		return
+	_offline_popup_checked = true
 	if _gm == null or not _gm.has_method("take_offline_report"):
 		return
 

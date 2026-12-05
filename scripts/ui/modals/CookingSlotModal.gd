@@ -104,16 +104,23 @@ func _render_picker() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 
+		var check: Dictionary = _cooking.call("can_start", id, _slot_index) as Dictionary
+		var can := is_unlocked and bool(check.get("ok", false))
+		# 缺料：菜名與時間轉紅字，按鈕禁用（玩家一眼看到是哪一道煮不了）。
+		var name_color := UIStyle.TEXT_DARK if can else (UIStyle.CORAL if is_unlocked else UIStyle.TEXT_MUTED)
 		var info := UIStyle.label(
 			"%s　%s" % [str(recipe.get("name", id)), UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))],
-			26, UIStyle.TEXT_DARK if is_unlocked else UIStyle.TEXT_MUTED)
+			26, name_color)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 
 		if is_unlocked:
-			var go := UIStyle.button("煮", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
+			var go := UIStyle.button("煮", UIStyle.MINT if can else UIStyle.LOCKED,
+				UIStyle.TEXT_DARK if can else UIStyle.TEXT_MUTED, 24)
 			go.custom_minimum_size = Vector2(96, 76)
-			go.pressed.connect(func() -> void: _start_and_close(id))
+			go.disabled = not can
+			if can:
+				go.pressed.connect(func() -> void: _start_and_close(id))
 			row.add_child(go)
 		else:
 			var req := int(recipe.get("unlock_stage", 0))
@@ -216,8 +223,21 @@ func _render_cooking(recipe_id: String) -> void:
 		if not bool(result.get("ok", false)):
 			UIBridge.toast(self, str(result.get("reason", "無法加速")))
 			return
-		UIBridge.toast(self, "已加速完成")
-		_render()
+		# 加速後直接入庫：不留「完成」狀態要玩家再點一次收取。
+		var report: Dictionary = result.get("auto", {}) as Dictionary
+		if not bool(report.get("ok", false)):
+			report = _cooking.call("collect_slot", _slot_index, true) as Dictionary
+		if bool(report.get("ok", false)):
+			var dish: Dictionary = _cooking.call(
+				"get_recipe", str(report.get("recipe_id", recipe_id))) as Dictionary
+			var shell := UIBridge._shell(self)
+			FloatingText.spawn_center_top(shell,
+				"%s ×%d" % [str(dish.get("name", "料理")), int(report.get("count", 1))],
+				UIStyle.GOLD)
+			UIBridge.toast(self, "加速完成，已收入背包")
+		else:
+			UIBridge.toast(self, str(report.get("reason", "加速完成")))
+		close()
 	)
 	_inner.add_child(rush_btn)
 

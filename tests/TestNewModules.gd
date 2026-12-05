@@ -68,6 +68,7 @@ func _ready() -> void:
 	_test_offline_decay()
 	_test_offline_stage_yield()
 	_test_slime_level()
+	_test_cycle_schedule()
 
 	_finish()
 
@@ -597,6 +598,104 @@ func _test_audio() -> void:
 	check("開啟後 enabled=true", bool(audio.get("enabled")) == true)
 	audio.call("play", "tap")
 	check("播放不丟錯", true)
+
+
+## 循環排程：50 心永久解鎖、自動收成重煮、缺料／缺種暫停。
+func _test_cycle_schedule() -> void:
+	print("--- 循環排程 ---")
+	if cook == null or home == null:
+		check("循環排程需要烹飪與農場系統", false)
+		return
+
+	gm.set("unlimited_hearts", false)
+	# 清空第 0 格，讓下面的循環測試有乾淨的目標（前面的測試會占用格子）。
+	var clear_slot: Dictionary = (cook.get("slots") as Array)[0] as Dictionary
+	clear_slot["recipe_id"] = ""
+	clear_slot["finish_at"] = 0.0
+	clear_slot["ready"] = false
+	(cook.get("slots") as Array)[0] = clear_slot
+	gm.inventory["heart_coins"] = 0
+	check("烹飪循環解鎖價 50", int(cook.get("CYCLE_UNLOCK_COST")) == 50,
+		str(int(cook.get("CYCLE_UNLOCK_COST"))))
+	check("愛心幣不足不能解鎖烹飪循環",
+		not bool(cook.call("unlock_cycle", 0).get("ok", true)))
+	gm.inventory["heart_coins"] = 200
+	var unlocked: Dictionary = cook.call("unlock_cycle", 0) as Dictionary
+	check("解鎖烹飪循環", bool(unlocked.get("ok", false)), str(unlocked.get("reason", "")))
+	check("解鎖扣 50 心", int(gm.inventory["heart_coins"]) == 150,
+		str(gm.inventory["heart_coins"]))
+	check("重複解鎖失敗", not bool(cook.call("unlock_cycle", 0).get("ok", true)))
+	check("解鎖後預設開啟", bool(cook.call("is_cycle_on", 0)))
+	check("可切換關閉", bool(cook.call("set_cycle", 0, false).get("ok", false))
+		and not bool(cook.call("is_cycle_on", 0)))
+	cook.call("set_cycle", 0, true)
+
+	# 材料充足：煮完 → 自動入庫並重新計時。
+	gm.inventory["fish"] = 5000
+	gm.inventory["crops"] = 5000
+	gm.inventory["ore"] = 5000
+	gm.inventory["meat"] = 5000
+	gm.set("unlimited_hearts", true)
+	cook.set("unlocked_recipes", cook.get("recipe_order").duplicate())
+	var target_index := 0
+	var started: Dictionary = cook.call("start_cooking",
+		str((cook.get("recipe_order") as Array)[0]), target_index)
+	check("循環格可以開煮", bool(started.get("ok", false)), str(started.get("reason", "")))
+	var slot: Dictionary = (cook.get("slots") as Array)[target_index] as Dictionary
+	slot["finish_at"] = 0.0
+	slot["ready"] = true
+	(cook.get("slots") as Array)[target_index] = slot
+	var stock_before := int((cook.call("get_dish_stock") as Dictionary).get(str(slot.get("recipe_id", "")), 0))
+	cook.call("_run_cycle", target_index)
+	var stock_after := int((cook.call("get_dish_stock") as Dictionary).get(str(slot.get("recipe_id", "")), 0))
+	check("循環自動收成入庫", stock_after > stock_before, "%d -> %d" % [stock_before, stock_after])
+	var slot2: Dictionary = (cook.get("slots") as Array)[target_index] as Dictionary
+	check("循環自動重煮", not str(slot2.get("recipe_id", "")).is_empty()
+		and float(slot2.get("finish_at", 0.0)) > 0.0, str(slot2))
+	check("重煮後仍開啟循環", bool(slot2.get("cycle", false)))
+
+	# 缺料：材料清空 → 收成後暫停並保留缺料旗標。
+	gm.inventory["fish"] = 0
+	gm.inventory["crops"] = 0
+	gm.inventory["ore"] = 0
+	gm.inventory["meat"] = 0
+	var slot3: Dictionary = (cook.get("slots") as Array)[target_index] as Dictionary
+	slot3["finish_at"] = 0.0
+	slot3["ready"] = true
+	(cook.get("slots") as Array)[target_index] = slot3
+	cook.call("_run_cycle", target_index)
+	check("缺料時暫停循環", bool(cook.call("is_cycle_paused", target_index)))
+	check("缺料時循環關閉", not bool(cook.call("is_cycle_on", target_index)))
+
+	# 農場循環：解鎖 → 收成補種 → 缺種暫停。
+	gm.set("unlimited_hearts", false)
+	gm.inventory["heart_coins"] = 0
+	check("愛心幣不足不能解鎖農場循環",
+		not bool(home.call("unlock_plot_cycle", 0).get("ok", true)))
+	gm.inventory["heart_coins"] = 100
+	var h_unlocked: Dictionary = home.call("unlock_plot_cycle", 0) as Dictionary
+	check("解鎖農場循環", bool(h_unlocked.get("ok", false)), str(h_unlocked.get("reason", "")))
+	check("解鎖扣 50 心", int(gm.inventory["heart_coins"]) == 50, str(gm.inventory["heart_coins"]))
+	gm.inventory["seed_wheat"] = 3
+	home.call("plant", 0, "wheat")
+	var hp: Dictionary = (home.get("plots") as Array)[0] as Dictionary
+	hp["ready_at"] = 0.0
+	(home.get("plots") as Array)[0] = hp
+	var seeds_before := int(gm.inventory.get("seed_wheat", 0))
+	home.call("_run_plot_cycle", 0)
+	check("農場循環扣 1 顆種子補種",
+		int(gm.inventory.get("seed_wheat", 0)) == seeds_before - 1,
+		"%d -> %d" % [seeds_before, int(gm.inventory.get("seed_wheat", 0))])
+	var hp2: Dictionary = (home.get("plots") as Array)[0] as Dictionary
+	check("農場循環已補種", not str(hp2.get("crop_id", "")).is_empty(), str(hp2))
+
+	gm.inventory["seed_wheat"] = 0
+	var hp3: Dictionary = (home.get("plots") as Array)[0] as Dictionary
+	hp3["ready_at"] = 0.0
+	(home.get("plots") as Array)[0] = hp3
+	home.call("_run_plot_cycle", 0)
+	check("缺種時暫停農場循環", bool(home.call("is_plot_cycle_paused", 0)))
+	check("缺種時農場循環關閉", not bool(home.call("is_plot_cycle_on", 0)))
 
 
 func _finish() -> void:

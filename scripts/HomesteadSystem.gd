@@ -24,6 +24,8 @@ signal level_changed(new_level: int)
 signal farmer_changed(level: int, interval_seconds: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
 signal crop_level_changed(crop_id: String, level: int)
+## 循環播種：自動收成補種或暫停時通知 UI。
+signal plot_cycle_changed(plot_index: int, state: Dictionary)
 
 const CONFIG_PATH: String = "res://data/homestead.json"
 const SAVE_SECTION_ID: String = "homestead"
@@ -69,7 +71,10 @@ var buildings: Array[Dictionary] = []       ## 定義
 var building_by_id: Dictionary = {}         ## id -> 定義
 var collect_cap_hours: float = 12.0
 
-var plots: Array[Dictionary] = []           ## {crop_id, ready_at}
+## 單塊農田「循環播種」永久解鎖價（愛心幣）。
+const CYCLE_UNLOCK_COST: int = 50
+
+var plots: Array[Dictionary] = []           ## {crop_id, ready_at, cycle, cycle_unlocked, cycle_paused}
 var building_levels: Dictionary = {}        ## id -> level
 var last_collect_ts: float = 0.0
 
@@ -246,7 +251,7 @@ func _build_default_state() -> void:
 	# 農地：至少 1 格（well 起始就有 1 級，家園等級 = 1 + 其他建築）
 	var target := get_plot_count()
 	while plots.size() < target:
-		plots.append({"crop_id": "", "ready_at": 0.0})
+		plots.append(_empty_plot())
 	if last_collect_ts <= 0.0:
 		last_collect_ts = _now()
 
@@ -305,8 +310,116 @@ func buy_plot() -> Dictionary:
 func _sync_plots() -> void:
 	var target := get_plot_count()
 	while plots.size() < target:
-		plots.append({"crop_id": "", "ready_at": 0.0})
+		plots.append(_empty_plot())
 	# 只增不減：縮減會讓種好的作物消失
+
+
+## 空地預設值（含循環播種欄位；舊存檔會自動補齊）。
+func _empty_plot(prev: Dictionary = {}) -> Dictionary:
+	return {
+		"crop_id": "",
+		"ready_at": 0.0,
+		"notified": true,
+		"cycle": bool(prev.get("cycle", false)),
+		"cycle_unlocked": bool(prev.get("cycle_unlocked", false)),
+		"cycle_paused": bool(prev.get("cycle_paused", false)),
+	}
+
+
+## 是否已永久解鎖循環播種。
+func is_plot_cycle_unlocked(index: int) -> bool:
+	if index < 0 or index >= plots.size():
+		return false
+	return bool(plots[index].get("cycle_unlocked", false))
+
+
+func is_plot_cycle_on(index: int) -> bool:
+	return is_plot_cycle_unlocked(index) and bool(plots[index].get("cycle", false))
+
+
+func is_plot_cycle_paused(index: int) -> bool:
+	if index < 0 or index >= plots.size():
+		return false
+	return bool(plots[index].get("cycle_paused", false))
+
+
+## 永久解鎖循環播種（50 愛心幣）。
+func unlock_plot_cycle(index: int) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {"ok": false, "reason": "沒有這塊農地"}
+	var p: Dictionary = plots[index]
+	if bool(p.get("cycle_unlocked", false)):
+		return {"ok": false, "reason": "已解鎖"}
+	if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": CYCLE_UNLOCK_COST})):
+		return {"ok": false, "reason": "愛心幣不足（需 %d）" % CYCLE_UNLOCK_COST}
+	if not bool(_gm.call("spend_resource", "heart_coins", CYCLE_UNLOCK_COST)):
+		return {"ok": false, "reason": "愛心幣不足"}
+	p["cycle_unlocked"] = true
+	p["cycle"] = true
+	p["cycle_paused"] = false
+	_gm.call("mark_dirty")
+	_emit_plot_cycle(index)
+	return {"ok": true, "spent": CYCLE_UNLOCK_COST}
+
+
+## 切換循環開關（需先解鎖）。
+func set_plot_cycle(index: int, enabled: bool) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {"ok": false, "reason": "沒有這塊農地"}
+	if not is_plot_cycle_unlocked(index):
+		return {"ok": false, "reason": "尚未解鎖循環"}
+	var p: Dictionary = plots[index]
+	p["cycle"] = enabled
+	if enabled:
+		p["cycle_paused"] = false
+		if get_plot_state(index) == PLOT_READY:
+			_run_plot_cycle(index)
+	_gm.call("mark_dirty")
+	_emit_plot_cycle(index)
+	return {"ok": true}
+
+
+func _emit_plot_cycle(index: int) -> void:
+	var p: Dictionary = plots[index] if index < plots.size() else {}
+	plot_cycle_changed.emit(index, p.duplicate(true))
+
+
+## 循環播種：收成 → 扣 1 顆同款種子補種；種子不足則暫停（保留空地）。
+func _run_plot_cycle(index: int) -> Dictionary:
+	if index < 0 or index >= plots.size():
+		return {"ok": false, "reason": "沒有這塊農地"}
+	if get_plot_state(index) != PLOT_READY:
+		return {"ok": false, "reason": "還沒成熟"}
+
+	var crop_id := str(plots[index].get("crop_id", ""))
+	var out := {"ok": true, "harvested": {}, "restarted": false, "reason": ""}
+	var report: Dictionary = harvest(index)
+	if not bool(report.get("ok", false)):
+		return {"ok": false, "reason": str(report.get("reason", "收成失敗"))}
+	out["harvested"] = report.get("gained", {})
+
+	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
+	var seed_id := str(crop.get("seed_id", ""))
+	var seeds := int((_gm.get("inventory") as Dictionary).get(seed_id, 0)) if _gm != null else 0
+	if crop.is_empty() or seeds < 1:
+		plots[index]["cycle"] = false
+		plots[index]["cycle_paused"] = true
+		out["reason"] = "缺種暫停"
+		_gm.call("mark_dirty")
+		_emit_plot_cycle(index)
+		plot_cycle_changed.emit(index, {"harvested": out["harvested"], "restarted": false, "reason": out["reason"]})
+		return out
+
+	var planted: Dictionary = plant(index, crop_id)
+	out["restarted"] = bool(planted.get("ok", false))
+	if not out["restarted"]:
+		plots[index]["cycle"] = false
+		plots[index]["cycle_paused"] = true
+		out["reason"] = str(planted.get("reason", "無法補種"))
+	plot_cycle_changed.emit(index, {
+		"harvested": out["harvested"], "restarted": out["restarted"], "reason": out["reason"],
+	})
+	return out
 
 
 # ============================================================================
@@ -454,7 +567,15 @@ func plant(index: int, crop_id: String) -> Dictionary:
 	# 黃金時間：新種作物同享 5 倍速（生長時間 ÷5）。
 	if _fever_active():
 		ready_at = _now() + float(crop["grow_minutes"]) * 60.0 / 5.0
-	plots[index] = {"crop_id": crop_id, "ready_at": ready_at}
+	var keep: Dictionary = plots[index] if index < plots.size() else {}
+	plots[index] = {
+		"crop_id": crop_id,
+		"ready_at": ready_at,
+		"notified": false,
+		"cycle": bool(keep.get("cycle", false)),
+		"cycle_unlocked": bool(keep.get("cycle_unlocked", false)),
+		"cycle_paused": false,
+	}
 	crop_planted.emit(index, crop_id, ready_at)
 	crops_changed.emit()
 	homestead_changed.emit()
@@ -633,7 +754,7 @@ func harvest(index: int) -> Dictionary:
 	var crop_id := str(p.get("crop_id", ""))
 	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
 	if crop.is_empty():
-		plots[index] = {"crop_id": "", "ready_at": 0.0}
+		plots[index] = _empty_plot(plots[index])
 		return {"ok": false, "reason": "作物資料遺失"}
 
 	var gained: Dictionary = {}
@@ -662,7 +783,7 @@ func harvest(index: int) -> Dictionary:
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null and ach.has_method("bump_job"):
 		ach.call("bump_job", "artisan_harvests", "artisan")
-	plots[index] = {"crop_id": "", "ready_at": 0.0}
+	plots[index] = _empty_plot(plots[index])
 	crop_harvested.emit(index, crop_id, gained)
 	crops_changed.emit()
 	homestead_changed.emit()
@@ -734,6 +855,11 @@ func _check_crops_ready() -> void:
 			continue
 		if _now() >= ready_at and not bool(p.get("notified", false)):
 			p["notified"] = true
+			# 循環播種：成熟就自動收成並補種，成功就不發「可收成」通知。
+			if bool(p.get("cycle", false)) and not bool(p.get("cycle_paused", false)):
+				var res := _run_plot_cycle(i)
+				if bool(res.get("restarted", false)):
+					continue
 			crop_ready.emit(i, crop_id)
 			crops_changed.emit()
 
@@ -1121,7 +1247,7 @@ func _restore_from_save() -> void:
 	if typeof(saved_plots) == TYPE_ARRAY:
 		for item: Variant in (saved_plots as Array):
 			if typeof(item) != TYPE_DICTIONARY:
-				plots.append({"crop_id": "", "ready_at": 0.0})
+				plots.append(_empty_plot())
 				continue
 			var p: Dictionary = item as Dictionary
 			var crop_id := str(p.get("crop_id", ""))
@@ -1131,6 +1257,9 @@ func _restore_from_save() -> void:
 				"crop_id": crop_id,
 				"ready_at": _num(p, "ready_at", 0.0),
 				"notified": crop_id.is_empty() or _num(p, "ready_at", 0.0) <= _now(),
+				"cycle": bool(p.get("cycle", false)),
+				"cycle_unlocked": bool(p.get("cycle_unlocked", false)),
+				"cycle_paused": bool(p.get("cycle_paused", false)),
 			})
 
 	# 舊存檔的農地是「建築等級解鎖」，換季後改成愛心幣擴充，已解鎖的直接換算。
@@ -1178,6 +1307,9 @@ func _push_save_section() -> void:
 		packed_plots.append({
 			"crop_id": str(p.get("crop_id", "")),
 			"ready_at": float(p.get("ready_at", 0.0)),
+			"cycle": bool(p.get("cycle", false)),
+			"cycle_unlocked": bool(p.get("cycle_unlocked", false)),
+			"cycle_paused": bool(p.get("cycle_paused", false)),
 		})
 
 	_gm.call("set_save_section", SAVE_SECTION_ID, {

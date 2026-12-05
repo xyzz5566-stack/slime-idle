@@ -3,6 +3,7 @@ extends UIPage
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
 const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
 const SeedShopModalScript = preload("res://scripts/ui/modals/SeedShopModal.gd")
+const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
 
 ## ============================================================================
 ## home_stead/page.gd — 農場頁（原「家園」）
@@ -335,10 +336,15 @@ func _build_plot_cell(index: int) -> Dictionary:
 
 	# 整格就是一顆大按鈕：色塊同時包住作物名、時間與動作，
 	# 不再分成「標題列 + 按鈕」兩塊（原本看起來像上下斷開的兩個元件）。
+	var root := VBoxContainer.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation", 4)
+
 	var btn := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
-	btn.custom_minimum_size = Vector2(0, 150)
+	btn.custom_minimum_size = Vector2(0, 132)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.pressed.connect(_on_plot_pressed.bind(index))
+	root.add_child(btn)
 
 	# 一眼乾淨：空地就寫「空地」，其餘只寫作物名 + 倒數，加速價格點開才看。
 	if state == empty_state:
@@ -353,7 +359,17 @@ func _build_plot_cell(index: int) -> Dictionary:
 		btn.text = "%s\n收成" % crop_name
 		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
 
-	return {"root": btn, "title": null, "sub": null, "btn": btn, "index": index}
+	# 循環播種開關：未解鎖顯示價錢，解鎖後可切換；缺種暫停顯示紅字。
+	var cycle := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 18)
+	cycle.custom_minimum_size = Vector2(0, 46)
+	cycle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cycle.pressed.connect(_on_cycle_pressed.bind(index))
+	root.add_child(cycle)
+
+	if state == empty_state:
+		cycle.visible = true
+	return {"root": root, "title": null, "sub": null, "btn": btn,
+		"cycle_btn": cycle, "index": index}
 
 
 func _update_plot_timers() -> void:
@@ -373,6 +389,8 @@ func _update_plot_timers() -> void:
 		if state == int(_homestead.get("PLOT_GROWING")):
 			var secs := int(_homestead.call("seconds_to_ready", index))
 			btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
+
+	_refresh_cycle_buttons()
 
 
 func _select_crop(crop_id: String) -> void:
@@ -487,6 +505,58 @@ func _on_plot_pressed(index: int) -> void:
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
+
+
+## 循環播種開關：未解鎖 → 50 心確認解鎖；已解鎖 → 切換開關。
+func _on_cycle_pressed(index: int) -> void:
+	if _homestead == null:
+		return
+	if bool(_homestead.call("is_plot_cycle_unlocked", index)):
+		var res: Dictionary = _homestead.call("set_plot_cycle", index,
+			not bool(_homestead.call("is_plot_cycle_on", index))) as Dictionary
+		if not bool(res.get("ok", false)):
+			toast(str(res.get("reason", "無法切換循環")))
+		_refresh()
+		return
+	var confirm: Control = ConfirmModalScript.new()
+	confirm.setup("解鎖循環播種", [
+		"第 %d 塊農地" % (index + 1),
+		"成熟後自動收成並補種 1 顆種子",
+		"種子不足時自動暫停",
+	], int(_homestead.get("CYCLE_UNLOCK_COST")))
+	confirm.confirmed.connect(func() -> void:
+		var res: Dictionary = _homestead.call("unlock_plot_cycle", index) as Dictionary
+		if not bool(res.get("ok", false)):
+			toast(str(res.get("reason", "解鎖失敗")))
+			return
+		toast("已解鎖循環播種")
+		_refresh()
+	)
+	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", confirm)
+
+
+func _refresh_cycle_buttons() -> void:
+	if _homestead == null:
+		return
+	for widget: Dictionary in _plot_widgets:
+		var index := int(widget.get("index", -1))
+		var btn: Button = widget.get("cycle_btn")
+		if btn == null or index < 0:
+			continue
+		if not bool(_homestead.call("is_plot_cycle_unlocked", index)):
+			btn.text = "循環 🔒 %d" % int(_homestead.get("CYCLE_UNLOCK_COST"))
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+		elif bool(_homestead.call("is_plot_cycle_paused", index)):
+			btn.text = "缺種暫停"
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
+		elif bool(_homestead.call("is_plot_cycle_on", index)):
+			btn.text = "循環 開"
+			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+		else:
+			btn.text = "循環 關"
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 
 
 ## 種子商店／選種彈窗共用入口。

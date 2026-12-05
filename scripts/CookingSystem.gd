@@ -26,6 +26,9 @@ signal recipe_mastery_changed(recipe_id: String, mastery: int)
 ## 餵食完成：UI 用來飄屬性浮字。report 含 gain / count / recipe_id。
 signal slime_fed(report: Dictionary)
 
+## 循環排程：某格自動收成並重煮時通知 UI（含缺料暫停）。
+signal slot_cycle_changed(slot_index: int, state: Dictionary)
+
 const RECIPES_PATH: String = "res://data/recipes.json"
 const RANK_SNAPSHOT_PATH: String = "res://data/rank_snapshot.json"
 const BALANCE_PATH: String = "res://data/balance_config.json"
@@ -34,11 +37,14 @@ const SAVE_SECTION_ID: String = "cooking"
 ## 未提供排名資料時，後追一律不啟用（視為排名在門檻內）。
 const DEFAULT_RANK_PLACEHOLDER: int = 1
 
+## 單格「循環排程」永久解鎖價（愛心幣）。
+const CYCLE_UNLOCK_COST: int = 50
+
 var recipes: Dictionary = {}          ## recipe_id -> recipe Dictionary
 var recipe_order: Array[String] = []  ## 保持 JSON 宣告順序，供 UI 列表使用
 
 var unlocked_recipes: Array[String] = []
-var slots: Array[Dictionary] = []      ## 每格：{recipe_id, finish_at, ready}
+var slots: Array[Dictionary] = []      ## 每格：{recipe_id, finish_at, ready, cycle, cycle_unlocked, cycle_paused}
 
 var player_rank: int = DEFAULT_RANK_PLACEHOLDER
 
@@ -173,7 +179,47 @@ func _process(delta: float) -> void:
 			continue
 		if now >= float(slot.get("finish_at", 0.0)):
 			slot["ready"] = true
+			# 循環格：完成即自動收成 + 重煮，不必等玩家點。
+			if bool(slot.get("cycle", false)) and not bool(slot.get("cycle_paused", false)):
+				_run_cycle(index)
+				continue
 			_notify_slot_ready(index)
+
+
+## 循環排程：自動收成（入庫）→ 扣下一份材料重煮 → 缺料則暫停並保留成品。
+## 回傳 {ok, collected, restarted, reason}。
+func _run_cycle(slot_index: int) -> Dictionary:
+	if slot_index < 0 or slot_index >= slots.size():
+		return {"ok": false, "reason": "欄位不存在"}
+	if not is_slot_ready(slot_index):
+		return {"ok": false, "reason": "尚未完成"}
+
+	var recipe_id := str(slots[slot_index].get("recipe_id", ""))
+	var report: Dictionary = collect_slot(slot_index, true)
+	if not bool(report.get("ok", false)):
+		return {"ok": false, "reason": str(report.get("reason", "收取失敗"))}
+
+	var out := {"ok": true, "collected": report, "restarted": false, "reason": ""}
+	var check := can_start(recipe_id, slot_index)
+	if bool(check.get("ok", false)):
+		var started := start_cooking(recipe_id, slot_index)
+		out["restarted"] = bool(started.get("ok", false))
+		if not out["restarted"]:
+			out["reason"] = str(started.get("reason", "無法重煮"))
+	else:
+		out["reason"] = str(check.get("reason", "材料不足"))
+
+	if not out["restarted"]:
+		# 缺料：暫停循環，把狀態留在格子上給 UI 顯示「缺料暫停」。
+		if slot_index < slots.size():
+			slots[slot_index]["cycle_paused"] = true
+			slots[slot_index]["cycle"] = false
+			_gm.call("mark_dirty")
+			_emit_cycle(slot_index)
+	slot_cycle_changed.emit(slot_index, {
+		"collected": report, "restarted": out["restarted"], "reason": out["reason"],
+	})
+	return out
 
 
 ## 欄位完成時只發通知，不自動收成：收成需由玩家或 collect_slot() 觸發。
@@ -399,6 +445,9 @@ func _restore_from_save() -> void:
 				"recipe_id": recipe_id,
 				"finish_at": finish_at,
 				"ready": finish_at > 0.0 and now >= finish_at,
+				"cycle": bool(entry_dict.get("cycle", false)),
+				"cycle_unlocked": bool(entry_dict.get("cycle_unlocked", false)),
+				"cycle_paused": bool(entry_dict.get("cycle_paused", false)),
 			}
 
 	# 格數已在讀 slots 之前還原並重建，這裡不再重算（避免又把陣列縮回去）。
@@ -479,6 +528,9 @@ func _push_save_section() -> void:
 		packed_slots.append({
 			"recipe_id": str(slot.get("recipe_id", "")),
 			"finish_at": float(slot.get("finish_at", 0.0)),
+			"cycle": bool(slot.get("cycle", false)),
+			"cycle_unlocked": bool(slot.get("cycle_unlocked", false)),
+			"cycle_paused": bool(slot.get("cycle_paused", false)),
 		})
 
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
@@ -506,10 +558,22 @@ func _push_save_section() -> void:
 func _rebuild_slots() -> void:
 	var target := get_slot_count()
 	while slots.size() < target:
-		slots.append({"recipe_id": "", "finish_at": 0.0, "ready": false})
+		slots.append(_empty_slot())
 	# 只增不減：縮減欄位會讓進行中的烹飪消失。
 	if slots.size() > target and _has_active_cooking(target):
 		target = slots.size()
+
+
+## 空格預設值（含循環排程欄位，存檔與舊資料都補齊）。
+func _empty_slot(prev: Dictionary = {}) -> Dictionary:
+	return {
+		"recipe_id": "",
+		"finish_at": 0.0,
+		"ready": false,
+		"cycle": bool(prev.get("cycle", false)),
+		"cycle_unlocked": bool(prev.get("cycle_unlocked", false)),
+		"cycle_paused": bool(prev.get("cycle_paused", false)),
+	}
 
 
 ## 欄位數 = 3 格基礎 + 已購買的擴充（上限 9）。
@@ -977,7 +1041,15 @@ func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			duration /= speed_mult
 	var finish_at := _now() + duration
 
-	slots[target] = {"recipe_id": recipe_id, "finish_at": finish_at, "ready": false}
+	var keep := slots[target] if target < slots.size() else {}
+	slots[target] = {
+		"recipe_id": recipe_id,
+		"finish_at": finish_at,
+		"ready": false,
+		"cycle": bool(keep.get("cycle", false)),
+		"cycle_unlocked": bool(keep.get("cycle_unlocked", false)),
+		"cycle_paused": false,
+	}
 	_gm.call("mark_dirty")
 
 	slot_started.emit(target, recipe_id, finish_at)
@@ -1023,9 +1095,76 @@ func rush_slot(slot_index: int, free: bool = false) -> Dictionary:
 
 	slot["finish_at"] = _now()
 	slot["ready"] = true
+	# 循環格加速後直接走自動結算，玩家不必再點一次「收取」。
+	var auto_report: Dictionary = {}
+	if bool(slot.get("cycle", false)) and not bool(slot.get("cycle_paused", false)):
+		auto_report = _run_cycle(slot_index)
 	_gm.call("mark_dirty")
 	_notify_slot_ready(slot_index)
-	return {"ok": true, "spent": cost}
+	return {"ok": true, "spent": cost, "auto": auto_report}
+
+
+## 這一格是否已永久解鎖循環排程。
+func is_cycle_unlocked(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	return bool(slots[slot_index].get("cycle_unlocked", false))
+
+
+## 是否正開啟循環。
+func is_cycle_on(slot_index: int) -> bool:
+	if not is_cycle_unlocked(slot_index):
+		return false
+	return bool(slots[slot_index].get("cycle", false))
+
+
+## 是否因缺料而暫停。
+func is_cycle_paused(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	return bool(slots[slot_index].get("cycle_paused", false))
+
+
+## 永久解鎖某格的循環權限（50 愛心幣）。已解鎖回 ok=false/reason=已解鎖。
+func unlock_cycle(slot_index: int) -> Dictionary:
+	if slot_index < 0 or slot_index >= slots.size():
+		return {"ok": false, "reason": "欄位不存在"}
+	var slot: Dictionary = slots[slot_index]
+	if bool(slot.get("cycle_unlocked", false)):
+		return {"ok": false, "reason": "已解鎖"}
+	if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": CYCLE_UNLOCK_COST})):
+		return {"ok": false, "reason": "愛心幣不足（需 %d）" % CYCLE_UNLOCK_COST}
+	if not bool(_gm.call("spend_resource", "heart_coins", CYCLE_UNLOCK_COST)):
+		return {"ok": false, "reason": "愛心幣不足"}
+	slot["cycle_unlocked"] = true
+	slot["cycle"] = true
+	slot["cycle_paused"] = false
+	_gm.call("mark_dirty")
+	_emit_cycle(slot_index)
+	return {"ok": true, "spent": CYCLE_UNLOCK_COST}
+
+
+## 切換循環開關（需先解鎖）。
+func set_cycle(slot_index: int, enabled: bool) -> Dictionary:
+	if slot_index < 0 or slot_index >= slots.size():
+		return {"ok": false, "reason": "欄位不存在"}
+	if not is_cycle_unlocked(slot_index):
+		return {"ok": false, "reason": "尚未解鎖循環"}
+	var slot: Dictionary = slots[slot_index]
+	slot["cycle"] = enabled
+	if enabled:
+		slot["cycle_paused"] = false
+		# 重新開啟時若剛好已經煮好，立刻跑一次自動結算。
+		if str(slot.get("recipe_id", "")).is_empty() or is_slot_ready(slot_index):
+			_run_cycle(slot_index)
+	_gm.call("mark_dirty")
+	_emit_cycle(slot_index)
+	return {"ok": true}
+
+
+func _emit_cycle(slot_index: int) -> void:
+	var slot: Dictionary = slots[slot_index] if slot_index < slots.size() else {}
+	slot_cycle_changed.emit(slot_index, slot.duplicate(true))
 
 
 # ============================================================================
@@ -1051,8 +1190,8 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	var recipe_id := str(slot.get("recipe_id", ""))
 	var recipe: Dictionary = get_recipe(recipe_id)
 	if recipe.is_empty():
-		# 配方被下架：清掉欄位，避免卡死。
-		slots[slot_index] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
+		# 配方被下架：清掉欄位，避免卡死（循環設定保留）。
+		slots[slot_index] = _empty_slot(slots[slot_index])
 		return {"ok": false, "reason": "配方已不存在"}
 
 	var base_gain := _dictionary(recipe, "base_gain")
@@ -1143,8 +1282,8 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	if _gm.has_method("register_cooking_discovery"):
 		report["new_discovery"] = bool(_gm.call("register_cooking_discovery", recipe_id))
 
-	# 清空欄位。
-	slots[slot_index] = {"recipe_id": "", "finish_at": 0.0, "ready": false}
+	# 清空欄位（保留循環解鎖與開關，循環格才接得上下一輪）。
+	slots[slot_index] = _empty_slot(slots[slot_index])
 	_gm.call("mark_dirty")
 
 	slot_collected.emit(slot_index, report)

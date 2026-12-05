@@ -542,6 +542,32 @@ func _apply_offline_progress() -> void:
 	last_logout_timestamp = now
 	time_high_water = maxf(time_high_water, now)
 
+	# 靜默門檻：離線太短或完全沒有產出時不建立報告，
+	# 玩家不會被「歡迎回來（0 收益）」的彈窗打斷，也不會有兩次結算各彈一次。
+	var worth_showing := seconds >= offline_min_seconds_to_show
+	if worth_showing:
+		var any_gain := false
+		for key: Variant in rewards.keys():
+			if int(rewards[key]) > 0:
+				any_gain = true
+				break
+		if not any_gain:
+			for sys_id: Variant in (bundle.get("by_system", {}) as Dictionary).keys():
+				var gains: Variant = (bundle.get("by_system", {}) as Dictionary)[sys_id]
+				if typeof(gains) == TYPE_DICTIONARY:
+					for key: Variant in (gains as Dictionary).keys():
+						if int((gains as Dictionary)[key]) > 0:
+							any_gain = true
+							break
+				if any_gain:
+					break
+		worth_showing = any_gain
+	if not worth_showing:
+		last_offline_report = {}
+		_dirty = true
+		_applying = false
+		return
+
 	last_offline_report = {
 		"seconds": seconds,
 		"effective_seconds": float(bundle.get("effective_seconds", float(seconds))),

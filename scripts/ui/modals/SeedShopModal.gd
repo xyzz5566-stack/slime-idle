@@ -94,17 +94,23 @@ func _build_row(crop: Dictionary, cid: String, unlocked: bool, inv: Dictionary) 
 
 	# 庫存寫在名稱後面（×17）：選種時最常問的就是「我還剩幾包」。
 	var stock := int(inv.get(str(crop.get("seed_id", "")), 0))
+	# 選種模式下種子 0 顆＝不能種：名稱、×0、成熟時間一起轉紅字。
+	var out_of_seed := _mode == "plant" and unlocked and stock < 1
 	var name_text := "%s　×%d" % [str(crop.get("name", cid)), stock]
 	if not unlocked:
 		name_text += "（Lv.%d）" % int(crop.get("unlock_level", 1))
-	info.add_child(UIStyle.label(name_text, 26, UIStyle.TEXT_DARK if unlocked else UIStyle.TEXT_MUTED))
+	var name_color := UIStyle.TEXT_MUTED
+	if unlocked:
+		name_color = UIStyle.CORAL if out_of_seed else UIStyle.TEXT_DARK
+	info.add_child(UIStyle.label(name_text, 26, name_color))
 
 	var minutes := float(int(crop.get("grow_minutes", 0)))
 	var detail := "成熟 %s　·　產出 %s" % [
 		UIStyle.fmt_clock(minutes * 60.0),
 		str(_homestead.call("get_crop_output_text", cid)),
 	]
-	var detail_label := UIStyle.label(detail, 20, UIStyle.TEXT_MUTED)
+	var detail_label := UIStyle.label(detail, 20,
+		UIStyle.CORAL if out_of_seed else UIStyle.TEXT_MUTED)
 	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(detail_label)
 
@@ -121,8 +127,10 @@ func _build_row(crop: Dictionary, cid: String, unlocked: bool, inv: Dictionary) 
 
 	if _mode == "plant":
 		var check: Dictionary = _homestead.call("can_plant", _plot_index, cid) as Dictionary
-		var can := bool(check.get("ok", false))
-		var go := UIStyle.button("種" if can else "不足", UIStyle.MINT if can else UIStyle.LOCKED,
+		# 種子 0 顆就禁用：改版後不再自動用金幣代墊，避免玩家莫名被扣錢。
+		var can := bool(check.get("ok", false)) and stock >= 1
+		var go := UIStyle.button("種" if can else ("缺種" if stock < 1 else "不足"),
+			UIStyle.MINT if can else UIStyle.LOCKED,
 			UIStyle.TEXT_DARK if can else UIStyle.TEXT_MUTED, 24)
 		go.custom_minimum_size = Vector2(96, 76)
 		go.disabled = not can
