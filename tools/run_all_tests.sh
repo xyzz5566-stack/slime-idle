@@ -76,6 +76,9 @@ run_s "t8 TestEconomy" /tmp/t8 "res://tests/TestEconomyRunner.gd"
 prepare /tmp/t10 project_tutorial.godot
 run_scene "t10 TestTutorial" /tmp/t10
 
+prepare /tmp/t11 project_codexui.godot
+run_scene "t11 TestCodexUI" /tmp/t11
+
 prepare /tmp/t9 project_datalayer.godot
 run_s "t9 TestDataLayer" /tmp/t9 "res://tests/TestDataLayerRunner.gd"
 

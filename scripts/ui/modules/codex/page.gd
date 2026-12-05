@@ -1,21 +1,33 @@
 extends UIPage
 
 ## ============================================================================
-## codex/page.gd — 圖鑑（4 分頁）
+## codex/page.gd — 圖鑑（多分頁）
 ##
 ## 資料全部來自 CodexSystem（永久進度，重置職業不會清）。
 ## 這一頁只負責顯示與呼叫 claim()，不自己判斷解鎖條件——
 ## 條件只有一份（CodexSystem），UI 自己再判一次必定會不同步。
 ##
-## 分頁：職業與外觀 / 戰鬥技能 / 料理食譜 / 採集與魚礦
+## 分頁（任務 3-2）：
+##   四大收集：魚類 / 礦石 / 料理 / 種子（走 category_entries）
+##   舊有分類：職業 / 技能（走 entries_of，獎勵仍在，不能藏起來）
+##
+## 每列固定顯示：
+##   已解鎖 → 稀有度色塊、名稱、說明、來源提示、領取鍵
+##   未解鎖 → 剪影「？」、名稱「？？？」、解鎖條件、來源提示（不洩漏定位描述）
 ## ============================================================================
 
-const TABS: Array[Dictionary] = [
-	{"id": "jobs", "name": "職業"},
-	{"id": "skills", "name": "技能"},
-	{"id": "recipes", "name": "食譜"},
-	{"id": "gathering", "name": "採集"},
+const CATEGORY_TABS: Array[Dictionary] = [
+	{"id": "fish", "name": "魚類", "source": "釣魚取得"},
+	{"id": "ore", "name": "礦石", "source": "挖礦取得"},
+	{"id": "recipe", "name": "料理", "source": "烹飪解鎖"},
+	{"id": "seed", "name": "種子", "source": "種植解鎖"},
+	{"id": "crop", "name": "農作", "source": "收成取得"},
+	{"id": "jobs", "name": "職業", "source": "轉職解鎖"},
+	{"id": "skills", "name": "技能", "source": "戰鬥取得"},
 ]
+
+## 走舊 entries_of 的分頁；其餘一律走四大分類查詢。
+const LEGACY_TABS: Array[String] = ["jobs", "skills", "crop"]
 
 const RARITY_COLORS: Dictionary = {
 	"N": "#9aa7b4",
@@ -26,11 +38,12 @@ const RARITY_COLORS: Dictionary = {
 }
 
 var _codex: Node = null
-var _active_tab: String = "jobs"
+var _active_tab: String = "fish"
 var _tab_buttons: Dictionary = {}
 var _list_box: VBoxContainer = null
 var _summary_label: Label = null
 var _set_label: Label = null
+var _tab_progress: Dictionary = {}   ## tab_id -> Label（分頁上的 x/y）
 
 
 func _build_body() -> void:
@@ -100,21 +113,28 @@ func _build_top() -> void:
 	row.add_child(btn_holder)
 
 
+# ----------------------------------------------------------------------------
+# 分頁列
+# ----------------------------------------------------------------------------
+
+## 六個分頁排成 3×2：直屏一行放六顆會窄到按不到。
 func _build_tabs() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	var tab_holder := MarginContainer.new()
 	tab_holder.add_theme_constant_override("margin_right", 130)
-	tab_holder.add_child(row)
+	tab_holder.add_child(grid)
 	content().add_child(tab_holder)
 
-	for tab: Dictionary in TABS:
+	for tab: Dictionary in CATEGORY_TABS:
 		var key := str(tab.get("id", ""))
 		var btn := UIStyle.button(str(tab.get("name", key)), UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 74)
+		btn.custom_minimum_size = Vector2(0, 70)
 		btn.pressed.connect(_on_tab.bind(key))
-		row.add_child(btn)
+		grid.add_child(btn)
 		_tab_buttons[key] = btn
 
 
@@ -138,6 +158,49 @@ func _refresh_tabs() -> void:
 			UIStyle.MINT if active else UIStyle.BG_PANEL_HI,
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
 			false)
+		# 分頁按鈕直接顯示進度，玩家不必逐頁點開才知道哪裡有東西。
+		if _codex != null:
+			var block := _block_of(str(key))
+			btn.text = "%s %d/%d" % [
+				_tab_title(str(key)), int(block.get("unlocked", 0)), int(block.get("total", 0))]
+
+
+func _tab_title(key: String) -> String:
+	for tab: Dictionary in CATEGORY_TABS:
+		if str(tab.get("id", "")) == key:
+			return str(tab.get("name", key))
+	return key
+
+
+func _source_of(key: String) -> String:
+	for tab: Dictionary in CATEGORY_TABS:
+		if str(tab.get("id", "")) == key:
+			return str(tab.get("source", ""))
+	return ""
+
+
+# ----------------------------------------------------------------------------
+# 資料存取（一律經 CodexSystem，不在 UI 重判條件）
+# ----------------------------------------------------------------------------
+
+func _block_of(tab_id: String) -> Dictionary:
+	if _codex == null:
+		return {"id": tab_id, "name": tab_id, "total": 0, "unlocked": 0, "entries": []}
+	if LEGACY_TABS.has(tab_id):
+		var source_id := "gathering" if tab_id == "crop" else tab_id
+		var entries: Array = []
+		for e: Dictionary in (_codex.call("entries_of", source_id) as Array):
+			# 農作分頁只收作物；魚／礦各有自己的分頁，不能重複列。
+			if tab_id == "crop" and not str(e.get("id", "")).begins_with("crop:"):
+				continue
+			entries.append(e)
+		var got := 0
+		for e: Dictionary in entries:
+			if bool(e.get("unlocked", false)):
+				got += 1
+		return {"id": tab_id, "name": _tab_title(tab_id),
+			"total": entries.size(), "unlocked": got, "entries": entries}
+	return _codex.call("category_entries", tab_id) as Dictionary
 
 
 func _refresh_summary() -> void:
@@ -146,13 +209,13 @@ func _refresh_summary() -> void:
 	var total := 0
 	var got := 0
 	var claimable := 0
-	for tab: Dictionary in TABS:
-		for entry: Dictionary in (_codex.call("entries_of", str(tab.get("id", ""))) as Array):
-			total += 1
-			if bool(entry.get("unlocked", false)):
-				got += 1
-				if not bool(entry.get("claimed", false)):
-					claimable += 1
+	for tab: Dictionary in CATEGORY_TABS:
+		var block := _block_of(str(tab.get("id", "")))
+		total += int(block.get("total", 0))
+		got += int(block.get("unlocked", 0))
+		for entry: Dictionary in (block.get("entries", []) as Array):
+			if bool(entry.get("unlocked", false)) and not bool(entry.get("claimed", false)):
+				claimable += 1
 	var text := "圖鑑進度 %d / %d" % [got, total]
 	if claimable > 0:
 		text += "　·　🔴 %d 項可領取" % claimable
@@ -176,7 +239,8 @@ func _refresh_list() -> void:
 	for child in _list_box.get_children():
 		child.queue_free()
 
-	var entries: Array = _codex.call("entries_of", _active_tab) as Array
+	var block := _block_of(_active_tab)
+	var entries: Array = block.get("entries", []) as Array
 	if entries.is_empty():
 		_list_box.add_child(UIStyle.label("這一頁還沒有資料", 26, UIStyle.TEXT_MUTED))
 		return
@@ -192,11 +256,12 @@ func _refresh_list() -> void:
 		return str(a.get("name", "")) < str(b.get("name", ""))
 	)
 
+	var source := _source_of(_active_tab)
 	for entry: Dictionary in entries:
-		_list_box.add_child(_entry_row(entry))
+		_list_box.add_child(_entry_row(entry, source))
 
 
-func _entry_row(entry: Dictionary) -> Control:
+func _entry_row(entry: Dictionary, source_hint: String) -> Control:
 	var unlocked := bool(entry.get("unlocked", false))
 	var claimed := bool(entry.get("claimed", false))
 	var rarity := str(entry.get("rarity", "N"))
@@ -215,13 +280,13 @@ func _entry_row(entry: Dictionary) -> Control:
 	row.add_theme_constant_override("separation", 12)
 	pad.add_child(row)
 
-	# 左：稀有度色塊（沒有圖時就是剪影位）
+	# 左：稀有度色塊；未解鎖是純剪影（連稀有度都不透露，不然就是提示）。
 	var chip := PanelContainer.new()
 	chip.custom_minimum_size = Vector2(76, 76)
 	chip.add_theme_stylebox_override("panel",
 		UIStyle.panel(color if unlocked else UIStyle.LOCKED, 14))
 	row.add_child(chip)
-	var chip_label := UIStyle.label(rarity, 24,
+	var chip_label := UIStyle.label(rarity if unlocked else "？", 24,
 		UIStyle.TEXT_DARK if unlocked else UIStyle.TEXT_MUTED)
 	chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	chip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -236,6 +301,7 @@ func _entry_row(entry: Dictionary) -> Control:
 	var name_label := UIStyle.label(
 		name_text if unlocked else "？？？", 26,
 		UIStyle.TEXT_LIGHT if unlocked else UIStyle.TEXT_MUTED)
+	name_label.name = "EntryName"
 	col.add_child(name_label)
 
 	# 未解鎖只給「怎麼解鎖」，不顯示定位描述——不然「？？？」旁邊
@@ -246,7 +312,14 @@ func _entry_row(entry: Dictionary) -> Control:
 	var desc := UIStyle.label(desc_text, 20,
 		UIStyle.TEXT_MUTED if not unlocked else UIStyle.TEXT_LIGHT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.name = "EntryDesc"
 	col.add_child(desc)
+
+	# 來源提示：玩家要知道「去哪打／去哪採」才收集得到。
+	if not source_hint.is_empty():
+		var src := UIStyle.label("來源：%s" % source_hint, 18, UIStyle.TEXT_MUTED)
+		src.name = "EntrySource"
+		col.add_child(src)
 
 	# 技能條目顯示歷史最高等級。
 	var progress := int(entry.get("progress", 0))
