@@ -284,6 +284,10 @@ static func fmt_num(value: int) -> String:
 ## 秒數 → mm:ss（給烹飪倒數）
 static func fmt_clock(seconds: float) -> String:
 	var total := maxi(0, int(ceil(seconds)))
+	# 全遊戲倒數統一格式：未滿 1 小時 MM:SS，滿 1 小時 HH:MM:SS。
+	# 原本一律 MM:SS，11 小時會變成 719:18，玩家讀不出那是幾小時。
+	if total >= 3600:
+		return "%02d:%02d:%02d" % [total / 3600, (total % 3600) / 60, total % 60]
 	return "%02d:%02d" % [total / 60, total % 60]
 
 

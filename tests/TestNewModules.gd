@@ -476,6 +476,22 @@ func _test_cooking_v2() -> void:
 	check("六次擴充合計 600 心", total_slots_spent == 600, str(total_slots_spent))
 	check("滿格後不能再買", int(cook.call("get_slot_upgrade_cost")) == -1)
 
+	# 存檔往返：slot_bought 要在 _rebuild_slots 之前還原，
+	# 否則會出現「9 / 9 格」但第 4~9 格仍是未擴充（實際踩到的 bug）。
+	var saved_slots: Array = (cook.get("slots") as Array).duplicate()
+	gm.call("set_save_section", "cooking", {
+		"unlocked": (cook.get("unlocked_recipes") as Array).duplicate(),
+		"slots": saved_slots,
+		"slot_bought": 6,
+	})
+	cook.set("slot_bought", 0)
+	cook.call("_rebuild_slots")
+	cook.call("_restore_from_save")
+	check("讀檔後格數是 9", int(cook.call("get_slot_count")) == 9,
+		str(int(cook.call("get_slot_count"))))
+	check("讀檔後 slots 陣列也是 9", (cook.get("slots") as Array).size() >= 9,
+		str((cook.get("slots") as Array).size()))
+
 	# 加速計價：ceil(剩餘分鐘 / 5)
 	check("剩 5 分 1 秒 → 2 心", int(td.call("accelerate_cost", 301.0)) == 2)
 	check("剩 12 小時 → 144 心", int(td.call("accelerate_cost", 720.0 * 60.0)) == 144)

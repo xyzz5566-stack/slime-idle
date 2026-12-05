@@ -25,14 +25,22 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	custom_minimum_size = Vector2(0, 44)
 	_fever = get_node_or_null("/root/FeverSystem")
+	var _effect_text := ""
 	if _fever != null:
 		var cfg: Dictionary = (_fever.get("domains") as Dictionary).get(domain, {}) as Dictionary
 		var hex := str(cfg.get("color", ""))
 		if not hex.is_empty():
 			_accent = Color(hex)
+		_effect_text = str(cfg.get("effect", ""))
 
-	_title = UIStyle.label("黃金時間", 22, UIStyle.TEXT_MUTED)
-	_title.custom_minimum_size = Vector2(96, 0)
+	# 標題直接寫出觸發效果（例：「黃金時間（烹飪速度 ×2）」）。
+	# 只寫「黃金時間」玩家永遠不知道加的是什麼，得去翻說明。
+	var title_text := "黃金時間"
+	if not _effect_text.is_empty():
+		title_text = "黃金時間（%s）" % _effect_text
+	_title = UIStyle.label(title_text, 21, UIStyle.TEXT_MUTED)
+	_title.custom_minimum_size = Vector2(250, 0)
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_title)
 

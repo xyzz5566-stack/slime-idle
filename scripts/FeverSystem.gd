@@ -78,6 +78,7 @@ func _load_config() -> void:
 					"duration": maxf(1.0, float(entry.get("duration", 45.0))),
 					"cooldown": maxf(0.0, float(entry.get("cooldown", 300.0))),
 					"color": str(entry.get("color", "#ffd166")),
+					"effect": str(entry.get("effect", "")),
 				}
 		if domains.is_empty():
 			domains = _fallback_domains()
@@ -253,4 +254,6 @@ func status_text(domain: String) -> String:
 class UIStyleName:
 	static func clock(seconds: float) -> String:
 		var total := int(maxf(0.0, seconds))
-		return "%d:%02d" % [total / 60, total % 60]
+		if total >= 3600:
+			return "%02d:%02d:%02d" % [total / 3600, (total % 3600) / 60, total % 60]
+		return "%02d:%02d" % [total / 60, total % 60]

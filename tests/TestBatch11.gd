@@ -307,6 +307,11 @@ func _test_fever_barriers() -> void:
 	check("fever reports seconds left", float(fever.call("seconds_left", "mining")) > 0.0)
 	check("fever status text non-empty", not str(fever.call("status_text", "mining")).is_empty(),
 		str(fever.call("status_text", "mining")))
+	# 每個玩法的黃金時間都要有「效果」字串，UI 才有東西寫在標題旁。
+	for dom: String in ["mining", "fishing", "homestead", "cooking"]:
+		var cfg: Dictionary = (fever.get("domains") as Dictionary).get(dom, {}) as Dictionary
+		check("%s 有黃金時間效果字" % dom, not str(cfg.get("effect", "")).is_empty(),
+			str(cfg.get("effect", "")))
 
 	# 狂熱中不重複累計，冷卻中也擋。
 	var blocked: Dictionary = fever.call("add_charge", "mining", 1) as Dictionary

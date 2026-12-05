@@ -141,6 +141,9 @@ func _ready() -> void:
 	check("fmt_num negative", UIStyle.fmt_num(-1500) == "-1.5K", UIStyle.fmt_num(-1500))
 	check("fmt_clock 90", UIStyle.fmt_clock(90.0) == "01:30", UIStyle.fmt_clock(90.0))
 	check("fmt_clock rounds up", UIStyle.fmt_clock(59.2) == "01:00", UIStyle.fmt_clock(59.2))
+	# 滿 1 小時改 HH:MM:SS，否則 11 小時會變成 719:18。
+	check("fmt_clock 1 小時", UIStyle.fmt_clock(3600.0) == "01:00:00", UIStyle.fmt_clock(3600.0))
+	check("fmt_clock 11:59:18", UIStyle.fmt_clock(43158.0) == "11:59:18", UIStyle.fmt_clock(43158.0))
 	check("fmt_stat crit", UIStyle.fmt_stat("crit_rate", 0.123) == "12.3%", UIStyle.fmt_stat("crit_rate", 0.123))
 	check("stat name", UIStyle.stat_display_name("max_hp") == "生命", UIStyle.stat_display_name("max_hp"))
 	check("font resolves", UIStyle.get_font() != null)

@@ -370,10 +370,17 @@ func _restore_from_save() -> void:
 			if recipes.has(recipe_id) and not unlocked_recipes.has(recipe_id):
 				unlocked_recipes.append(recipe_id)
 
-	# 欄位數量依關卡進度重算（可能比存檔當時多）。
+	var saved_slots: Variant = section.get("slots", [])
+	# 先還原「已購買的格數」，再重建 slots 陣列。
+	# 原本是「先 _rebuild_slots() 再讀 slot_bought」——順序顛倒，
+	# 陣列依舊值（0）只長到 3 格，之後 slot_bought 變 6 卻沒再重建，
+	# 於是 UI 顯示「9 / 9 格」但第 4～9 格還是「未擴充」且不能點。
+	slot_bought = clampi(int(_number(section, "slot_bought", 0.0)), 0, max_slot_count - base_slot_count)
+	if not section.has("slot_bought") and typeof(saved_slots) == TYPE_ARRAY:
+		# 舊存檔沒有 slot_bought：用存檔裡的格數換算。
+		slot_bought = clampi((saved_slots as Array).size(), 0, max_slot_count - base_slot_count)
 	_rebuild_slots()
 
-	var saved_slots: Variant = section.get("slots", [])
 	if typeof(saved_slots) == TYPE_ARRAY:
 		var saved_list: Array = saved_slots
 		var now := _now()
@@ -394,12 +401,7 @@ func _restore_from_save() -> void:
 				"ready": finish_at > 0.0 and now >= finish_at,
 			}
 
-	# 舊存檔的額外格數是「關卡進度解鎖」的，換季後改成愛心幣擴充，
-	# 舊玩家已解鎖的格數直接換算成已購買，不收回。
-	slot_bought = clampi(int(_number(section, "slot_bought", 0.0)), 0, max_slot_count - base_slot_count)
-	if not section.has("slot_bought") and section.has("slots") and typeof(section["slots"]) == TYPE_ARRAY:
-		var saved_len := (section["slots"] as Array).size()
-		slot_bought = clampi(saved_len, 0, max_slot_count - base_slot_count)
+	# 格數已在讀 slots 之前還原並重建，這裡不再重算（避免又把陣列縮回去）。
 
 	recipe_levels.clear()
 	var saved_levels: Variant = section.get("recipe_levels", {})
