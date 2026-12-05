@@ -1,0 +1,17 @@
+{
+  "_comment": "類弓箭傳說即時戰鬥場地參數（設計解析度 1080x1920）。腳本只讀這裡，不寫死數值。",
+  "arena": { "left": 72, "top": 520, "right": 1008, "bottom": 1560 },
+  "player": { "radius": 46, "move_speed": 260.0 },
+  "joystick": { "radius": 150.0 },
+  "auto_target": { "lock_range": 900.0 },
+  "enemy": { "radius": 60.0 },
+  "projectile": {
+    "speed": 760.0,
+    "radius": 18.0,
+    "cooldown": 0.45,
+    "damage_ratio": 1.0,
+    "life": 2.5,
+    "max_alive": 24
+  },
+  "auto_battle": { "enabled_by_default": true }
+}

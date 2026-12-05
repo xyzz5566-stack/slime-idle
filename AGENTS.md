@@ -333,6 +333,7 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 | 史萊姆頁四分頁 | `scripts/ui/modules/home/hub.gd` |
 | 圖鑑（資料／UI） | `scripts/CodexSystem.gd`、`scripts/ui/modules/codex/page.gd`、`data/codex.json` |
 | 戰鬥與關卡 | `scripts/BattleSystem.gd`、`scripts/StageSystem.gd`、`data/stages.json` |
+| 類弓箭傳說即時戰鬥場地 | `scripts/BattleField.gd`、`data/battle_field.json`（測試 `tests/TestBattleField.gd`／`project_battlefield.godot`） |
 | 釣魚／挖礦 | `scripts/FishingSystem.gd`、`scripts/MiningSystem.gd`、`data/fishing.json`、`data/ore_tiers.json`、`data/mine_cells.json` |
 | 農場／烹飪 | `scripts/HomesteadSystem.gd`、`scripts/CookingSystem.gd`、`data/homestead.json`、`data/recipes.json` |
 | 領地／每日／特權 | `scripts/TerritorySystem.gd`、`scripts/DailySystem.gd`、`scripts/AutoPrivilegeSystem.gd` |
