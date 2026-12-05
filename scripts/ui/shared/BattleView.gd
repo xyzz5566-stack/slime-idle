@@ -69,6 +69,13 @@ var _log_entries: Array[Dictionary] = []
 
 var _skip_btn: Button = null
 var _speed_btn: Button = null
+## 任務 6-3：底部虛擬搖桿與自動瞄準指示（只做視覺回饋，不改傷害數值）。
+var _joystick_center: Vector2 = Vector2.ZERO
+var _joystick_touch: Vector2 = Vector2.ZERO
+var _joystick_active: bool = false
+var _aim_from: Vector2 = Vector2.ZERO
+var _aim_to: Vector2 = Vector2.ZERO
+var _aim_visible: bool = false
 
 
 func _ready() -> void:
@@ -77,6 +84,46 @@ func _ready() -> void:
 	# 不設 z_index：由 UIRoot 的 ModalLayer 保證在最上層。
 	_build_buttons()
 	set_process(true)
+
+
+## 任務 6-3：由外部（或測試）餵入「現在手指在哪」。
+## 傳入的手指座標是設計解析度下的絕對座標；再大於 JOYSTICK_DEAD_ZONE
+## 才視為真的在拖曳，否則放開。
+const JOYSTICK_RADIUS: float = 150.0
+const JOYSTICK_DEAD_ZONE: float = 12.0
+
+
+func set_joystick_input(offset: Vector2) -> void:
+	_joystick_active = offset.length() > JOYSTICK_DEAD_ZONE
+	_joystick_touch = offset.limit_length(JOYSTICK_RADIUS)
+	queue_redraw()
+
+
+func release_joystick_input() -> void:
+	_joystick_active = false
+	_joystick_touch = Vector2.ZERO
+	queue_redraw()
+
+
+func is_joystick_active() -> bool:
+	return _joystick_active
+
+
+## 任務 6-3：自動瞄準指示線。from/to 為畫面座標（設計解析度）。
+func set_aim_indicator(from: Vector2, to: Vector2) -> void:
+	_aim_from = from
+	_aim_to = to
+	_aim_visible = from.distance_to(to) > 1.0
+	queue_redraw()
+
+
+func clear_aim_indicator() -> void:
+	_aim_visible = false
+	queue_redraw()
+
+
+func is_aim_shown() -> bool:
+	return _aim_visible
 
 
 func _build_buttons() -> void:
@@ -227,6 +274,8 @@ func _process(delta: float) -> void:
 			return
 
 	if _playing:
+		# 任務 6-3：自動瞄準指示跟著當前目標更新（敵人倒下就自動換下一隻）。
+		set_aim_indicator(_player_pos(), _enemy_pos())
 		_play_t += delta * _speed
 		_sim_t = minf(duration, _play_t * _sim_rate)
 		while _event_index < events.size():
@@ -419,6 +468,11 @@ func _draw() -> void:
 	if _done_wait >= 0.0 or _finished:
 		_draw_banner(w, h, font)
 
+	# 任務 6-3：自動瞄準指示線（在角色之上、UI 之下）
+	_draw_aim_indicator()
+	# 任務 6-3：底部虛擬搖桿（固定位置，摸到才亮）
+	_draw_joystick()
+
 	# 飄字
 	for f: Dictionary in _floaters:
 		var age := float(f["age"])
@@ -431,6 +485,33 @@ func _draw() -> void:
 		var p: Vector2 = f["pos"]
 		draw_string(UIStyle.get_bold_font(), p - Vector2(90, 0), txt,
 			HORIZONTAL_ALIGNMENT_CENTER, 180, fs, col)
+
+
+## 自動瞄準指示：玩家 → 目前目標的細線＋末端小圈。
+## 只畫「有目標且正在自動射擊」時，避免整場畫面都是線。
+func _draw_aim_indicator() -> void:
+	if not _aim_visible:
+		return
+	draw_line(_aim_from, _aim_to, Color(1.0, 0.82, 0.4, 0.45), 3.0)
+	draw_circle(_aim_to, 14.0, Color(1.0, 0.82, 0.4, 0.65))
+
+
+## 底部虛擬搖桿：底座常駐（半透明），摸到才畫推桿。
+## 座標固定在畫面左下角，與單指操作區一致。
+func _joystick_base_pos() -> Vector2:
+	var h := size.y
+	return Vector2(210.0, h - 300.0)
+
+
+func _draw_joystick() -> void:
+	var base := _joystick_base_pos()
+	draw_circle(base, JOYSTICK_RADIUS, Color(1, 1, 1, 0.06))
+	draw_arc(base, JOYSTICK_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.16), 3.0)
+	if not _joystick_active:
+		return
+	var knob := base + _joystick_touch
+	draw_line(base, knob, Color(0.43, 0.91, 0.72, 0.5), 6.0)
+	draw_circle(knob, 54.0, Color(0.43, 0.91, 0.72, 0.55))
 
 
 ## 戰鬥戰報：最近 4 筆，越上面越舊（淡出）。

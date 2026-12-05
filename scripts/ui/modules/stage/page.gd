@@ -21,6 +21,8 @@ var _carousel: Control = null
 var _action_box: VBoxContainer = null
 var _selected_index: int = 0
 var _busy: bool = false
+## 任務 6-3：首頁掃蕩鍵登記的意圖，進頁面時消費一次。
+var _pending_sweep: bool = false
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
@@ -61,6 +63,20 @@ func on_page_shown() -> void:
 	_sync_selection_to_progress()
 	_refresh()
 	_refresh_weekly_boss()
+	# 任務 6-3：首頁「掃蕩」鍵的分流。旗標只在這裡消費一次，
+	# 之後玩家自己切回冒險頁不會莫名其妙又掃蕩一次。
+	if _pending_sweep:
+		_pending_sweep = false
+		var stage_id := ""
+		if _stage != null:
+			stage_id = str(_stage.call("get_stage_by_index", _selected_index).get("id", ""))
+		if not stage_id.is_empty():
+			_on_grind_pressed(stage_id)
+
+
+## 任務 6-3：首頁掃蕩鍵用。切頁前先登記，on_page_shown 再執行。
+func request_sweep_on_show() -> void:
+	_pending_sweep = true
 
 
 # ============================================================================
@@ -686,11 +702,73 @@ func _play_battle(result: Dictionary) -> void:
 		_refresh()
 		return
 
+	# 任務 6-3：戰鬥前記下等級，打完若有升級就彈局內三選一。
+	# 放在 finished 回呼最前面：先選技能再看結算，節奏才對。
+	var level_before := _slime_level()
 	shell.call("show_battle_view", _stage_name(result), enemy_list, result,
 		func() -> void:
+			if _slime_level() > level_before:
+				_show_run_level_up(shell, _slime_level() - level_before)
 			_show_result(result)
 			_refresh()
 	)
+
+
+func _slime_level() -> int:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	if slime == null:
+		return 1
+	return int(slime.get("level"))
+
+
+## 任務 6-3：局內升級三選一。升幾級抽幾次，一次只開一張彈窗，
+## 選完立刻套到本場技能池（BattleField 有實體時同步它的投射物參數）。
+func _show_run_level_up(shell: Node, gained: int) -> void:
+	var pool: RefCounted = load("res://scripts/RunSkillPool.gd").new()
+	var field := _active_field()
+	var levels_left := gained
+	var open_next := func() -> void: pass
+	open_next = func() -> void:
+		if levels_left <= 0:
+			return
+		levels_left -= 1
+		var choices: Array = pool.call("draft")
+		var modal: Control = load("res://scripts/ui/modals/RunLevelUpModal.gd").new()
+		modal.call("setup", choices, "升級！選一張技能")
+		modal.connect("skill_chosen", func(id: String) -> void:
+			pool.call("pick", id)
+			if field != null and field.has_method("apply_run_skills"):
+				field.call("apply_run_skills", pool.call("get_modifiers"))
+			open_next.call()
+		)
+		modal.connect("skipped", func() -> void:
+			open_next.call()
+		)
+		if shell != null and shell.has_method("show_modal"):
+			shell.call("show_modal", modal)
+	open_next.call()
+
+
+## 目前戰鬥畫面上的 BattleField（沒有實體場地時為 null，三選一仍照樣開）。
+func _active_field() -> Node:
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell == null:
+		return null
+	for child: Node in shell.get_children():
+		var found := _find_field(child)
+		if found != null:
+			return found
+	return null
+
+
+func _find_field(node: Node) -> Node:
+	if node.get_script() != null and str(node.get_script().resource_path).ends_with("BattleField.gd"):
+		return node
+	for c: Node in node.get_children():
+		var found := _find_field(c)
+		if found != null:
+			return found
+	return null
 
 
 ## 進度前進後把詳情卡帶到新解鎖的關卡。
