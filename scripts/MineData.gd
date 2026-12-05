@@ -92,6 +92,8 @@ func _load_tiers() -> void:
 			"start": maxi(0, int(_num(row, "start", 0.0))),
 			"scale": maxf(1.0, _num(row, "scale", 300.0)),
 			"pity_depth": maxi(0, int(_num(row, "pity_depth", 0.0))),
+			# 稀有度綁戰鬥進度：需要通關的關卡數（0 = 一開始就有）。
+			"unlock_stage": maxi(0, int(_num(row, "unlock_stage", 0.0))),
 		})
 
 
@@ -121,6 +123,8 @@ func _load_cells() -> void:
 				"chance": clampf(_num(row, "chance", 0.0), 0.0, 1.0),
 				"dig_cost": int(_num(row, "dig_cost", 1.0)),
 				"yield": bool(row.get("yield", false)),
+				# 驚喜方塊（金幣袋／神秘寶箱／愛心結晶）：不產礦，炸開時另行發獎。
+				"special": str(row.get("special", "")),
 			})
 
 	var energy_cfg: Variant = data.get("energy", {})
@@ -139,8 +143,35 @@ func _load_cells() -> void:
 ## 某個深度下，每一階礦種的出現權重（0~cap）。
 func tier_weights(depth: int) -> Array[float]:
 	var out: Array[float] = []
+	var cleared := get_cleared_stages()
 	for t: Dictionary in tiers:
+		# 戰鬥進度不足的稀有礦不參與擲骰（見 ore_tiers.json 的 unlock_stage）。
+		if cleared < int(t.get("unlock_stage", 0)):
+			out.append(0.0)
+			continue
 		out.append(_tier_weight(t, depth))
+	return out
+
+
+## 已通關的關卡數（= highest_cleared + 1）。沒有 StageSystem 時視為 0。
+func get_cleared_stages() -> int:
+	var stage := get_node_or_null("/root/StageSystem")
+	if stage == null:
+		return 0
+	return maxi(0, int(stage.get("highest_cleared")) + 1)
+
+
+## 這一階是否已因戰鬥進度解鎖。
+func is_tier_unlocked(tier: Dictionary) -> bool:
+	return get_cleared_stages() >= int(tier.get("unlock_stage", 0))
+
+
+## 給 UI：稀有度解鎖門檻清單（只列需要關卡的）。
+func locked_tiers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for t: Dictionary in tiers:
+		if int(t.get("unlock_stage", 0)) > 0 and not is_tier_unlocked(t):
+			out.append(t)
 	return out
 
 

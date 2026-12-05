@@ -5,7 +5,10 @@
     "mining": [
       "ore",
       "salt_crystal",
-      "magma_core"
+      "magma_core",
+      "gold",
+      "speed_ticket",
+      "heart_coins"
     ],
     "fishing": [
       "fish",
@@ -45,7 +48,8 @@
       "honor"
     ],
     "meta": [
-      "heart_coins"
+      "heart_coins",
+      "speed_ticket"
     ],
     "cooking": [
       "dish",
@@ -111,5 +115,6 @@
       "domain": "meta",
       "show_in_bar": true
     }
-  ]
+  ],
+  "_mining_comment": "金幣例外：礦層的『金幣袋』驚喜方塊會直接噴金幣（owner 2026-12-05 指定），其餘金幣仍只由戰鬥產出。"
 }

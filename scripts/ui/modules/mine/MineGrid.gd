@@ -239,8 +239,31 @@ func _draw_cell(rect: Rect2, x: int, y: int, is_bottom: bool) -> void:
 			# 才會有「再往下挖就會拿到藍晶」的期待。
 			_draw_ore_mark(inset, tint, x, y, 0.55)
 
+	# 驚喜方塊：畫在底色之上（錢／箱／心），玩家一眼看得出哪格值得炸。
+	var special := str(system.call("cell_special", x, y))
+	if not special.is_empty():
+		_draw_special_mark(inset, special, state == reachable_state)
+
 	if selected.x == x and selected.y == y:
 		draw_rect(inset, Color("#ffd166"), false, 3.0)
+
+
+## 驚喜方塊標記：金幣袋 ＄、神秘寶箱 ？、愛心結晶 ♥。
+func _draw_special_mark(inset: Rect2, special: String, reachable: bool) -> void:
+	var glyph := "?"
+	var color := Color("#b892ff")
+	match special:
+		"gold_bag":
+			glyph = "$"
+			color = Color("#ffd166")
+		"heart_crystal":
+			glyph = "♥"
+			color = Color("#ff9ec4")
+	var font := UIStyle.get_font()
+	var fs := int(maxf(18.0, _cell_size * 0.34))
+	var pos := inset.get_center() + Vector2(-_cell_size * 0.5, _cell_size * 0.18)
+	draw_string(font, pos, glyph, HORIZONTAL_ALIGNMENT_CENTER, _cell_size, fs,
+		color if reachable else color.darkened(0.25))
 
 
 ## 礦石標記：菱形 + 稀有度字樣（N/R/E/C/L），讓玩家一眼分辨礦種。

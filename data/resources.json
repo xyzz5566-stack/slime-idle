@@ -269,6 +269,16 @@
       "show_in_bar": false,
       "sell_price": 0,
       "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "speed_ticket",
+      "name": "加速券",
+      "short": "加速券",
+      "domain": "meta",
+      "color": "#8fd8e8",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "神秘寶箱產出。取得時立即把進行中的烹飪與農作各推進 10 分鐘（自動生效，不需手動使用）。"
     }
   ],
   "legacy_map": {

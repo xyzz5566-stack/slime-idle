@@ -666,6 +666,14 @@ func cell_yields(x: int, y: int) -> bool:
 	return bool((info.get("cell", {}) as Dictionary).get("yield", false))
 
 
+## 給 UI 用：這一格是不是驚喜方塊（回傳 gold_bag / mystery_chest / heart_crystal / ""）。
+func cell_special(x: int, y: int) -> String:
+	var info := cell_at(x, y)
+	if info.is_empty():
+		return ""
+	return str((info.get("cell", {}) as Dictionary).get("special", ""))
+
+
 ## 給 UI 用：這一格顯示的顏色（稀有度顏色 or 格子顏色）。
 func cell_color(x: int, y: int) -> String:
 	var info := cell_at(x, y)
@@ -779,6 +787,12 @@ func dig_cell(x: int, y: int) -> Dictionary:
 					mined_tiers.append(tier_id)
 			_apply_gain(gained)
 
+	# 驚喜方塊（金幣袋／神秘寶箱／愛心結晶）：不產礦，改發專屬獎勵。
+	var surprise: Dictionary = {}
+	var special_id := str(cell.get("special", ""))
+	if not special_id.is_empty():
+		surprise = _grant_surprise(special_id, y)
+
 	_tick_tool_gain(1, 0)
 	# 挖到推進列 → 整體往下推一列
 	var scrolled := _advance_if_bottom_touched()
@@ -793,6 +807,8 @@ func dig_cell(x: int, y: int) -> Dictionary:
 		"tier_color": str(tier.get("color", "")),
 		"cells": [[x, y]],
 		"scrolled": scrolled,
+		"special": special_id,
+		"surprise": surprise,
 	}
 
 
@@ -900,6 +916,7 @@ func use_bomb(x: int, y: int) -> Dictionary:
 	var gained: Dictionary = {}
 	var cleared: Array = []
 	var cell_gains: Array = []   ## [[x,y,ore,tier_name,tier_color], ...] 給 UI 飄字
+	var surprises: Array = []    ## [{label,color}] 驚喜方塊飄字
 	var hit_special := false
 	if _special_cells.is_empty():
 		_special_cells = _load_special_cells()
@@ -923,6 +940,11 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		var cell: Dictionary = info.get("cell", {}) as Dictionary
 		if str(cell.get("id", "")) in _special_cells:
 			hit_special = true
+		var surprise_id := str(cell.get("special", ""))
+		if not surprise_id.is_empty():
+			var reward := _grant_surprise(surprise_id, ty)
+			if not reward.is_empty():
+				surprises.append(reward)
 		if bool(cell.get("yield", false)):
 			var tier: Dictionary = _pity_due(ty, info.get("tier", {}) as Dictionary)
 			if tier.is_empty():
@@ -970,6 +992,7 @@ func use_bomb(x: int, y: int) -> Dictionary:
 		"gained": gained,
 		"cells": cleared,
 		"cell_gains": cell_gains,
+		"surprises": surprises,
 		"remaining": int(tool_counts["bomb"]),
 		"fever": fever_on,
 	}
@@ -1026,6 +1049,7 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 	var gained: Dictionary = {}
 	var cleared: Array = []
 	var cell_gains: Array = []
+	var surprises: Array = []
 	for i in range(drill_depth):
 		var y := start_y + i
 		if y > bottom_row():
@@ -1036,6 +1060,11 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 		if info.is_empty():
 			break
 		var cell: Dictionary = info.get("cell", {}) as Dictionary
+		var drill_special := str(cell.get("special", ""))
+		if not drill_special.is_empty():
+			var drill_reward := _grant_surprise(drill_special, y)
+			if not drill_reward.is_empty():
+				surprises.append(drill_reward)
 		if bool(cell.get("yield", false)):
 			var tier: Dictionary = _pity_due(y, info.get("tier", {}) as Dictionary)
 			if tier.is_empty():
@@ -1060,6 +1089,7 @@ func use_drill(x: int, _top_y: int = -1) -> Dictionary:
 		"gained": gained,
 		"cells": cleared,
 		"cell_gains": cell_gains,
+		"surprises": surprises,
 		"remaining": int(tool_counts["drill"]),
 	}
 
@@ -1068,6 +1098,82 @@ func _add_gain(gained: Dictionary, key: String, amount: int) -> void:
 	if amount <= 0:
 		return
 	gained[key] = int(gained.get(key, 0)) + amount
+
+
+## 驚喜方塊：依格子的 special 類型發獎，回傳 {label, color, gained}。
+## 金幣袋 / 神秘寶箱 / 愛心結晶都不產礦，走這裡單獨結算。
+func _grant_surprise(special_id: String, depth: int) -> Dictionary:
+	if special_id.is_empty() or _gm == null:
+		return {}
+	match special_id:
+		"gold_bag":
+			# 深度越深袋子越飽，但不看礦石倍率（金幣只此一次例外）。
+			var gold := int(round(float(40 + maxi(0, depth) * 0.6) * _rng.randf_range(0.8, 1.4)))
+			_gm.call("add_resource_from", "mining", "gold", gold)
+			return {"label": "金幣袋 +%d 金幣" % gold, "color": "#ffd166", "gained": {"gold": gold}}
+		"mystery_chest":
+			var roll := _rng.randf()
+			if roll < 0.45:
+				# 高階種子：從已解鎖家園等級可買的最高階種子挑一個。
+				var seed_id := _pick_high_tier_seed()
+				if not seed_id.is_empty():
+					_gm.call("add_resource_from", "mining", seed_id, 2)
+					return {"label": "寶箱：%s ×2" % _resource_name(seed_id), "color": "#b892ff",
+						"gained": {seed_id: 2}}
+				# 沒有家園系統／沒有可用種子時退回能量，寶箱一定有東西。
+				roll = 0.95
+			if roll < 0.8:
+				_gm.call("add_resource_from", "mining", "speed_ticket", 1)
+				_apply_speed_ticket(600.0)
+				return {"label": "寶箱：加速券（+10 分鐘）", "color": "#8fd8e8",
+					"gained": {"speed_ticket": 1}}
+			# 其餘：直接補礦坑能量。
+			energy = minf(energy_max, energy + 5.0)
+			energy_changed.emit(get_energy(), get_energy_max())
+			return {"label": "寶箱：礦坑能量 +5", "color": "#a8e6cf", "gained": {}}
+		"heart_crystal":
+			var hearts := _rng.randi_range(1, 2)
+			_gm.call("add_resource_from", "mining", "heart_coins", hearts)
+			return {"label": "愛心結晶 +%d 愛心幣" % hearts, "color": "#ff9ec4",
+				"gained": {"heart_coins": hearts}}
+	return {}
+
+
+## 神秘寶箱的高階種子：取家園作物裡「已解鎖的最高階」那一種。
+func _pick_high_tier_seed() -> String:
+	var home := get_node_or_null("/root/HomesteadSystem")
+	if home == null:
+		return ""
+	var level := int(home.call("get_level"))
+	var best := ""
+	var best_unlock := -1
+	for c: Variant in (home.get("crops") as Array):
+		if typeof(c) != TYPE_DICTIONARY:
+			continue
+		var crop: Dictionary = c
+		var unlock := int(crop.get("unlock_level", 1))
+		if unlock > level or unlock < best_unlock:
+			continue
+		best_unlock = unlock
+		best = str(crop.get("seed_id", ""))
+	return best
+
+
+## 加速券：把進行中的烹飪與農作各往前推 seconds 秒（立即生效）。
+func _apply_speed_ticket(seconds: float) -> void:
+	var cook := get_node_or_null("/root/CookingSystem")
+	if cook != null and cook.has_method("apply_speed_boost"):
+		cook.call("apply_speed_boost", seconds)
+	var home := get_node_or_null("/root/HomesteadSystem")
+	if home != null and home.has_method("apply_speed_boost"):
+		home.call("apply_speed_boost", seconds)
+
+
+func _resource_name(id: String) -> String:
+	var db := _gm.get_node_or_null("/root/ResourceDB") if _gm != null else null
+	if db != null and db.has_method("name_of"):
+		return str(db.call("name_of", id))
+	return id
 
 
 func _apply_gain(gained: Dictionary) -> void:

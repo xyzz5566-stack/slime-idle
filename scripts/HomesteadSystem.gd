@@ -880,6 +880,24 @@ func get_rush_cost(index: int) -> int:
 	return int(td.call("accelerate_cost", remaining))
 
 
+## 加速券：把所有生長中的作物往前推 seconds 秒（不扣愛心幣）。
+func apply_speed_boost(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	var changed := false
+	for i in range(plots.size()):
+		var p: Dictionary = plots[i]
+		if str(p.get("crop_id", "")).is_empty():
+			continue
+		p["ready_at"] = float(p.get("ready_at", 0.0)) - seconds
+		if _now() >= float(p["ready_at"]):
+			p["notified"] = false
+		changed = true
+	if changed:
+		_gm.call("mark_dirty")
+		crops_changed.emit()
+
+
 ## 加速成熟：扣愛心幣，作物立刻可收。
 func rush_plot(index: int) -> Dictionary:
 	if index < 0 or index >= plots.size():

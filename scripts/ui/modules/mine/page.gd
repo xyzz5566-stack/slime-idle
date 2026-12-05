@@ -3,6 +3,7 @@ extends UIPage
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
 const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
 const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
+const FloatingTextScript = preload("res://scripts/ui/shared/FloatingText.gd")
 
 ## ============================================================================
 ## mine/page.gd — 挖礦頁模組
@@ -614,6 +615,11 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				# 直接寫「+1 藍晶礦」：玩家要知道挖到的是哪一種礦，不是「+1 礦石」。
 				var color := Color(tier_color) if not tier_color.is_empty() else UIStyle.GOLD
 				_float_at(spot, "+%d %s" % [int(result.get("gained", {}).get("ore", 0)), tier_name], color, 28)
+			# 驚喜方塊：金幣袋／神秘寶箱／愛心結晶，直接在格子上飄獎勵。
+			var surprise: Dictionary = result.get("surprise", {}) as Dictionary
+			if not surprise.is_empty():
+				var scolor := Color(str(surprise.get("color", "#ffd166")))
+				_float_at(spot, str(surprise.get("label", "驚喜")), scolor, 26)
 			if _grid != null:
 				_grid.queue_redraw()
 		"bomb":
@@ -622,6 +628,7 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				toast(str(result.get("reason", "無法使用炸彈")))
 				return
 			_float_cells(result.get("cell_gains", []))
+			_report_surprises(result.get("surprises", []))
 			_report_gain(result.get("gained", {}))
 		"drill":
 			var result: Dictionary = _mining.call("use_drill", x) as Dictionary
@@ -629,6 +636,7 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				toast(str(result.get("reason", "無法使用鑽頭")))
 				return
 			_float_cells(result.get("cell_gains", []))
+			_report_surprises(result.get("surprises", []))
 			_report_gain(result.get("gained", {}))
 	_refresh()
 
@@ -662,6 +670,23 @@ func _float_cells(cell_gains: Variant) -> void:
 		var spot := _cell_spot(int(row[0]), int(row[1]))
 		var color := Color(str(row[4])) if not str(row[4]).is_empty() else UIStyle.GOLD
 		_float_at(spot, "+%d %s" % [int(row[2]), str(row[3])], color, 24)
+		shown += 1
+
+
+## 炸彈／鑽頭炸到多個驚喜方塊：逐一在畫面中上方飄字（最多 3 個）。
+func _report_surprises(surprises: Variant) -> void:
+	if typeof(surprises) != TYPE_ARRAY:
+		return
+	var shown := 0
+	for entry: Variant in (surprises as Array):
+		if shown >= 3:
+			break
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = entry
+		var color := Color(str(row.get("color", "#ffd166")))
+		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+		FloatingTextScript.spawn_center_top(shell, str(row.get("label", "驚喜")), color)
 		shown += 1
 
 

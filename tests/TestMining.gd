@@ -54,6 +54,8 @@ func _ready() -> void:
 	_test_drill()
 	_test_stats()
 	_test_save_roundtrip()
+	_test_stage_gate()
+	_test_surprise_cells()
 
 	_finish()
 
@@ -67,6 +69,83 @@ func _reset() -> void:
 	mining.set("total_ore_mined", 0)
 	mining.set("energy", 150.0)
 	mining.set("tool_counts", {"bomb": 5, "drill": 5})
+
+
+## 稀有礦綁戰鬥進度：通關數不足時權重必須是 0。
+func _test_stage_gate() -> void:
+	print("--- 稀有礦解鎖門檻 ---")
+	var stage := get_node_or_null("/root/StageSystem")
+	check("StageSystem 存在（解鎖判定用）", stage != null)
+	if stage == null:
+		return
+	var mithril: Dictionary = md.call("tier_by_id", "mithril") as Dictionary
+	check("秘銀需要戰鬥進度", int(mithril.get("unlock_stage", 0)) > 0,
+		str(mithril.get("unlock_stage", 0)))
+
+	stage.set("highest_cleared", -1)
+	check("未通關時通關數 0", int(md.call("get_cleared_stages")) == 0)
+	var w0: Array = md.call("tier_weights", 900) as Array
+	var idx := -1
+	for i: int in range((md.get("tiers") as Array).size()):
+		if str(((md.get("tiers") as Array)[i] as Dictionary).get("id", "")) == "mithril":
+			idx = i
+	check("未達門檻時秘銀權重 0", idx >= 0 and float(w0[idx]) == 0.0, str(w0))
+	check("未解鎖清單含秘銀",
+		(md.call("locked_tiers") as Array).size() > 0, str((md.call("locked_tiers") as Array).size()))
+
+	stage.set("highest_cleared", 8)
+	check("通關 9 關", int(md.call("get_cleared_stages")) == 9)
+	var w1: Array = md.call("tier_weights", 900) as Array
+	check("達門檻後秘銀有權重", idx >= 0 and float(w1[idx]) > 0.0, str(w1[idx]))
+	check("全部稀有礦已解鎖", (md.call("locked_tiers") as Array).is_empty(),
+		str((md.call("locked_tiers") as Array).size()))
+	stage.set("highest_cleared", -1)
+
+
+## 驚喜方塊：金幣袋噴金幣、愛心結晶給 1~2 心、神秘寶箱至少給一種獎勵。
+func _test_surprise_cells() -> void:
+	print("--- 驚喜方塊 ---")
+	gm.set("inventory", {"gold": 0, "ore": 0, "fish": 0, "crops": 0, "meat": 0,
+		"leather": 0, "heart_coins": 0, "speed_ticket": 0})
+	mining.set("energy", 150.0)
+
+	var gold_before := int((gm.get("inventory") as Dictionary).get("gold", 0))
+	var bag: Dictionary = mining.call("_grant_surprise", "gold_bag", 500) as Dictionary
+	check("金幣袋有獎勵字串", not str(bag.get("label", "")).is_empty(), str(bag))
+	check("金幣袋真的給金幣",
+		int((gm.get("inventory") as Dictionary).get("gold", 0)) > gold_before,
+		str((gm.get("inventory") as Dictionary).get("gold", 0)))
+
+	var hearts_before := int((gm.get("inventory") as Dictionary).get("heart_coins", 0))
+	var crystal: Dictionary = mining.call("_grant_surprise", "heart_crystal", 300) as Dictionary
+	var hearts_gained := int((gm.get("inventory") as Dictionary).get("heart_coins", 0)) - hearts_before
+	check("愛心結晶給 1~2 顆愛心幣", hearts_gained >= 1 and hearts_gained <= 2, str(hearts_gained))
+	check("愛心結晶有獎勵字串", not str(crystal.get("label", "")).is_empty(), str(crystal))
+
+	# 神秘寶箱：三種結果之一，至少要有飄字。
+	var got_reward := false
+	for i: int in range(12):
+		var chest: Dictionary = mining.call("_grant_surprise", "mystery_chest", 300) as Dictionary
+		if not str(chest.get("label", "")).is_empty():
+			got_reward = true
+			break
+	check("神秘寶箱一定有獎勵", got_reward)
+
+	# 格子資料要含三種驚喜方塊。
+	var ids: Array = []
+	for c: Variant in (md.get("cells") as Array):
+		if typeof(c) == TYPE_DICTIONARY:
+			ids.append(str((c as Dictionary).get("id", "")))
+	check("礦層含金幣袋", ids.has("gold_bag"), str(ids))
+	check("礦層含神秘寶箱", ids.has("mystery_chest"), str(ids))
+	check("礦層含愛心結晶", ids.has("heart_crystal"), str(ids))
+	# 驚喜格不能同時產礦（避免重複計算）。
+	for c: Variant in (md.get("cells") as Array):
+		if typeof(c) != TYPE_DICTIONARY:
+			continue
+		var cell: Dictionary = c
+		if not str(cell.get("special", "")).is_empty():
+			check("%s 不產礦" % str(cell.get("id", "")), not bool(cell.get("yield", true)))
 
 
 func _finish() -> void:

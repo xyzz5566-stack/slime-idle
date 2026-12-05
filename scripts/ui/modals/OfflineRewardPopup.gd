@@ -154,6 +154,9 @@ func _build_reward_list(box: VBoxContainer) -> void:
 
 ## 這個系統是否允許產出這個資源。base 不在 producers 表裡，直接放行。
 func _allowed(system_id: String, resource_key: String) -> bool:
+	# 金幣離線只可能來自戰鬥（礦坑的金幣袋是手動炸出來的驚喜，不進離線結算）。
+	if resource_key == "gold" and system_id != "battle":
+		return false
 	# 節點還沒進場景樹時（單元測試直接 new 出來）不能用絕對路徑 get_node，
 	# 要改從 main loop 的 root 找 autoload。
 	var db: Node = null

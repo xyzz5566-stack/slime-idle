@@ -1291,6 +1291,26 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	return report
 
 
+## 加速券：把所有進行中的烹飪往前推 seconds 秒（不扣材料、不扣愛心幣）。
+func apply_speed_boost(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	var changed := false
+	for index in range(slots.size()):
+		var slot: Dictionary = slots[index]
+		if str(slot.get("recipe_id", "")).is_empty():
+			continue
+		if bool(slot.get("ready", false)):
+			continue
+		slot["finish_at"] = float(slot.get("finish_at", 0.0)) - seconds
+		changed = true
+		if _now() >= float(slot["finish_at"]):
+			slot["ready"] = true
+			_notify_slot_ready(index)
+	if changed:
+		_gm.call("mark_dirty")
+
+
 ## 一次收成所有已完成欄位，回傳報告陣列。
 func collect_all_ready() -> Array:
 	var reports: Array = []

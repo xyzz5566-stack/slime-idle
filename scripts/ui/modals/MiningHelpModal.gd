@@ -40,11 +40,14 @@ func _build_content(box: VBoxContainer) -> void:
 		"鑽頭：點一欄，從最上面還沒挖開的格子往下貫穿一整條。",
 		"越深越容易遇到高階礦，但機率有上限，不會無限變好。",
 		_pity_rule_text(),
+		"驚喜方塊：礦層會低機率出現金幣袋（直接噴金幣）、神秘寶箱（高階種子／加速券／礦坑能量 +5）與愛心結晶（1~2 顆愛心幣），挖開或炸開都會立刻生效。",
 	]:
 		var label := UIStyle.label(line, 24, UIStyle.TEXT_DARK)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		inner.add_child(label)
 
+	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
+	_build_unlock_table(inner)
 	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 	_build_tier_table(inner)
 
@@ -68,6 +71,52 @@ func _pity_rule_text() -> String:
 	if parts.is_empty():
 		return "保底：每一階都有指定深度，到達時必定至少挖到 1 顆。"
 	return "保底：%s；到達該深度必定至少挖到 1 顆，每階只給一次。" % "、".join(parts)
+
+
+## 稀有礦綁戰鬥進度：列出各稀有度的解鎖關卡門檻與目前狀態。
+## 玩家常問「為什麼挖不到秘銀」，這裡直接寫清楚要打到第幾關。
+func _build_unlock_table(box: VBoxContainer) -> void:
+	var md := get_node_or_null("/root/MineData")
+	if md == null or typeof(md.get("tiers")) != TYPE_ARRAY:
+		return
+	var tiers: Array = md.get("tiers") as Array
+	var gated: Array[Dictionary] = []
+	for raw: Variant in tiers:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var t: Dictionary = raw
+		if int(t.get("unlock_stage", 0)) > 0:
+			gated.append(t)
+	if gated.is_empty():
+		return
+
+	var cleared := int(md.call("get_cleared_stages"))
+	var heading := UIStyle.label("稀有礦解鎖門檻（依戰鬥進度）", 26, UIStyle.TEXT_DARK)
+	box.add_child(heading)
+
+	for t: Dictionary in gated:
+		var need := int(t.get("unlock_stage", 0))
+		var ok := cleared >= need
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(24, 24)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.add_theme_stylebox_override("panel", UIStyle.panel(Color(str(t.get("color", "#9aa7b4"))), 12))
+		row.add_child(dot)
+
+		var name_label := UIStyle.label(str(t.get("name", "")), 24,
+			UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_label)
+
+		var state := "已解鎖" if ok else "通關第 %d 關" % need
+		row.add_child(UIStyle.label(state, 22, UIStyle.MINT_DARK if ok else UIStyle.CORAL))
+		box.add_child(row)
+
+	var now := UIStyle.label("目前已通關 %d 關" % cleared, 22, UIStyle.CARD_TEXT_MUTED)
+	box.add_child(now)
 
 
 ## 各礦物出現機率：以取樣深度算出權重後正規化成百分比。

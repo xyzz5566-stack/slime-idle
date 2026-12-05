@@ -21,7 +21,7 @@
       "id": "vein",
       "name": "礦脈",
       "color": "#8fd8e8",
-      "chance": 0.7,
+      "chance": 0.65,
       "dig_cost": 1,
       "yield": true
     },
@@ -29,7 +29,7 @@
       "id": "hard_rock",
       "name": "硬岩石",
       "color": "#a1a1aa",
-      "chance": 0.19,
+      "chance": 0.18,
       "dig_cost": 3,
       "yield": false
     },
@@ -37,10 +37,40 @@
       "id": "obsidian",
       "name": "黑曜石",
       "color": "#1f2937",
-      "chance": 0.11,
+      "chance": 0.1,
       "dig_cost": -1,
       "yield": false,
       "_dig_comment": "dig_cost = -1 代表鎬子挖不動，只能用炸彈／鑽頭炸掉。"
+    },
+    {
+      "id": "gold_bag",
+      "name": "金幣袋",
+      "color": "#ffd166",
+      "chance": 0.03,
+      "dig_cost": 1,
+      "yield": false,
+      "special": "gold_bag",
+      "_comment": "驚喜方塊：炸開直接噴金幣（數量隨深度提高）。"
+    },
+    {
+      "id": "mystery_chest",
+      "name": "神秘寶箱",
+      "color": "#b892ff",
+      "chance": 0.025,
+      "dig_cost": 1,
+      "yield": false,
+      "special": "mystery_chest",
+      "_comment": "驚喜方塊：隨機開出高階種子／加速券／礦坑能量 +5。"
+    },
+    {
+      "id": "heart_crystal",
+      "name": "愛心結晶",
+      "color": "#ff9ec4",
+      "chance": 0.015,
+      "dig_cost": 1,
+      "yield": false,
+      "special": "heart_crystal",
+      "_comment": "驚喜方塊：掉落 1~2 顆愛心幣。"
     }
   ],
   "energy": {
@@ -49,5 +79,6 @@
     "refill_hours": 8,
     "cost_per_dig": 1
   },
-  "_rarity_comment": "稀有度用 ore_tiers.json：普通（煤炭/鐵）／稀有（藍晶）／史詩（紫晶）／傳說（金/星塵）。vein 機率提高讓前段就常見到非普通礦。"
+  "_rarity_comment": "稀有度用 ore_tiers.json：普通（煤炭/鐵）／稀有（藍晶）／史詩（紫晶）／傳說（金/星塵）。vein 機率提高讓前段就常見到非普通礦。",
+  "_surprise_comment": "special 格不產礦，炸開／挖開時由 MiningSystem._grant_surprise 發獎並回傳飄字。三種機率合計 7%，其餘格子機率維持 93%。"
 }
