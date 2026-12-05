@@ -1,0 +1,58 @@
+{
+  "_comment": "任務 6-2：局內升級三選一通用技能池（弓箭傳說式）。data-only，數值全在這，腳本不寫死。",
+  "rules": { "draft_choices": 3, "max_level": 5, "weight": 1.0 },
+  "skills": [
+    {
+      "id": "multi_shot",
+      "name": "多重射擊",
+      "tag": "彈幕",
+      "desc": "每次射擊多發射 1 支箭（扇形散開）",
+      "levels": [
+        { "extra_projectiles": 1, "spread_deg": 9 },
+        { "extra_projectiles": 2, "spread_deg": 12 },
+        { "extra_projectiles": 3, "spread_deg": 15 },
+        { "extra_projectiles": 4, "spread_deg": 18 },
+        { "extra_projectiles": 5, "spread_deg": 21 }
+      ]
+    },
+    {
+      "id": "attack_speed",
+      "name": "疾風攻速",
+      "tag": "攻速",
+      "desc": "自動射擊間隔縮短 12%／級",
+      "levels": [
+        { "atk_speed_percent": 0.12 },
+        { "atk_speed_percent": 0.24 },
+        { "atk_speed_percent": 0.36 },
+        { "atk_speed_percent": 0.48 },
+        { "atk_speed_percent": 0.60 }
+      ]
+    },
+    {
+      "id": "pierce",
+      "name": "穿透箭",
+      "tag": "穿透",
+      "desc": "投射物可額外貫穿 1 個敵人／級",
+      "levels": [
+        { "pierce": 1 },
+        { "pierce": 2 },
+        { "pierce": 3 },
+        { "pierce": 4 },
+        { "pierce": 5 }
+      ]
+    },
+    {
+      "id": "crit",
+      "name": "致命瞄準",
+      "tag": "暴擊",
+      "desc": "暴擊率 +6%、暴擊傷害 +10%／級",
+      "levels": [
+        { "crit_rate": 0.06, "crit_dmg_percent": 0.10 },
+        { "crit_rate": 0.12, "crit_dmg_percent": 0.20 },
+        { "crit_rate": 0.18, "crit_dmg_percent": 0.30 },
+        { "crit_rate": 0.24, "crit_dmg_percent": 0.40 },
+        { "crit_rate": 0.30, "crit_dmg_percent": 0.50 }
+      ]
+    }
+  ]
+}

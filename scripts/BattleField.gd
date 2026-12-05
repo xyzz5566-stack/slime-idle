@@ -58,6 +58,13 @@ var _proj_damage_ratio: float = 1.0
 var _max_alive: int = FALLBACK_MAX_ALIVE
 var _cooldown_base: float = FALLBACK_COOLDOWN
 var _config_cooldown: float = FALLBACK_COOLDOWN
+## 任務 6-2：局內三選一技能的實際效果（多重射擊／攻速／穿透／暴擊）。
+var _extra_projectiles: int = 0
+var _spread_deg: float = 0.0
+var _pierce: int = 0
+var _skill_cooldown_mult: float = 1.0
+var _skill_crit_rate: float = 0.0
+var _skill_crit_dmg: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -178,13 +185,34 @@ func _refresh_combat_stats() -> void:
 		return
 	var stats: Dictionary = battle.call("get_combat_stats") as Dictionary
 	_base_atk = maxf(1.0, float(stats.get("atk", 1.0)))
-	_crit_rate = clampf(float(stats.get("crit_rate", 0.0)), 0.0, 1.0)
-	_crit_mult = maxf(1.0, float(stats.get("crit_dmg", 2.0)))
+	_crit_rate = clampf(float(stats.get("crit_rate", 0.0)) + _skill_crit_rate, 0.0, 1.0)
+	_crit_mult = maxf(1.0, float(stats.get("crit_dmg", 2.0)) + _skill_crit_dmg)
 	var speed := maxf(0.01, float(stats.get("atk_speed", 1.0)))
-	_cooldown_base = maxf(0.05, _config_cooldown / speed)
+	_cooldown_base = maxf(0.05, _config_cooldown / speed * _skill_cooldown_mult)
 	var ms := float(stats.get("move_speed", 0.0))
 	if ms > 0.0:
 		move_speed = ms
+
+
+## 任務 6-2：套用局內技能（RunSkillPool.get_modifiers() 的回傳）。
+## 可重複呼叫：每次三選一之後重新套一次，數值是「取最新」不是累加，
+## 因為 RunSkillPool 已經把等級加總好了。
+func apply_run_skills(mods: Dictionary) -> void:
+	_extra_projectiles = maxi(0, int(mods.get("extra_projectiles", 0)))
+	_spread_deg = maxf(0.0, float(mods.get("spread_deg", 0.0)))
+	_pierce = maxi(0, int(mods.get("pierce", 0)))
+	_skill_crit_rate = maxf(0.0, float(mods.get("crit_rate", 0.0)))
+	_skill_crit_dmg = maxf(0.0, float(mods.get("crit_dmg_percent", 0.0)))
+	_skill_cooldown_mult = 1.0 / (1.0 + maxf(0.0, float(mods.get("atk_speed_percent", 0.0))))
+	_refresh_combat_stats()
+
+
+func get_extra_projectiles() -> int:
+	return _extra_projectiles
+
+
+func get_pierce() -> int:
+	return _pierce
 
 
 func _spawn_pos(slot: int) -> Vector2:
@@ -301,17 +329,36 @@ func fire_at(enemy_id: String) -> Dictionary:
 	var dir := (target_pos - player_pos).normalized()
 	if dir == Vector2.ZERO:
 		return {}
-	var dmg := _roll_damage()
-	projectiles.append({
-		"pos": player_pos,
-		"vel": dir * _proj_speed,
-		"damage": dmg,
-		"life": _proj_life,
-		"target": enemy_id,
-	})
+	# 多重射擊：主箭＋額外箭扇形散開（角度以度數計，正負對稱）。
+	var shots := 1 + _extra_projectiles
+	var angles: Array[float] = [0.0]
+	if shots > 1:
+		var spread := deg_to_rad(_spread_deg)
+		for i in range(1, shots):
+			var offset := spread * 0.5 if i % 2 == 1 else -spread * 0.5
+			var step := float((i + 1) / 2) * (spread / float(maxi(1, shots - 1)))
+			offset = step if i % 2 == 1 else -step
+			angles.append(offset)
+	var first_dmg := 0.0
+	var dirs: Array[Vector2] = []
+	for ang: float in angles:
+		var d := dir.rotated(ang)
+		var dmg := _roll_damage()
+		if dirs.is_empty():
+			first_dmg = dmg
+		dirs.append(d)
+		projectiles.append({
+			"pos": player_pos,
+			"vel": d * _proj_speed,
+			"damage": dmg,
+			"life": _proj_life,
+			"target": enemy_id,
+			"pierce": _pierce,
+			"hit": [],
+		})
 	_cooldown = _cooldown_base
 	projectile_fired.emit(player_pos, dir, enemy_id)
-	return {"ok": true, "damage": dmg, "direction": dir, "target": enemy_id}
+	return {"ok": true, "damage": first_dmg, "direction": dir, "target": enemy_id, "shots": dirs.size()}
 
 
 func _roll_damage() -> float:
@@ -349,17 +396,27 @@ func _tick_projectiles(delta: float) -> void:
 		if float(pr["life"]) <= 0.0:
 			continue
 		pr["pos"] = pr.get("pos", Vector2.ZERO) + (pr.get("vel", Vector2.ZERO) as Vector2) * delta
-		var hit := _find_hit(pr.get("pos", Vector2.ZERO))
+		var hit := _find_hit(pr.get("pos", Vector2.ZERO), pr.get("hit", []))
 		if not hit.is_empty():
 			_apply_damage(hit, float(pr.get("damage", 1.0)))
+			var hit_ids: Array = pr.get("hit", [])
+			hit_ids.append(str(hit.get("id", "")))
+			pr["hit"] = hit_ids
+			# 穿透：還有剩餘貫穿數就繼續飛，否則消失。
+			if int(pr.get("pierce", 0)) > 0:
+				pr["pierce"] = int(pr["pierce"]) - 1
+				keep.append(pr)
+				continue
 			continue
 		keep.append(pr)
 	projectiles = keep
 
 
-func _find_hit(pos: Vector2) -> Dictionary:
+func _find_hit(pos: Vector2, exclude: Array = []) -> Dictionary:
 	for e: Dictionary in enemies:
 		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		if exclude.has(str(e.get("id", ""))):
 			continue
 		var reach := _proj_radius + _enemy_radius
 		if pos.distance_to(e.get("pos", Vector2.ZERO)) <= reach:

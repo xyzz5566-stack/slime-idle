@@ -842,6 +842,99 @@ func _merge_gain(target: Dictionary, source: Dictionary) -> void:
 # 局外養成 → 戰鬥屬性橋接
 # ============================================================================
 
+
+## 任務 6-2：生活系統永久加成明細（挖礦／釣魚／農場／烹飪）。
+## 這是唯一的計算入口：戰鬥屬性、圖鑑頁、三選一提示卡都讀這一份，
+## 避免同一條加成在兩處各算一次而數值對不上。
+## 回傳：每家系統自己的明細 + totals（已加總，直接套進戰鬥）。
+func get_life_bonus_breakdown() -> Dictionary:
+	var rules: Dictionary = _read_dict(progression, "permanent_bonus")
+	var mining_out: Dictionary = {"attack_flat": 0.0, "crit_dmg_flat": 0.0}
+	var fishing_out: Dictionary = {"atk_speed_flat": 0.0, "move_speed_flat": 0.0}
+	var homestead_out: Dictionary = {"attack_percent": 0.0}
+	var cooking_out: Dictionary = {
+		"max_hp_flat": 0.0, "attack_flat": 0.0, "hp_regen_flat": 0.0, "crit_dmg_flat": 0.0,
+	}
+
+	# --- 挖礦：鍛造階級（MiningSystem.forge_level）---------------------------
+	var mining := get_node_or_null("/root/MiningSystem")
+	if mining != null and mining.has_method("get_forge_bonus"):
+		var forge: Dictionary = mining.call("get_forge_bonus") as Dictionary
+		mining_out["attack_flat"] = _read_number(forge, "attack", 0.0)
+		mining_out["crit_dmg_flat"] = _read_number(forge, "crit_dmg", 0.0)
+
+	# --- 釣魚：每種魚一次 + 稀有度加碼 ---------------------------------------
+	var fishing := get_node_or_null("/root/FishingSystem")
+	if fishing != null and fishing.has_method("get_species_progress"):
+		var fishing_rules: Dictionary = _read_dict(rules, "fishing")
+		var per_species: Dictionary = _read_dict(fishing_rules, "per_species")
+		var progress: Dictionary = fishing.call("get_species_progress") as Dictionary
+		var ids: Variant = progress.get("ids", [])
+		var species_count := 0
+		if typeof(ids) == TYPE_ARRAY:
+			species_count = (ids as Array).size()
+		if species_count > 0:
+			fishing_out["atk_speed_flat"] = _read_number(per_species, "atk_speed", 0.0) * float(species_count)
+			fishing_out["move_speed_flat"] = _read_number(per_species, "move_speed", 0.0) * float(species_count)
+
+		var rarity_bonus: Dictionary = _read_dict(fishing_rules, "rarity_bonus")
+		if not rarity_bonus.is_empty() and typeof(ids) == TYPE_ARRAY:
+			for fish_id: Variant in (ids as Array):
+				var rarity := _species_rarity(fishing, str(fish_id))
+				var r: Dictionary = _read_dict(rarity_bonus, rarity)
+				fishing_out["atk_speed_flat"] = float(fishing_out["atk_speed_flat"]) \
+					+ _read_number(r, "atk_speed", 0.0)
+				fishing_out["move_speed_flat"] = float(fishing_out["move_speed_flat"]) \
+					+ _read_number(r, "move_speed", 0.0)
+
+	# --- 農場：訓練場（atk 百分比，依建築等級）------------------------------
+	var homestead := get_node_or_null("/root/HomesteadSystem")
+	if homestead != null and homestead.has_method("get_building_level"):
+		var hb: Dictionary = _read_dict(_read_dict(rules, "homestead"), "buildings")
+		var tg: Dictionary = _read_dict(hb, "training_ground")
+		var tg_level := int(homestead.call("get_building_level", "training_ground"))
+		if tg_level > 0:
+			homestead_out["attack_percent"] = _read_number(tg, "atk_percent_per_level", 0.0) * float(tg_level)
+
+	# --- 烹飪：美食圖鑑（每道首次製作 + 里程碑）------------------------------
+	var cooking_rules: Dictionary = _read_dict(rules, "cooking")
+	var per_recipe: Dictionary = _read_dict(cooking_rules, "per_recipe_discovered")
+	var discovered := cooking_discovered.size()
+	if discovered > 0 and not per_recipe.is_empty():
+		cooking_out["max_hp_flat"] = _read_number(per_recipe, "max_hp", 0.0) * float(discovered)
+		cooking_out["attack_flat"] = _read_number(per_recipe, "attack", 0.0) * float(discovered)
+		cooking_out["hp_regen_flat"] = _read_number(per_recipe, "hp_regen", 0.0) * float(discovered)
+		cooking_out["crit_dmg_flat"] = _read_number(per_recipe, "crit_dmg", 0.0) * float(discovered)
+
+	var milestone_every := maxi(0, int(_read_number(cooking_rules, "milestone_every", 0.0)))
+	if milestone_every > 0:
+		var milestones := discovered / milestone_every
+		if milestones > 0:
+			var bonus: Dictionary = _read_dict(cooking_rules, "milestone_bonus")
+			cooking_out["max_hp_flat"] = float(cooking_out["max_hp_flat"]) \
+				+ _read_number(bonus, "max_hp", 0.0) * float(milestones)
+			cooking_out["attack_flat"] = float(cooking_out["attack_flat"]) \
+				+ _read_number(bonus, "attack", 0.0) * float(milestones)
+
+	# --- 加總 ---------------------------------------------------------------
+	var totals: Dictionary = {
+		"max_hp_flat": float(cooking_out["max_hp_flat"]),
+		"attack_flat": float(mining_out["attack_flat"]) + float(cooking_out["attack_flat"]),
+		"attack_percent": float(homestead_out["attack_percent"]),
+		"atk_speed_flat": float(fishing_out["atk_speed_flat"]),
+		"move_speed_flat": float(fishing_out["move_speed_flat"]),
+		"crit_dmg_flat": float(mining_out["crit_dmg_flat"]) + float(cooking_out["crit_dmg_flat"]),
+		"hp_regen_flat": float(cooking_out["hp_regen_flat"]),
+	}
+	return {
+		"mining": mining_out,
+		"fishing": fishing_out,
+		"homestead": homestead_out,
+		"cooking": cooking_out,
+		"totals": totals,
+	}
+
+
 ## 最終戰鬥屬性。這是「進入關卡那一刻」的完整數值：
 ##   base_stats（烹飪累積）
 ##   + 鍛造（MiningSystem.forge_level）
@@ -866,63 +959,17 @@ func get_player_combat_stats() -> Dictionary:
 	# 職業護盾設定（預設空：沒有騎士被動就不存在這條血）。
 	var shield_cfg: Dictionary = {}
 
-	# --- 鍛造（固定 atk / crit_dmg）----------------------------------------
-	var mining := get_node_or_null("/root/MiningSystem")
-	if mining != null and mining.has_method("get_forge_bonus"):
-		var forge: Dictionary = mining.call("get_forge_bonus") as Dictionary
-		atk += _read_number(forge, "attack", 0.0)
-		crit_dmg += _read_number(forge, "crit_dmg", 0.0)
-
-	# --- 美食圖鑑（每個首次製作的料理各給一次）-------------------------------
-	var cooking_rules: Dictionary = _read_dict(_read_dict(progression, "permanent_bonus"), "cooking")
-	var per_recipe: Dictionary = _read_dict(cooking_rules, "per_recipe_discovered")
-	var discovered := cooking_discovered.size()
-	if discovered > 0 and not per_recipe.is_empty():
-		max_hp += _read_number(per_recipe, "max_hp", 0.0) * float(discovered)
-		atk += _read_number(per_recipe, "attack", 0.0) * float(discovered)
-		hp_regen += _read_number(per_recipe, "hp_regen", 0.0) * float(discovered)
-		crit_dmg += _read_number(per_recipe, "crit_dmg", 0.0) * float(discovered)
-
-	# 里程碑：每 N 道料理再多一份。
-	var milestone_every := maxi(0, int(_read_number(cooking_rules, "milestone_every", 0.0)))
-	if milestone_every > 0:
-		var milestones := discovered / milestone_every
-		if milestones > 0:
-			var bonus: Dictionary = _read_dict(cooking_rules, "milestone_bonus")
-			max_hp += _read_number(bonus, "max_hp", 0.0) * float(milestones)
-			atk += _read_number(bonus, "attack", 0.0) * float(milestones)
-
-	# --- 魚拓圖鑑（每種魚一次 + 稀有度加碼）---------------------------------
-	var fishing := get_node_or_null("/root/FishingSystem")
-	if fishing != null and fishing.has_method("get_species_progress"):
-		var fishing_rules: Dictionary = _read_dict(_read_dict(progression, "permanent_bonus"), "fishing")
-		var per_species: Dictionary = _read_dict(fishing_rules, "per_species")
-		var progress: Dictionary = fishing.call("get_species_progress") as Dictionary
-		var ids: Variant = progress.get("ids", [])
-		var species_count := 0
-		if typeof(ids) == TYPE_ARRAY:
-			species_count = (ids as Array).size()
-		if species_count > 0:
-			atk_speed += _read_number(per_species, "atk_speed", 0.0) * float(species_count)
-			move_speed += _read_number(per_species, "move_speed", 0.0) * float(species_count)
-
-		var rarity_bonus: Dictionary = _read_dict(fishing_rules, "rarity_bonus")
-		if not rarity_bonus.is_empty() and typeof(ids) == TYPE_ARRAY:
-			for fish_id: Variant in (ids as Array):
-				var rarity := _species_rarity(fishing, str(fish_id))
-				var r: Dictionary = _read_dict(rarity_bonus, rarity)
-				atk_speed += _read_number(r, "atk_speed", 0.0)
-				move_speed += _read_number(r, "move_speed", 0.0)
-
-	# --- 家園訓練場（atk 百分比）--------------------------------------------
-	var homestead := get_node_or_null("/root/HomesteadSystem")
-	if homestead != null and homestead.has_method("get_building_level"):
-		var hb: Dictionary = _read_dict(_read_dict(_read_dict(progression, "permanent_bonus"), "homestead"), "buildings")
-		var tg: Dictionary = _read_dict(hb, "training_ground")
-		var tg_level := int(homestead.call("get_building_level", "training_ground"))
-		if tg_level > 0:
-			var pct := _read_number(tg, "atk_percent_per_level", 0.0) * float(tg_level)
-			atk *= (1.0 + pct)
+	# --- 生活系統永久加成（挖礦／釣魚／農場／烹飪，唯一入口）-----------------
+	# 任務 6-2：把四條線的加成集中成一份 breakdown，
+	# 戰鬥數值與 UI 都讀同一份，不會出現「面板顯示 +12% 實際只加 8%」。
+	var life := _read_dict(get_life_bonus_breakdown(), "totals")
+	max_hp += float(life.get("max_hp_flat", 0.0))
+	atk += float(life.get("attack_flat", 0.0))
+	atk_speed += float(life.get("atk_speed_flat", 0.0))
+	move_speed += float(life.get("move_speed_flat", 0.0))
+	crit_dmg += float(life.get("crit_dmg_flat", 0.0))
+	hp_regen += float(life.get("hp_regen_flat", 0.0))
+	atk *= (1.0 + float(life.get("attack_percent", 0.0)))
 
 	# --- 領地神殿（max_hp 百分比，依核心格數）--------------------------------
 	var territory := get_node_or_null("/root/TerritorySystem")
