@@ -331,6 +331,7 @@ func _scan_all() -> void:
 	changed = _scan_skills() or changed
 	changed = _scan_recipes() or changed
 	changed = _scan_gathering() or changed
+	changed = _scan_seeds() or changed
 	if changed:
 		_emit_changed()
 
@@ -429,6 +430,115 @@ func refresh() -> void:
 
 
 # ============================================================================
+# 四大圖鑑分頁（魚／礦／料理／農作種子）
+# ============================================================================
+
+## 圖鑑分頁定義。順序即 UI 顯示順序；資料一律現查，不寫死條目。
+const CATEGORY_TABS: Array[String] = ["fish", "ore", "recipe", "seed"]
+
+## 單一作物是否已解鎖「種子」條目。
+## 語意與其他條目一致：曾經種過或收成過就永久解鎖。
+func _scan_seeds() -> bool:
+	var changed := false
+	var homestead := get_node_or_null("/root/HomesteadSystem")
+	if homestead == null:
+		return false
+	var known: Array = []
+	if homestead.has_method("get_planted_seeds"):
+		known = homestead.call("get_planted_seeds") as Array
+	for raw: Variant in (homestead.call("get_harvested_crops") as Array):
+		if not known.has(raw):
+			known.append(raw)
+	for raw2: Variant in known:
+		changed = _mark("seed:" + str(raw2)) or changed
+	return changed
+
+
+func _seed_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var crop_rarity: Dictionary = config.get("crop_rarity", {}) as Dictionary
+	var homestead := get_node_or_null("/root/HomesteadSystem")
+	if homestead == null:
+		return out
+	for raw: Variant in (homestead.get("crops") as Array):
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var crop: Dictionary = raw as Dictionary
+		var cid := str(crop.get("id", ""))
+		if cid.is_empty():
+			continue
+		var eid := "seed:" + cid
+		var is_unlocked := bool(unlocked.get(eid, false))
+		out.append({
+			"id": eid,
+			"name": "%s種子" % str(crop.get("name", cid)),
+			"desc": "已收藏",
+			"unlock_hint": "種植此作物（Lv.%d 解鎖）" % int(crop.get("unlock_level", 1)),
+			"rarity": str(crop_rarity.get(cid, "N")),
+			"icon": "",
+			"unlocked": is_unlocked,
+			"claimed": bool(claimed.get(eid, false)),
+			"reward": _rarity_reward(str(crop_rarity.get(cid, "N"))),
+			"progress": 1 if is_unlocked else 0,
+			"max_progress": 1,
+			"extra": {"domain": "seed", "crop_id": cid},
+		})
+	return out
+
+
+## 四大圖鑑分頁的統一查詢入口（UI 與測試都走這裡）。
+## 回傳：{id, name, total, unlocked, entries:[...]}
+func category_entries(category_id: String) -> Dictionary:
+	var entries: Array[Dictionary] = []
+	var tab_name := ""
+	match category_id:
+		"fish":
+			tab_name = "魚類"
+			for e: Dictionary in _gathering_entries():
+				if str(e.get("id", "")).begins_with("fish:"):
+					entries.append(e)
+		"ore":
+			tab_name = "礦石"
+			for e: Dictionary in _gathering_entries():
+				if str(e.get("id", "")).begins_with("ore:"):
+					entries.append(e)
+		"recipe":
+			tab_name = "料理"
+			entries = _recipe_entries()
+		"seed":
+			tab_name = "農作種子"
+			entries = _seed_entries()
+		_:
+			return {"id": category_id, "name": category_id, "total": 0, "unlocked": 0, "entries": []}
+
+	var count := 0
+	for e2: Dictionary in entries:
+		if bool(e2.get("unlocked", false)):
+			count += 1
+	return {
+		"id": category_id,
+		"name": tab_name,
+		"total": entries.size(),
+		"unlocked": count,
+		"entries": entries,
+	}
+
+
+## 四大分頁各自的收集進度摘要（給主頁與測試一眼看）。
+func category_summary() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cid: String in CATEGORY_TABS:
+		var block := category_entries(cid)
+		out.append({
+			"id": str(block.get("id", cid)),
+			"name": str(block.get("name", cid)),
+			"total": int(block.get("total", 0)),
+			"unlocked": int(block.get("unlocked", 0)),
+		})
+	return out
+
+
+# ============================================================================
 # 領取獎勵
 # ============================================================================
 
@@ -466,7 +576,8 @@ func _reward_of(entry_id: String) -> int:
 	if entry_id.begins_with("skill:"):
 		# "skill:<id>:5" 是 Lv.5 里程碑；"skill:<id>" 是首次獲得。
 		return _section_number("skills", "max_level_reward", 20) if entry_id.ends_with(":5") 			else _section_number("skills", "entry_reward", 10)
-	if entry_id.begins_with("crop:") or entry_id.begins_with("fish:") or entry_id.begins_with("ore:"):
+	if entry_id.begins_with("crop:") or entry_id.begins_with("fish:") \
+			or entry_id.begins_with("ore:") or entry_id.begins_with("seed:"):
 		return _rarity_reward(_rarity_of(entry_id))
 	return 0
 
@@ -478,6 +589,8 @@ func _rarity_of(entry_id: String) -> String:
 	var kind := parts[0]
 	var item_id := parts[1]
 	if kind == "crop":
+		return str((config.get("crop_rarity", {}) as Dictionary).get(item_id, "N"))
+	if kind == "seed":
 		return str((config.get("crop_rarity", {}) as Dictionary).get(item_id, "N"))
 	if kind == "ore":
 		return str((config.get("ore_rarity", {}) as Dictionary).get(item_id, "N"))

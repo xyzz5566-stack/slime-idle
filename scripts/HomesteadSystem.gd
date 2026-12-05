@@ -44,6 +44,9 @@ var plot_bought: int = 0
 var harvest_total: int = 0
 ## 曾經收成過的作物 id（圖鑑永久解鎖用，只增不減）。
 var harvested_crops: Array[String] = []
+## 曾經種下過的作物 id（圖鑑「種子」分頁用；只增不減）。
+## 與 harvested_crops 分開：玩家可能種了卻還沒收成，圖鑑也該記得。
+var planted_seeds: Array[String] = []
 
 ## --- 作物等級（自給自足升級）--------------------------------------------
 ## 只吃「該作物本身的收成」＋金幣，不碰跨系統素材。
@@ -435,6 +438,11 @@ func get_harvested_crops() -> Array[String]:
 	return harvested_crops.duplicate()
 
 
+## 曾經種植過的作物 id（圖鑑「種子」分頁的歷史紀錄）。
+func get_planted_seeds() -> Array[String]:
+	return planted_seeds.duplicate()
+
+
 ## 該作物的收成倍率（1 級 = 1.0，每級 +10%）。
 func get_crop_yield_mult(crop_id: String) -> float:
 	var mult := 1.0 + crop_yield_per_level * float(get_crop_level(crop_id) - 1)
@@ -576,6 +584,9 @@ func plant(index: int, crop_id: String) -> Dictionary:
 		"cycle_unlocked": bool(keep.get("cycle_unlocked", false)),
 		"cycle_paused": false,
 	}
+	# 圖鑑「種子」分頁的歷史紀錄：種過就算，不需等到收成。
+	if not crop_id.is_empty() and not planted_seeds.has(crop_id):
+		planted_seeds.append(crop_id)
 	crop_planted.emit(index, crop_id, ready_at)
 	crops_changed.emit()
 	homestead_changed.emit()
@@ -1295,6 +1306,17 @@ func _restore_from_save() -> void:
 		var cid := str(item)
 		if not cid.is_empty() and not harvested_crops.has(cid):
 			harvested_crops.append(cid)
+
+	# 圖鑑「種子」分頁的歷史紀錄。舊存檔沒有這個欄位，
+	# 用已收成清單回填（收成過的一定種過），避免老玩家圖鑑突然掉格。
+	planted_seeds.clear()
+	for item2: Variant in (section.get("planted_seeds", []) as Array):
+		var pid := str(item2)
+		if not pid.is_empty() and not planted_seeds.has(pid):
+			planted_seeds.append(pid)
+	for cid2: String in harvested_crops:
+		if not planted_seeds.has(cid2):
+			planted_seeds.append(cid2)
 	plot_bought = clampi(int(_num(section, "plot_bought", 0.0)), 0, plot_max - plot_base_unlock)
 	if not section.has("plot_bought") and typeof(saved_plots) == TYPE_ARRAY:
 		plot_bought = clampi((saved_plots as Array).size() - plot_base_unlock,
@@ -1339,6 +1361,7 @@ func _push_save_section() -> void:
 		"plot_bought": plot_bought,
 		"harvest_total": harvest_total,
 		"harvested_crops": harvested_crops.duplicate(),
+		"planted_seeds": planted_seeds.duplicate(),
 		"crop_levels": crop_levels.duplicate(),
 	})
 
