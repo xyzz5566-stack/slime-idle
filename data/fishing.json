@@ -135,6 +135,21 @@
         "fish": 14
       },
       "weight": 4
+    },
+    {
+      "id": "giant_squid",
+      "name": "深海巨魷",
+      "rarity": "rare",
+      "size": 56,
+      "size_class": "big",
+      "speed": 34,
+      "speed_class": "slow",
+      "base_score": 26,
+      "drop": {
+        "fish": 10
+      },
+      "weight": 6,
+      "_comment": "低機率深海巨魷：與黃金錦鯉同屬幸運魚，抓到給高階料理素材或愛心幣。"
     }
   ],
   "spear": {
@@ -271,5 +286,25 @@
         }
       }
     ]
+  },
+  "lucky": {
+    "_comment": "幸運魚：低機率出現，抓到額外給高階料理素材或 1~2 愛心幣，並補 3 支魚叉（金色飄字）。",
+    "fish_ids": [
+      "golden_koi",
+      "giant_squid"
+    ],
+    "heart_min": 1,
+    "heart_max": 2,
+    "materials": [
+      {
+        "key": "deep_fish_oil",
+        "amount": 1
+      },
+      {
+        "key": "golden_scale",
+        "amount": 1
+      }
+    ],
+    "spear_bonus": 3
   }
 }

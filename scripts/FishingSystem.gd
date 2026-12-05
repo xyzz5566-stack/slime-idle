@@ -76,6 +76,14 @@ var special_score_bonus: float = 2.0
 var special_names: Array[String] = ["閃光鱘", "幽靈鰩"]
 var _special_timer: float = 0.0
 
+# --- 幸運魚（黃金錦鯉／深海巨魷）-------------------------------------------
+# 低機率魚種，抓到額外給高階料理素材或 1~2 愛心幣，並補魚叉。
+var lucky_ids: Array[String] = ["golden_koi", "giant_squid"]
+var lucky_heart_min: int = 1
+var lucky_heart_max: int = 2
+var lucky_materials: Array[Dictionary] = []
+var lucky_spear_bonus: int = 3
+
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
 ## [{id, name, color, near, far}]
@@ -257,6 +265,7 @@ func _load_config() -> void:
 	_load_auto_config(cfg)
 	_load_items_config(cfg)
 	_load_special_config(cfg)
+	_load_lucky_config(cfg)
 
 	spear_count = float(get_spear_max())
 	net_count = float(get_net_max())
@@ -339,6 +348,27 @@ func _load_special_config(cfg: Dictionary) -> void:
 		special_names.clear()
 		for n: Variant in (names as Array):
 			special_names.append(str(n))
+
+
+## 幸運魚設定（黃金錦鯉／深海巨魷）。
+func _load_lucky_config(cfg: Dictionary) -> void:
+	var lk: Dictionary = _dict(cfg, "lucky")
+	if lk.is_empty():
+		return
+	var ids: Variant = lk.get("fish_ids", [])
+	if typeof(ids) == TYPE_ARRAY and not (ids as Array).is_empty():
+		lucky_ids.clear()
+		for i: Variant in (ids as Array):
+			lucky_ids.append(str(i))
+	lucky_heart_min = maxi(1, int(_num(lk, "heart_min", float(lucky_heart_min))))
+	lucky_heart_max = maxi(lucky_heart_min, int(_num(lk, "heart_max", float(lucky_heart_max))))
+	lucky_spear_bonus = maxi(0, int(_num(lk, "spear_bonus", float(lucky_spear_bonus))))
+	lucky_materials.clear()
+	var mats: Variant = lk.get("materials", [])
+	if typeof(mats) == TYPE_ARRAY:
+		for m: Variant in (mats as Array):
+			if typeof(m) == TYPE_DICTIONARY:
+				lucky_materials.append((m as Dictionary).duplicate(true))
 
 
 func _load_items_config(cfg: Dictionary) -> void:
@@ -1152,6 +1182,23 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 		var hearts := _rng.randi_range(special_heart_min, special_heart_max)
 		gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts
 
+	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階料理素材或 1~2 愛心幣，
+	# 並補 3 支魚叉。補魚叉只有手動命中才算（撒網也吃，但要讓玩家有驚喜感）。
+	var is_lucky := false
+	if lucky_ids.has(type_id):
+		is_lucky = true
+		var hearts2 := _rng.randi_range(lucky_heart_min, lucky_heart_max)
+		gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts2
+		if not lucky_materials.is_empty():
+			var pick: Dictionary = lucky_materials[_rng.randi_range(0, lucky_materials.size() - 1)]
+			var mkey := str(pick.get("key", ""))
+			var mamt := maxi(1, int(pick.get("amount", 1)))
+			if not mkey.is_empty():
+				gained[mkey] = int(gained.get(mkey, 0)) + mamt
+		if lucky_spear_bonus > 0:
+			spear_count = minf(float(get_spear_max()), spear_count + float(lucky_spear_bonus))
+			spears_changed.emit(get_spear_count(), get_spear_max())
+
 	# 稀有掉落：遠距離的大魚才吃得到（魚叉或撒網都會擲，撒網機率打折）。
 	var rare := _roll_rare_drops(fish, at, score_factor < 1.0)
 	_apply_gain(gained)
@@ -1174,10 +1221,14 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	var report := fish.duplicate(true)
 	report["popup_pos"] = at
 	report["popup_score"] = gained_score
+	if is_lucky:
+		report["lucky"] = true
+		report["lucky_bonus"] = {"heart_coins": int(gained.get("heart_coins", 0)),
+			"spears": lucky_spear_bonus}
 	fish_shot.emit(report, gained)
 	if _gm != null:
 		_gm.call("mark_dirty")
-	return {"fish": fish, "gained": gained, "score": gained_score}
+	return {"fish": fish, "gained": gained, "score": gained_score, "report": report}
 
 
 ## 釣魚稀有掉落（深海魚油／黃金魚鱗）。

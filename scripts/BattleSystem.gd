@@ -50,6 +50,10 @@ signal battle_energy_changed(current: int, maximum: int)
 var battle_energy_max: float = 30.0
 var battle_energy: float = 30.0
 var battle_energy_per_second: float = 30.0 / (8.0 * 3600.0)
+
+## 掃蕩額外獎勵：每場勝利有機率掉體力藥水（立即回能量）。數字在 balance_config.json 的 sweep。
+var sweep_potion_chance: float = 0.12
+var sweep_potion_energy: int = 5
 var battle_fight_cost: int = 1
 var _battle_energy_ts: float = 0.0
 
@@ -117,6 +121,11 @@ func _load_enemies() -> void:
 func _load_battle_config() -> void:
 	var config: Dictionary = _gm.call("read_json_file", BALANCE_PATH) as Dictionary
 	_load_energy_config_from(config)
+	var sweep: Variant = config.get("sweep", {})
+	if typeof(sweep) == TYPE_DICTIONARY:
+		var sw: Dictionary = sweep
+		sweep_potion_chance = clampf(_number(sw, "potion_chance", sweep_potion_chance), 0.0, 1.0)
+		sweep_potion_energy = maxi(1, int(_number(sw, "potion_energy", float(sweep_potion_energy))))
 	var battle: Variant = config.get("battle", {})
 	if typeof(battle) != TYPE_DICTIONARY:
 		return
@@ -911,6 +920,8 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 	var results: Array = []
 	var wins := 0
 	var total_drops: Dictionary = {}
+	var potion_count := 0
+	var potion_energy := 0
 	var lost := false
 	var stopped_reason := ""
 
@@ -927,6 +938,13 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 		results.append(r)
 		if bool(r.get("cleared", false)):
 			wins += 1
+			# 體力藥水：每場勝利獨立擲骰，中了立刻回能量（金色飄字由 UI 播）。
+			if sweep_potion_chance > 0.0 and _rng.randf() < sweep_potion_chance:
+				potion_count += 1
+				potion_energy += sweep_potion_energy
+				battle_energy = minf(battle_energy_max, battle_energy + float(sweep_potion_energy))
+				_battle_energy_ts = _now()
+				battle_energy_changed.emit(get_battle_energy(), get_battle_energy_max())
 			var drops: Dictionary = r.get("drops", {})
 			for key: Variant in drops.keys():
 				var k := str(key)
@@ -955,6 +973,8 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 		"runs": results.size(),
 		"wins": wins,
 		"total_drops": total_drops,
+		"potions": potion_count,
+		"potion_energy": potion_energy,
 		"results": results,
 		"lost": lost,
 		"boss_runs": boss_hits,

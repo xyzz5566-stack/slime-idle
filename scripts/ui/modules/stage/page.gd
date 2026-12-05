@@ -642,6 +642,13 @@ func _on_grind_pressed(stage_id: String) -> void:
 	var boss_runs := int(summary.get("boss_runs", 0))
 	if boss_runs > 0:
 		lines.append("★ 包含 Boss 關卡加成（%d 場）" % boss_runs)
+	# 體力藥水：統一金色飄字（與釣魚幸運魚同一套回饋語言）。
+	var potions := int(summary.get("potions", 0))
+	if potions > 0:
+		lines.append("體力藥水 ×%d（回復 %d 體力）" % [potions, int(summary.get("potion_energy", 0))])
+		if shell_for_float() != null:
+			FloatingText.spawn_center_top(shell_for_float(),
+				"體力藥水 ×%d　+%d 體力" % [potions, int(summary.get("potion_energy", 0))], UIStyle.GOLD)
 	battle_result(
 		"掃蕩完成！連續碾壓 %d 場" % runs, lines, "win",
 		"繼續掃蕩", Callable(self, "_on_grind_pressed").bind(stage_id)
@@ -660,6 +667,10 @@ func _dismiss_result_modal_and_warn(text: String) -> void:
 	else:
 		toast(text)
 	_refresh()
+
+
+func shell_for_float() -> Node:
+	return get_tree().get_first_node_in_group(UIBridge.GROUP)
 
 
 func _show_result(result: Dictionary) -> void:

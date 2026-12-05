@@ -448,6 +448,15 @@ func _on_fish_shot(fish: Dictionary, _gained: Dictionary) -> void:
 	var color := Color(str(_fishing.call("get_rarity_color", rarity)))
 	if _field != null and _field.has_method("add_pop"):
 		_field.call("add_pop", fish.get("popup_pos", Vector2.ZERO), int(fish.get("popup_score", 0)), color)
+	# 幸運魚（黃金錦鯉／深海巨魷）：中央金色飄字，跟掃蕩藥水、寶箱能量同一套回饋。
+	if bool(fish.get("lucky", false)):
+		var bonus: Dictionary = fish.get("lucky_bonus", {}) as Dictionary
+		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+		FloatingText.spawn_center_top(shell, "★ %s　愛心幣 +%d　魚叉 +%d" % [
+			str(fish.get("name", "幸運魚")),
+			int(bonus.get("heart_coins", 0)),
+			int(bonus.get("spears", 0)),
+		], UIStyle.GOLD)
 	_refresh_status()
 
 

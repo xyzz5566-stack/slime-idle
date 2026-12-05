@@ -1130,7 +1130,7 @@ func _grant_surprise(special_id: String, depth: int) -> Dictionary:
 			# 其餘：直接補礦坑能量。
 			energy = minf(energy_max, energy + 5.0)
 			energy_changed.emit(get_energy(), get_energy_max())
-			return {"label": "寶箱：礦坑能量 +5", "color": "#a8e6cf", "gained": {}}
+			return {"label": "寶箱：礦坑能量 +5", "color": "#ffd166", "gained": {}}
 		"heart_crystal":
 			var hearts := _rng.randi_range(1, 2)
 			_gm.call("add_resource_from", "mining", "heart_coins", hearts)

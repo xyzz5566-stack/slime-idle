@@ -36,5 +36,10 @@
     "max": 30,
     "refill_hours": 8.0,
     "cost_per_fight": 1
+  },
+  "sweep": {
+    "_comment": "掃蕩額外獎勵：每場勝利有 chance 機率掉體力藥水，立即回 energy 點戰鬥體力（金色飄字）。",
+    "potion_chance": 0.12,
+    "potion_energy": 5
   }
 }

@@ -45,6 +45,7 @@ func _ready() -> void:
 
 	if fish != null:
 		_test_fishing()
+		_test_lucky_fish()
 	else:
 		check("FishingSystem 存在", false)
 
@@ -64,6 +65,7 @@ func _ready() -> void:
 	_test_login_and_card()
 	_test_cooking_v2()
 	_test_stir_fry()
+	_test_sweep_potion()
 	_test_codex_data()
 	_test_audio()
 	_test_offline_decay()
@@ -426,6 +428,40 @@ func _test_login_and_card() -> void:
 	check("月卡讓愛心幣加倍", int(boosted.get("heart_coins", 0)) == int(round(3.0 * mult)), str(boosted.get("heart_coins", 0)))
 	check("月卡不影響其他資源", int((daily.call("_apply_card", {"ore": 5}) as Dictionary).get("ore", 0)) == 5)
 
+
+
+
+## 掃蕩體力藥水：每場勝利機率掉落、立即回能量（統一金色飄字由 UI 播）。
+func _test_sweep_potion() -> void:
+	print("--- 掃蕩體力藥水 ---")
+	var battle := get_node_or_null("/root/BattleSystem")
+	var stage := get_node_or_null("/root/StageSystem")
+	check("BattleSystem 存在", battle != null)
+	if battle == null or stage == null:
+		return
+	check("藥水機率已載入", float(battle.get("sweep_potion_chance")) > 0.0,
+		str(battle.get("sweep_potion_chance")))
+	check("藥水回復 5 體力", int(battle.get("sweep_potion_energy")) == 5,
+		str(battle.get("sweep_potion_energy")))
+
+	# 必掉模式：把能量壓低，掃蕩 1 場必定回收。
+	battle.set("sweep_potion_chance", 1.0)
+	battle.set("battle_energy", 6.0)
+	var before := int(battle.call("get_battle_energy"))
+	var summary: Dictionary = battle.call("grind_stage", "stage_01_meadow", 1) as Dictionary
+	if not bool(summary.get("ok", false)):
+		# 關卡未解鎖時先手動打一場解鎖（測試環境可能還沒首通）。
+		battle.call("fight_stage", "stage_01_meadow", {"seed": 1})
+		battle.set("battle_energy", 6.0)
+		before = int(battle.call("get_battle_energy"))
+		summary = battle.call("grind_stage", "stage_01_meadow", 1) as Dictionary
+	check("掃蕩可執行", bool(summary.get("ok", false)), str(summary.get("reason", "")))
+	if bool(summary.get("ok", false)) and int(summary.get("wins", 0)) > 0:
+		check("掃蕩掉落體力藥水", int(summary.get("potions", 0)) >= 1, str(summary.get("potions", 0)))
+		check("藥水回復量回報", int(summary.get("potion_energy", 0)) >= 5, str(summary.get("potion_energy", 0)))
+		check("掃蕩後能量不減反增", int(battle.call("get_battle_energy")) >= before,
+			"%d -> %d" % [before, int(battle.call("get_battle_energy"))])
+	battle.set("sweep_potion_chance", 0.12)
 
 
 ## 快炒路線：1~5 分鐘、材料消耗高、單位材料 CP 低於慢燉；風格標籤由 JSON 提供。
@@ -812,13 +848,55 @@ func _finish() -> void:
 	get_tree().quit(0 if failures == 0 else 1)
 
 
+
+## 幸運魚（黃金錦鯉／深海巨魷）：低機率魚種，額外給高階素材或 1~2 愛心幣並補 3 魚叉。
+func _test_lucky_fish() -> void:
+	print("--- 幸運魚 ---")
+	if fish == null:
+		check("FishingSystem 存在", false)
+		return
+	var lucky_ids: Array = fish.get("lucky_ids") as Array
+	check("幸運魚含錦鯉與巨魷", lucky_ids.has("golden_koi") and lucky_ids.has("giant_squid"), str(lucky_ids))
+
+	# 兩隻都要真的在魚池裡（權重低 = 低機率）。
+	var in_pool := {}
+	for f: Variant in (fish.get("fish_types") as Array):
+		in_pool[str((f as Dictionary).get("id", ""))] = int((f as Dictionary).get("weight", 0))
+	check("黃金錦鯉在魚池", in_pool.has("golden_koi"), str(in_pool.keys()))
+	check("深海巨魷在魚池", in_pool.has("giant_squid"), str(in_pool.keys()))
+	check("幸運魚權重低於常見魚", int(in_pool.get("giant_squid", 99)) < 10,
+		str(in_pool.get("giant_squid", -1)))
+
+	# 直接結算一條黃金錦鯉：應給愛心幣、高階素材，並補滿 3 支魚叉。
+	gm.inventory["heart_coins"] = 0
+	gm.inventory["deep_fish_oil"] = 0
+	gm.inventory["golden_scale"] = 0
+	fish.set("spear_count", 5.0)
+	var before_spear := int(fish.call("get_spear_count"))
+	var caught := {
+		"id": 999001, "type_id": "golden_koi", "name": "黃金錦鯉", "rarity": "legendary",
+		"size": 42.0, "size_class": "big", "base_score": 35, "drop": {"fish": 14},
+		"speed": 88.0, "phase": 0.0, "special": false,
+	}
+	(fish.get("alive") as Array).append(caught)
+	var report: Dictionary = fish.call("_resolve_catch", caught, 1.0, Vector2(540, 700)) as Dictionary
+	var gained: Dictionary = report.get("gained", {}) as Dictionary
+	check("幸運魚給愛心幣", int(gained.get("heart_coins", 0)) >= 1, str(gained))
+	check("幸運魚給高階素材",
+		int(gained.get("deep_fish_oil", 0)) + int(gained.get("golden_scale", 0)) >= 1, str(gained))
+	check("幸運魚補 3 支魚叉", int(fish.call("get_spear_count")) - before_spear == 3,
+		"%d -> %d" % [before_spear, int(fish.call("get_spear_count"))])
+	var fish_report: Dictionary = report.get("report", {}) as Dictionary
+	check("幸運魚標記 lucky", bool(fish_report.get("lucky", false)), str(fish_report.get("lucky_bonus", {})))
+
+
 # ===========================================================================
 # 釣魚
 # ===========================================================================
 
 func _test_fishing() -> void:
 	print("--- 釣魚 ---")
-	check("魚種已載入", (fish.get("fish_types") as Array).size() == 6,
+	check("魚種已載入（含深海巨魷）", (fish.get("fish_types") as Array).size() >= 6,
 		str((fish.get("fish_types") as Array).size()))
 	check("魚叉上限 20", int(fish.call("get_spear_max")) == 20,
 		str(fish.call("get_spear_max")))
