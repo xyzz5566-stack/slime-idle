@@ -950,7 +950,8 @@ func get_week_id() -> String:
 
 ## 每個屬性本周的「軟上限」：超過後加成開始指數遞減，但不是硬停。
 func get_weekly_budget(stat_key: String) -> float:
-	var cap := _number(rank50_stats, stat_key, 0.0) * _catchup_ratio
+	var r50: Dictionary = _catchup_context()["rank50"]
+	var cap := _number(r50, stat_key, 0.0) * _catchup_ratio
 	return maxf(0.0, cap * soft_cap_ratio)
 
 
@@ -1264,8 +1265,9 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	# 由 GameManager 依「玩家排名 + top10 平均 + rank50 資料」計算實際獲得量。
 	# 排名 <= 50 時原樣回傳 base_gain；排名 > 50 且某屬性低於 rank50*0.8 時，
 	# 額外加上 top10_avg*0.005，且不得突破 rank50*0.8 的追趕上限。
+	var ctx := _catchup_context()
 	var final_gain: Dictionary = _gm.call(
-		"calculate_cooking_gain", base_gain, player_rank, top10_avg_stats, rank50_stats
+		"calculate_cooking_gain", base_gain, int(ctx["rank"]), ctx["top10"], ctx["rank50"]
 	) as Dictionary
 
 	# 周預算：後追加成每周有上限，避免「故意不煮、卡進度」把後追當成長主路徑。
@@ -1622,6 +1624,29 @@ func feed_all() -> Dictionary:
 # 排名 / 後追資料
 # ============================================================================
 
+## 任務 5-2：後追的排名與榜單資料一律由賽季榜提供。
+##   賽季前 catchup_gate_days 天（預設 3）暫停後追，直接把 rank 壓回門檻內。
+##   SeasonSystem 缺席時退回本系統自己的估算值（舊行為）。
+func _catchup_context() -> Dictionary:
+	var season := get_node_or_null("/root/SeasonSystem")
+	if season == null or not season.has_method("get_catchup_snapshot"):
+		return {"rank": player_rank, "top10": top10_avg_stats, "rank50": rank50_stats}
+	var snap: Dictionary = season.call("get_catchup_snapshot") as Dictionary
+	if snap.is_empty():
+		return {"rank": 1, "top10": {}, "rank50": {}}
+	var top10: Dictionary = {}
+	var r50: Dictionary = {}
+	var t: Variant = snap.get("top10_avg_stats", null)
+	if typeof(t) == TYPE_DICTIONARY:
+		top10 = (t as Dictionary).duplicate(true)
+	var r: Variant = snap.get("rank50_stats", null)
+	if typeof(r) == TYPE_DICTIONARY:
+		r50 = (r as Dictionary).duplicate(true)
+	var rank_now := player_rank
+	if season.has_method("player_rank"):
+		rank_now = maxi(1, int(season.call("player_rank")))
+	return {"rank": rank_now, "top10": top10, "rank50": r50}
+
 ## 由排行榜或其他系統推入最新排名與榜單資料。
 ## 呼叫後會自動關閉戰力估算，以外部資料為準。
 func update_rank_data(new_rank: int, top10: Dictionary, rank50: Dictionary) -> void:
@@ -1647,8 +1672,9 @@ func preview_gain(recipe_id: String) -> Dictionary:
 	var level_mult := get_recipe_mult(recipe_id)
 	for key: Variant in base_gain.keys():
 		base_gain[key] = float(base_gain[key]) * level_mult
+	var ctx := _catchup_context()
 	var final_gain: Dictionary = _gm.call(
-		"calculate_cooking_gain", base_gain, player_rank, top10_avg_stats, rank50_stats
+		"calculate_cooking_gain", base_gain, int(ctx["rank"]), ctx["top10"], ctx["rank50"]
 	) as Dictionary
 
 	# 預覽也要算周預算，否則玩家看到的數字和實際收成不一樣。

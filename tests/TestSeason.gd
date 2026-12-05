@@ -103,7 +103,10 @@ func _test_reset_keeps_permanent() -> void:
 	check("結算回報非空", not report_any.is_empty(), str(report_any.get("final_score", -1)))
 	check("賽季積分歸零", int(season.get("season_score")) == 0)
 	check("本季最高關卡重置", int(season.get("season_highest_stage")) == -1)
-	check("榜單清空", (season.get("leaderboard") as Array).is_empty())
+	var board_after: Array = season.get("leaderboard")
+	check("榜單重建為新季（不再有舊季 999 分）",
+		not board_after.is_empty() and int((board_after[0] as Dictionary).get("score", 0)) != 999,
+		str(board_after.size()))
 
 	# 永久資料：一項都不能少
 	var stats: Dictionary = gm.get("base_stats")
