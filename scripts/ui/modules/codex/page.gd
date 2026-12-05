@@ -43,6 +43,7 @@ var _tab_buttons: Dictionary = {}
 var _list_box: VBoxContainer = null
 var _summary_label: Label = null
 var _set_label: Label = null
+var _sets_box: VBoxContainer = null
 var _tab_progress: Dictionary = {}   ## tab_id -> Label（分頁上的 x/y）
 
 
@@ -51,6 +52,7 @@ func _build_body() -> void:
 	build_header()
 	_build_top()
 	_build_tabs()
+	_build_sets_panel()
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -146,6 +148,7 @@ func _on_tab(key: String) -> void:
 func _refresh_all() -> void:
 	_refresh_tabs()
 	_refresh_summary()
+	_refresh_sets()
 	_refresh_list()
 
 
@@ -231,6 +234,127 @@ func _refresh_summary() -> void:
 			names.append("【%s】" % str((s as Dictionary).get("name", "")))
 		_set_label.text = "已啟動：%s" % "".join(names)
 		_set_label.add_theme_color_override("font_color", UIStyle.MINT)
+
+
+# ----------------------------------------------------------------------------
+# 套裝進度（任務 4-2）
+# ----------------------------------------------------------------------------
+
+## 每個分頁要顯示哪一組套裝。
+## category = 用 require_category 宣告的新式套裝；domain = require_domain 的
+## 舊式全收集套裝（農場／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
+## 為什麼要分開：gathering 一個 section 同時裝了農／漁／礦三組，
+## 只靠 section 過濾會讓「魚類」分頁列出農場套裝（實測 5 列 vs 應有 2 列）。
+const TAB_SET_FILTERS: Dictionary = {
+	"fish": {"category": "fish", "domain": "fish"},
+	"ore": {"category": "ore", "domain": "mine"},
+	"seed": {"category": "seed", "domain": "farm"},
+	"recipe": {"category": "recipe", "sections": ["recipes"]},
+	"crop": {"domain": "farm"},
+	"jobs": {"sections": ["jobs"]},
+	"skills": {"sections": ["skills"]},
+}
+
+
+func _build_sets_panel() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	content().add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	card.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	col.add_child(head)
+	head.add_child(UIStyle.label("套裝進度", 24, UIStyle.GOLD))
+	var more := UIStyle.button("加成總覽", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
+	more.custom_minimum_size = Vector2(170, 56)
+	more.pressed.connect(_open_bonus_modal)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	head.add_child(more)
+
+	_sets_box = VBoxContainer.new()
+	_sets_box.add_theme_constant_override("separation", 8)
+	col.add_child(_sets_box)
+
+
+func _refresh_sets() -> void:
+	if _sets_box == null or _codex == null:
+		return
+	for child in _sets_box.get_children():
+		child.queue_free()
+
+	var filter: Dictionary = TAB_SET_FILTERS.get(_active_tab, {}) as Dictionary
+	var shown := 0
+	for raw: Variant in (_codex.call("set_progress") as Array):
+		var st: Dictionary = raw as Dictionary
+		if not _set_matches(st, filter):
+			continue
+		_sets_box.add_child(_set_row(st))
+		shown += 1
+	if shown == 0:
+		_sets_box.add_child(UIStyle.label("這個分頁還沒有套裝目標", 20, UIStyle.TEXT_MUTED))
+
+
+## 這組套裝屬不屬於目前分頁。
+## 三種宣告方式互斥，任一命中即可；都沒有宣告的（舊式 require_ids）用 section 判。
+func _set_matches(st: Dictionary, filter: Dictionary) -> bool:
+	var cat := str(st.get("category", ""))
+	var dom := str(st.get("domain", ""))
+	var sections: Array = filter.get("sections", []) as Array
+	if cat.is_empty() and dom.is_empty() and not sections.is_empty():
+		return sections.has(str(st.get("section_id", "")))
+	if not cat.is_empty() and cat == str(filter.get("category", "")):
+		return true
+	if not dom.is_empty() and dom == str(filter.get("domain", "")):
+		return true
+	return false
+
+
+func _set_row(st: Dictionary) -> Control:
+	var active := bool(st.get("active", false))
+	var need := int(st.get("need", 0))
+	var have := int(st.get("have", 0))
+
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	row.add_child(line)
+	var name_label := UIStyle.label(str(st.get("name", "")), 22,
+		UIStyle.MINT if active else UIStyle.TEXT_LIGHT)
+	name_label.name = "SetName"
+	line.add_child(name_label)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(gap)
+	var progress_label := UIStyle.label("%d / %d" % [have, need], 20,
+		UIStyle.MINT if active else UIStyle.TEXT_MUTED)
+	progress_label.name = "SetProgress"
+	line.add_child(progress_label)
+
+	var bar := ProgressBar.new()
+	bar.name = "SetBar"
+	bar.custom_minimum_size = Vector2(0, 10)
+	bar.show_percentage = false
+	bar.max_value = float(maxi(need, 1))
+	bar.value = float(have)
+	bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 5))
+	bar.add_theme_stylebox_override("fill",
+		UIStyle.panel(UIStyle.MINT if active else UIStyle.GOLD, 5))
+	row.add_child(bar)
+
+	var bonus := UIStyle.label(
+		("已啟動　" if active else "") + str(st.get("bonus_text", "")), 18,
+		UIStyle.MINT if active else UIStyle.TEXT_MUTED)
+	bonus.name = "SetBonus"
+	bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(bonus)
+	return row
 
 
 func _refresh_list() -> void:

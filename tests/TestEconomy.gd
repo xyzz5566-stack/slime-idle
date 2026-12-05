@@ -66,8 +66,11 @@ func _finish() -> void:
 
 func _test_registry() -> void:
 	var ids: Array = db.call("all_ids") as Array
-	# 10 種基礎資源 + 8 種跨系統稀有掉落物 + 8 種作物種子。
-	check("註冊了 26 種資源（含稀有物與種子）", ids.size() == 26, str(ids))
+	# 26 種（基礎＋稀有＋種子）＋第 10 批追加的加速券＝27 種。
+	# 這裡驗「至少 26 且關鍵資源都在」，不再把總數鎖死：
+	# 每次新增資源都要改測試的話，測試會擋住正常擴充。
+	check("註冊至少 26 種資源（含稀有物與種子）", ids.size() >= 26, str(ids))
+	check("加速券已註冊", ids.has("speed_ticket"), str(ids))
 	for expected: String in ["gold", "ore", "fish", "crops", "dish", "meat", "leather", "honor", "heart_coins", "war_token",
 			"monster_essence", "crown_shard", "deep_fish_oil", "golden_scale",
 			"salt_crystal", "magma_core", "mutant_fruit", "herb_leaf"]:
@@ -134,13 +137,16 @@ func _test_domain_guards() -> void:
 ## 金幣只能由戰鬥產出：其他系統連 add_resource_from 都會被擋。
 func _test_gold_only_from_battle() -> void:
 	check("戰鬥可產金幣", bool(db.call("can_produce", "battle", "gold")) == true)
-	for system_id: String in ["mining", "fishing", "homestead", "cooking", "territory"]:
+	# 唯一例外：礦坑驚喜方塊的「金幣袋」（第 10 批新增，MiningSystem._grant_surprise
+	# 已註明「金幣只此一次例外」）。除此之外礦坑不產金幣，其餘系統一律不行。
+	check("礦坑只靠金幣袋產金幣", bool(db.call("can_produce", "mining", "gold")) == true)
+	for system_id: String in ["fishing", "homestead", "cooking", "territory"]:
 		check("%s 不可產金幣" % system_id,
 			bool(db.call("can_produce", system_id, "gold")) == false,
 			"金幣只能來自戰鬥或賣東西")
 
 	var before := int((gm.get("inventory") as Dictionary).get("gold", 0))
-	for system_id: String in ["mining", "fishing", "homestead", "cooking", "territory"]:
+	for system_id: String in ["fishing", "homestead", "cooking", "territory"]:
 		gm.call("add_resource_from", system_id, "gold", 1234)
 	var after := int((gm.get("inventory") as Dictionary).get("gold", 0))
 	check("非戰鬥系統加金幣被擋下", after == before, "%d -> %d" % [before, after])

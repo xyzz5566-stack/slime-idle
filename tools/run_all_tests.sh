@@ -91,6 +91,9 @@ run_scene "t11 TestCodexUI" /tmp/t11
 prepare /tmp/t12 project_codexsets.godot
 run_scene "t12 TestCodexSets" /tmp/t12
 
+prepare /tmp/t13 project_codexsetsui.godot
+run_scene "t13 TestCodexSetsUI" /tmp/t13
+
 prepare /tmp/t9 project_datalayer.godot
 run_s "t9 TestDataLayer" /tmp/t9 "res://tests/TestDataLayerRunner.gd"
 

@@ -49,6 +49,12 @@ func _near(a: float, b: float, eps: float = 0.001) -> bool:
 # ---------------------------------------------------------------------------
 
 func _test_ore_tiers() -> void:
+	# 稀有礦綁戰鬥進度（ore_tiers.json 的 unlock_stage）：沒推進就全是 0 權重，
+	# 測到的會是「未解鎖」而不是機率曲線。先把關卡進度拉到全通。
+	var stage := get_node_or_null("/root/StageSystem")
+	if stage != null and stage.has_method("debug_set_progress"):
+		stage.call("debug_set_progress", 60)
+
 	var md := get_node_or_null("/root/MineData")
 	_ok(md != null, "MineData autoload 存在")
 	if md == null:
@@ -124,7 +130,11 @@ func _test_mine_cells() -> void:
 	_ok(md.guaranteed_dirt == 2, "保底 2 格泥土（實際 %d）" % md.guaranteed_dirt)
 	_ok(md.guaranteed_dirt < md.row_width, "保底泥土不會佔滿整列")
 
-	_ok(md.cells.size() == 4, "四種格子類型（實際 %d）" % md.cells.size())
+	# 第 10 批追加三種驚喜方塊（gold_bag／mystery_chest／heart_crystal），
+	# 所以是 4 種基本格 ＋ 3 種驚喜格；基本四種必須仍在。
+	_ok(md.cells.size() == 7, "七種格子類型（實際 %d）" % md.cells.size())
+	for base_id: String in ["dirt", "vein", "hard_rock", "obsidian"]:
+		_ok(md.cell_by_id(base_id) != null, "仍有基本格 %s" % base_id)
 	var total_chance := 0.0
 	for c: Dictionary in md.cells:
 		total_chance += float(c["chance"])

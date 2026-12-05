@@ -166,7 +166,8 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 - 產地規則在 `data/resource_rules.json` 的 `producers`。系統要發資源前呼叫
   `GameManager.add_resource_from(source_id, key, amount)`；越界會 `push_warning`
   並忽略，不會默默寫進背包。
-- **`gold` 只由戰鬥產出**（`domain = battle`）。其他區塊的產物一律不能當錢用，
+- **`gold` 只由戰鬥產出**（`domain = battle`）。唯一例外：礦坑驚喜方塊的
+  金幣袋（`MiningSystem._grant_surprise`，深度越深金額越高）。其他區塊的產物一律不能當錢用，
   只能拿到市集賣（`GameManager.sell_resource()` / `sell_all_sellable()`）。
   離線時的金幣也走同一條路：`GameManager._offline_battle_sweep()` 依關卡掉落表
   推算「離線期間自動掃蕩幾場」，所以離線包裹的 `gold` 一定掛在 `battle` 底下。

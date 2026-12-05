@@ -716,6 +716,80 @@ func get_stat_modifiers() -> Dictionary:
 	return out
 
 
+## 每組套裝的進度（UI 進度條與總覽面板共用這一份計算）。
+## 回傳 [{id,name,desc,category,section_id,have,need,ratio,active,bonus_text,bonus}]。
+## 為什麼不放在 UI：套裝的 have／need 跟 _set_active() 是同一套規則，
+## 放兩份一定會出現「進度條滿了但沒亮」這種對不上的 bug。
+func set_progress() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s: Dictionary in sections:
+		var sid := str(s.get("id", ""))
+		for raw: Variant in (s.get("sets", []) as Array):
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var set_def: Dictionary = raw as Dictionary
+			var pair := _set_have_need(set_def, sid)
+			var need := int(pair.get("need", 0))
+			var have := mini(int(pair.get("have", 0)), need)
+			out.append({
+				"id": str(set_def.get("id", "")),
+				"name": str(set_def.get("name", "")),
+				"desc": str(set_def.get("desc", "")),
+				"category": str(set_def.get("require_category", "")),
+				"domain": str(set_def.get("require_domain", "")),
+				"section_id": sid,
+				"have": have,
+				"need": need,
+				"ratio": 1.0 if need <= 0 else float(have) / float(need),
+				"active": _set_active(set_def.duplicate(true)),
+				"bonus": (set_def.get("bonus", {}) as Dictionary).duplicate(true),
+				"bonus_text": _bonus_text(set_def.get("bonus", {})),
+			})
+	return out
+
+
+## 一組套裝的 (have, need)。need=0 表示條件不是「數量型」（例如 require_ids 已展開）。
+func _set_have_need(set_def: Dictionary, section_id: String) -> Dictionary:
+	var require_ids: Variant = set_def.get("require_ids", [])
+	if typeof(require_ids) == TYPE_ARRAY and not (require_ids as Array).is_empty():
+		var ids := require_ids as Array
+		var got := 0
+		for raw: Variant in ids:
+			if bool(unlocked.get(str(raw), false)):
+				got += 1
+		return {"have": got, "need": ids.size()}
+
+	var domain := str(set_def.get("require_domain", ""))
+	if not domain.is_empty():
+		var prefix := "crop:" if domain == "farm" else ("fish:" if domain == "fish" else "ore:")
+		var total := 0
+		var got2 := 0
+		for e: Dictionary in _gathering_entries():
+			if not str(e.get("id", "")).begins_with(prefix):
+				continue
+			total += 1
+			if bool(e.get("unlocked", false)):
+				got2 += 1
+		return {"have": got2, "need": total}
+
+	var category := str(set_def.get("require_category", ""))
+	if not category.is_empty():
+		var block := category_entries(category)
+		return {
+			"have": int(block.get("unlocked", 0)),
+			"need": maxi(int(set_def.get("min_unlocked", 1)), 1),
+		}
+
+	if bool(set_def.get("require_all_section", false)):
+		var entries := entries_of(section_id)
+		var got3 := 0
+		for e2: Dictionary in entries:
+			if bool(e2.get("unlocked", false)):
+				got3 += 1
+		return {"have": got3, "need": entries.size()}
+	return {"have": 0, "need": 0}
+
+
 func summary_lines() -> Array[String]:
 	var lines: Array[String] = []
 	for set_def: Dictionary in active_sets():
