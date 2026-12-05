@@ -63,6 +63,7 @@ func _ready() -> void:
 	_test_daily()
 	_test_login_and_card()
 	_test_cooking_v2()
+	_test_stir_fry()
 	_test_codex_data()
 	_test_audio()
 	_test_offline_decay()
@@ -426,6 +427,112 @@ func _test_login_and_card() -> void:
 	check("月卡不影響其他資源", int((daily.call("_apply_card", {"ore": 5}) as Dictionary).get("ore", 0)) == 5)
 
 
+
+## 快炒路線：1~5 分鐘、材料消耗高、單位材料 CP 低於慢燉；風格標籤由 JSON 提供。
+func _test_stir_fry() -> void:
+	print("--- 快炒路線 ---")
+	if cook == null:
+		check("CookingSystem 存在", false)
+		return
+	var all_recipes: Dictionary = cook.get("recipes") as Dictionary
+	var quick: Array[String] = []
+	var slow: Array[String] = []
+	for rid: Variant in (cook.get("recipe_order") as Array):
+		var info: Dictionary = cook.call("get_recipe_style", str(rid)) as Dictionary
+		if bool(info.get("quick", false)):
+			quick.append(str(rid))
+		else:
+			slow.append(str(rid))
+	check("快炒 3~4 道", quick.size() >= 3 and quick.size() <= 4, str(quick))
+	check("慢燉仍保留 8 道", slow.size() >= 8, str(slow.size()))
+
+	# 快炒時長 1~5 分鐘、標籤文字正確。
+	var quick_bad := 0
+	for rid: String in quick:
+		var r: Dictionary = cook.call("get_recipe", rid) as Dictionary
+		var secs := float(r.get("duration_seconds", 0.0))
+		if secs < 60.0 or secs > 300.0:
+			quick_bad += 1
+	check("快炒時長 1~5 分鐘", quick_bad == 0, "%d 道超出範圍" % quick_bad)
+	var q_style: Dictionary = cook.call("get_recipe_style", quick[0]) as Dictionary
+	check("快炒標籤文字", str(q_style.get("name", "")).contains("快炒"), str(q_style.get("name", "")))
+	var s_style: Dictionary = cook.call("get_recipe_style", slow[0]) as Dictionary
+	check("慢燉標籤文字", str(s_style.get("name", "")).contains("慢燉"), str(s_style.get("name", "")))
+
+	# CP：單份戰力 / 材料總量，快炒必須低於慢燉最佳（長時高 CP 的設計前提）。
+	var slow_best := 0.0
+	for rid: String in slow:
+		var r: Dictionary = cook.call("get_recipe", rid) as Dictionary
+		var cp := _recipe_cp(r)
+		if cp > slow_best:
+			slow_best = cp
+	var quick_worst := 0.0
+	for rid: String in quick:
+		var r: Dictionary = cook.call("get_recipe", rid) as Dictionary
+		var cp := _recipe_cp(r)
+		if cp > quick_worst:
+			quick_worst = cp
+	check("快炒單位材料 CP 低於慢燉", quick_worst < slow_best,
+		"快炒 %.3f vs 慢燉 %.3f" % [quick_worst, slow_best])
+
+	# 材料真的比較吃重（同戰力下材料量更高）。
+	var jelly: Dictionary = cook.call("get_recipe", "recipe_slime_jelly") as Dictionary
+	var greens: Dictionary = cook.call("get_recipe", "recipe_quick_stirfry_greens") as Dictionary
+	check("快炒材料多於同級練功料理", _recipe_cost_total(greens) > _recipe_cost_total(jelly),
+		"%d > %d" % [_recipe_cost_total(greens), _recipe_cost_total(jelly)])
+
+	# 可實際開煮：材料備齊後能煮、能收、入庫。
+	gm.inventory["crops"] = 9999
+	gm.inventory["fish"] = 9999
+	gm.inventory["ore"] = 9999
+	gm.inventory["meat"] = 9999
+	gm.inventory["leather"] = 9999
+	cook.set("unlocked_recipes", cook.get("recipe_order").duplicate())
+	var start: Dictionary = cook.call("start_cooking", quick[0], -1) as Dictionary
+	check("快炒可以開煮", bool(start.get("ok", false)), str(start.get("reason", "")))
+	if bool(start.get("ok", false)):
+		var idx := int(start.get("slot", -1))
+		var slot: Dictionary = (cook.get("slots") as Array)[idx] as Dictionary
+		slot["finish_at"] = 0.0
+		slot["ready"] = true
+		(cook.get("slots") as Array)[idx] = slot
+		var report: Dictionary = cook.call("collect_slot", idx, true) as Dictionary
+		check("快炒可以收成入庫", bool(report.get("ok", false)), str(report.get("reason", "")))
+
+	# 清空材料：後面的等級／突破測試靠「材料不足」判定，不能吃這裡的殘留。
+	for key: String in ["crops", "fish", "ore", "meat", "leather"]:
+		gm.inventory[key] = 0
+
+
+func _recipe_cost_total(recipe: Dictionary) -> int:
+	var total := 0
+	var cost: Dictionary = recipe.get("cost", {})
+	for key: Variant in cost.keys():
+		total += int(cost[key])
+	return total
+
+
+func _recipe_cp(recipe: Dictionary) -> float:
+	var power := 0.0
+	var gain: Dictionary = recipe.get("base_gain", {})
+	for key: Variant in gain.keys():
+		match str(key):
+			"max_hp":
+				power += float(gain[key]) / 10.0
+			"attack":
+				power += float(gain[key])
+			"crit_rate":
+				power += float(gain[key]) * 100.0
+			"attack_speed":
+				power += float(gain[key]) * 20.0
+			_:
+				pass
+	var cost := _recipe_cost_total(recipe)
+	if cost <= 0:
+		return 0.0
+	return power / float(cost)
+
+
 ## 烹飪 / 農場 v2：8 段時程、愛心幣擴充、加速計價。
 func _test_cooking_v2() -> void:
 	print("--- 烹飪 v2 ---")
@@ -448,13 +555,13 @@ func _test_cooking_v2() -> void:
 		absf(float((td.call("tier_by_id", "t12h") as Dictionary).get("efficiency", 0.0)) - 0.81) < 0.001)
 
 	# 配方 8 個，時長對應 8 段
-	check("配方 8 個", (cook.get("recipes") as Dictionary).size() == 8,
+	check("配方至少 8 道慢燉", (cook.get("recipes") as Dictionary).size() >= 8,
 		str((cook.get("recipes") as Dictionary).size()))
 	var durations: Array[float] = []
 	for rid: String in (cook.get("recipe_order") as Array):
 		var r: Dictionary = cook.call("get_recipe", rid) as Dictionary
 		durations.append(float(r.get("duration_seconds", 0.0)))
-	check("配方時長遞增", durations.size() == 8 and durations[0] < durations[7],
+	check("配方時長遞增", durations.size() >= 8 and durations[0] < durations[7],
 		"%s" % [str(durations)])
 	check("最長配方 12 小時", is_equal_approx(durations[7], 720.0 * 60.0), str(durations[7]))
 

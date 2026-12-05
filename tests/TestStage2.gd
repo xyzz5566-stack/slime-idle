@@ -29,7 +29,7 @@ func _ready() -> void:
 	# 關卡數會隨內容增加，驗「至少 5 關」而不是寫死，避免每次加關卡就誤報。
 	check("stages loaded", stage.get_stage_count() >= 5, str(stage.get_stage_count()))
 	check("stage order", str(stage.get_stage_by_index(0).get("id", "")) == "stage_01_meadow")
-	check("recipes loaded", cooking.recipes.size() == 8, str(cooking.recipes.keys()))
+	check("recipes loaded", cooking.recipes.size() >= 8, str(cooking.recipes.keys()))
 
 	# ---------- 未通關時的進度與解鎖 ----------
 	check("progress score fresh", stage.get_progress_score() == 1, str(stage.get_progress_score()))

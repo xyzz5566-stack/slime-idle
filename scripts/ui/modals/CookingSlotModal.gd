@@ -108,11 +108,39 @@ func _render_picker() -> void:
 		var can := is_unlocked and bool(check.get("ok", false))
 		# 缺料：菜名與時間轉紅字，按鈕禁用（玩家一眼看到是哪一道煮不了）。
 		var name_color := UIStyle.TEXT_DARK if can else (UIStyle.CORAL if is_unlocked else UIStyle.TEXT_MUTED)
-		var info := UIStyle.label(
-			"%s　%s" % [str(recipe.get("name", id)), UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))],
-			26, name_color)
+		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 2)
 		row.add_child(info)
+
+		# 菜名＋風格標籤（快炒（1~5分）／慢燉（長時高CP））。
+		var name_row := HBoxContainer.new()
+		name_row.add_theme_constant_override("separation", 8)
+		info.add_child(name_row)
+		name_row.add_child(UIStyle.label(
+			"%s　%s" % [str(recipe.get("name", id)), UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))],
+			26, name_color))
+		name_row.add_child(_style_tag(id))
+
+		# 材料「現有/需求」，缺料整行紅字（沿用廚房列表規範）。
+		var cost: Dictionary = recipe.get("cost", {})
+		var inv := {}
+		var gm_node := get_node_or_null("/root/GameManager")
+		if gm_node != null:
+			inv = gm_node.get("inventory") as Dictionary
+		var cost_parts: Array[String] = []
+		var short := false
+		for key: Variant in cost.keys():
+			var need := int(cost[key])
+			var have := int(inv.get(str(key), 0))
+			cost_parts.append("%s %d/%d" % [ResourceNames.short(str(key)), have, need])
+			if have < need:
+				short = true
+		if not cost_parts.is_empty():
+			var cost_label := UIStyle.label("　".join(cost_parts), 20,
+				UIStyle.CORAL if (is_unlocked and short) else UIStyle.TEXT_MUTED)
+			cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			info.add_child(cost_label)
 
 		if is_unlocked:
 			var go := UIStyle.button("煮", UIStyle.MINT if can else UIStyle.LOCKED,
@@ -128,6 +156,19 @@ func _render_picker() -> void:
 		list.add_child(row)
 
 	add_secondary_button(_inner, "關閉", func() -> void: pass)
+
+
+## 風格標籤：快炒／慢燉，文字顏色由 data/recipes.json 的 styles 決定。
+func _style_tag(recipe_id: String) -> Control:
+	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary
+	var col := Color(str(style.get("color", "#6ee7b7")))
+	var tag := PanelContainer.new()
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := UIStyle.panel(col.darkened(0.6), 8)
+	box.set_content_margin_all(6.0)
+	tag.add_theme_stylebox_override("panel", box)
+	tag.add_child(UIStyle.label(str(style.get("badge", "慢燉")), 18, col.darkened(0.35)))
+	return tag
 
 
 # ---------------------------------------------------------------------------

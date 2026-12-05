@@ -17,7 +17,8 @@
       "bonus_rewards": {
         "dish": 2
       },
-      "_comment": "最便宜的練功料理：5 分鐘、只吃農作。"
+      "_comment": "最便宜的練功料理：5 分鐘、只吃農作。",
+      "style": "slow"
     },
     {
       "id": "recipe_berry_stew",
@@ -35,7 +36,8 @@
       },
       "bonus_rewards": {
         "dish": 6
-      }
+      },
+      "style": "slow"
     },
     {
       "id": "recipe_iron_cookie",
@@ -54,7 +56,8 @@
       "bonus_rewards": {
         "dish": 14
       },
-      "_comment": "第一個吃礦石的配方，讓挖礦有出口。"
+      "_comment": "第一個吃礦石的配方，讓挖礦有出口。",
+      "style": "slow"
     },
     {
       "id": "recipe_honey_toast",
@@ -74,7 +77,8 @@
       "bonus_rewards": {
         "dish": 30,
         "heart_coins": 1
-      }
+      },
+      "style": "slow"
     },
     {
       "id": "recipe_pumpkin_pie",
@@ -94,7 +98,8 @@
       "bonus_rewards": {
         "dish": 70,
         "heart_coins": 2
-      }
+      },
+      "style": "slow"
     },
     {
       "id": "recipe_deep_sea_soup",
@@ -115,7 +120,8 @@
         "dish": 150,
         "heart_coins": 3
       },
-      "_comment": "純魚礦料理：不吃農作，讓三個產區都有用途。"
+      "_comment": "純魚礦料理：不吃農作，讓三個產區都有用途。",
+      "style": "slow"
     },
     {
       "id": "recipe_royal_feast",
@@ -137,7 +143,8 @@
       "bonus_rewards": {
         "dish": 340,
         "heart_coins": 5
-      }
+      },
+      "style": "slow"
     },
     {
       "id": "recipe_star_dish",
@@ -161,7 +168,88 @@
         "dish": 720,
         "heart_coins": 9
       },
-      "_comment": "最高階：四種產區都要，對應 12 小時的放置取向。"
+      "_comment": "最高階：四種產區都要，對應 12 小時的放置取向。",
+      "style": "slow"
+    },
+    {
+      "id": "recipe_quick_stirfry_greens",
+      "name": "快炒青菜",
+      "unlock_stage": 3,
+      "style": "stir_fry",
+      "minutes": 1,
+      "cost": {
+        "crops": 40,
+        "meat": 10
+      },
+      "base_gain": {
+        "max_hp": 45,
+        "attack": 5
+      },
+      "bonus_rewards": {
+        "dish": 10
+      },
+      "_comment": "快炒：1 分鐘、材料換算 CP 約 0.19，低於慢燉長時配方。"
+    },
+    {
+      "id": "recipe_quick_stirfry_fish",
+      "name": "香煎魚柳",
+      "unlock_stage": 5,
+      "style": "stir_fry",
+      "minutes": 2,
+      "cost": {
+        "fish": 90,
+        "ore": 20
+      },
+      "base_gain": {
+        "max_hp": 110,
+        "attack": 11
+      },
+      "bonus_rewards": {
+        "dish": 22
+      },
+      "_comment": "快炒：2 分鐘、CP 約 0.20。"
+    },
+    {
+      "id": "recipe_quick_stirfry_beef",
+      "name": "鐵板牛肉",
+      "unlock_stage": 7,
+      "style": "stir_fry",
+      "minutes": 3,
+      "cost": {
+        "meat": 80,
+        "leather": 30,
+        "crops": 100
+      },
+      "base_gain": {
+        "max_hp": 200,
+        "attack": 20
+      },
+      "bonus_rewards": {
+        "dish": 40
+      },
+      "_comment": "快炒：3 分鐘、CP 約 0.19，吃戰鬥素材。"
+    },
+    {
+      "id": "recipe_quick_stirfry_feast",
+      "name": "快手海陸拼盤",
+      "icon": "res://assets/icons/cookie.png",
+      "unlock_stage": 9,
+      "style": "stir_fry",
+      "minutes": 5,
+      "cost": {
+        "crops": 180,
+        "fish": 120,
+        "meat": 70,
+        "ore": 40
+      },
+      "base_gain": {
+        "max_hp": 420,
+        "attack": 42
+      },
+      "bonus_rewards": {
+        "dish": 80
+      },
+      "_comment": "快炒最高階：5 分鐘、四產區都吃，CP 約 0.205，仍低於同級慢燉。"
     }
   ],
   "auto": {
@@ -188,7 +276,11 @@
       "recipe_pumpkin_pie",
       "recipe_deep_sea_soup",
       "recipe_royal_feast",
-      "recipe_star_dish"
+      "recipe_star_dish",
+      "recipe_quick_stirfry_greens",
+      "recipe_quick_stirfry_fish",
+      "recipe_quick_stirfry_beef",
+      "recipe_quick_stirfry_feast"
     ]
   },
   "recipe_levels": {
@@ -256,5 +348,18 @@
     ],
     "_shape_bonus_comment": "餵食時額外給的體型成長經驗：base_shape_exp × (1+6%×(等級-1))。",
     "base_shape_exp": 4.0
+  },
+  "styles": {
+    "_comment": "配方風格分兩類：stir_fry 快炒（1~5 分，材料消耗高、單位材料 CP 較低，供即時衝戰力）；slow 慢燉（長時高 CP）。UI 標籤由此讀取，不寫死在程式。",
+    "slow": {
+      "name": "慢燉（長時高CP）",
+      "badge": "慢燉",
+      "color": "#6ee7b7"
+    },
+    "stir_fry": {
+      "name": "快炒（1~5分）",
+      "badge": "快炒",
+      "color": "#ff8a7a"
+    }
   }
 }

@@ -43,6 +43,9 @@ const CYCLE_UNLOCK_COST: int = 50
 var recipes: Dictionary = {}          ## recipe_id -> recipe Dictionary
 var recipe_order: Array[String] = []  ## 保持 JSON 宣告順序，供 UI 列表使用
 
+## 配方風格（快炒／慢燉）顯示資料，一律由 data/recipes.json 的 styles 讀取。
+var recipe_styles: Dictionary = {}
+
 var unlocked_recipes: Array[String] = []
 var slots: Array[Dictionary] = []      ## 每格：{recipe_id, finish_at, ready, cycle, cycle_unlocked, cycle_paused}
 
@@ -247,11 +250,21 @@ func _resolve_game_manager() -> Node:
 func _load_recipes() -> void:
 	recipes.clear()
 	recipe_order.clear()
+	recipe_styles.clear()
 
 	var config: Dictionary = _gm.call("read_json_file", RECIPES_PATH) as Dictionary
 	if config.is_empty():
 		push_error("CookingSystem: 無法載入 %s" % RECIPES_PATH)
 		return
+
+	var styles: Variant = config.get("styles", {})
+	if typeof(styles) == TYPE_DICTIONARY:
+		for key: Variant in (styles as Dictionary).keys():
+			if str(key).begins_with("_"):
+				continue
+			var row: Variant = (styles as Dictionary)[key]
+			if typeof(row) == TYPE_DICTIONARY:
+				recipe_styles[str(key)] = (row as Dictionary).duplicate(true)
 
 	# 格數與價格表統一由 TimerData（data/timers.json）提供，避免兩份設定打架。
 	var timer_data := get_node_or_null("/root/TimerData")
@@ -281,7 +294,17 @@ func _load_recipes() -> void:
 		# 時程：配方只寫 tier（例如 t1h），實際秒數與效率由 TimerData 決定。
 		var entry: Dictionary = recipe.duplicate(true)
 		var tier_id := str(entry.get("tier", ""))
-		if tier_id.is_empty():
+		var quick_minutes := float(entry.get("minutes", 0.0))
+		if quick_minutes > 0.0:
+			# 快炒：配方直接寫分鐘數（1~5 分），效率仍由 TimerData 依最接近時程換算。
+			var timer_ref := get_node_or_null("/root/TimerData")
+			var eff := 1.0
+			if timer_ref != null:
+				var near: Dictionary = timer_ref.call("tier_for_minutes", quick_minutes) as Dictionary
+				eff = float(near.get("efficiency", 1.0))
+			entry["duration_seconds"] = maxf(1.0, quick_minutes * 60.0)
+			entry["efficiency"] = eff
+		elif tier_id.is_empty():
 			# 舊格式相容：直接寫 duration_seconds 的配方照舊。
 			entry["duration_seconds"] = maxf(1.0, _number(entry, "duration_seconds", 60.0))
 		else:
@@ -779,6 +802,31 @@ func get_recipe(recipe_id: String) -> Dictionary:
 	if typeof(recipe) != TYPE_DICTIONARY:
 		return {}
 	return (recipe as Dictionary).duplicate(true)
+
+
+## 配方風格 id：快炒 = stir_fry、慢燉 = slow（舊配方沒寫就視為慢燉）。
+func get_recipe_style_id(recipe_id: String) -> String:
+	var recipe: Variant = recipes.get(recipe_id, {})
+	if typeof(recipe) != TYPE_DICTIONARY:
+		return ""
+	var style := str((recipe as Dictionary).get("style", "slow"))
+	return style if recipe_styles.has(style) else "slow"
+
+
+## 給 UI 用的風格資訊：名稱（快炒（1~5分）／慢燉（長時高CP））、短標籤與顏色。
+func get_recipe_style(recipe_id: String) -> Dictionary:
+	var style_id := get_recipe_style_id(recipe_id)
+	var row: Variant = recipe_styles.get(style_id, {})
+	var info: Dictionary = (row as Dictionary).duplicate(true) if typeof(row) == TYPE_DICTIONARY else {}
+	info["id"] = style_id
+	if not info.has("name"):
+		info["name"] = "慢燉（長時高CP）" if style_id == "slow" else "快炒（1~5分）"
+	if not info.has("badge"):
+		info["badge"] = "慢燉" if style_id == "slow" else "快炒"
+	if not info.has("color"):
+		info["color"] = "#6ee7b7" if style_id == "slow" else "#ff8a7a"
+	info["quick"] = style_id != "slow"
+	return info
 
 
 func is_unlocked(recipe_id: String) -> bool:

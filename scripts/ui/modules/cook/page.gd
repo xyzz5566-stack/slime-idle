@@ -628,7 +628,12 @@ func _build_recipe_card(
 	info.add_theme_constant_override("separation", 4)
 	row.add_child(info)
 
-	info.add_child(UIStyle.label(str(recipe.get("name", recipe_id)), 30, UIStyle.TEXT_LIGHT))
+	# 名稱 + 風格標籤（快炒（1~5分）／慢燉（長時高CP）），玩家不用自己算時長就知道取向。
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	info.add_child(name_row)
+	name_row.add_child(UIStyle.label(str(recipe.get("name", recipe_id)), 30, UIStyle.TEXT_LIGHT))
+	name_row.add_child(_style_tag(recipe_id))
 
 	var duration := float(recipe.get("duration_seconds", 0.0))
 	var cost: Dictionary = recipe.get("cost", {})
@@ -649,6 +654,9 @@ func _build_recipe_card(
 		UIStyle.fmt_clock(duration),
 		("　".join(cost_parts) if not cost_parts.is_empty() else "無需材料"),
 	]
+	var style := _cooking.call("get_recipe_style", recipe_id) as Dictionary
+	if bool(style.get("quick", false)):
+		detail_text = "%s　·　材料消耗高、CP 略低" % detail_text
 	var made := int(_cooking.call("get_cooked_count", recipe_id)) if _cooking.has_method("get_cooked_count") else 0
 	if made > 0:
 		detail_text += "　·　已做 %d 份" % made
@@ -750,6 +758,22 @@ func _build_recipe_card(
 
 ## 「推薦」小標籤：貼在卡片右上角。
 ## 用 Control 疊上去而不是塞進 HBox，才不會把右邊那顆烹飪鍵往下擠。
+## 風格標籤：快炒／慢燉。文字與顏色都來自 data/recipes.json 的 styles，
+## UI 不寫死，改平衡表就同步列表與彈窗。
+func _style_tag(recipe_id: String) -> Control:
+	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary
+	var col := Color(str(style.get("color", "#6ee7b7")))
+	var tag := PanelContainer.new()
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := UIStyle.panel(col.darkened(0.3), 10)
+	box.set_content_margin_all(8.0)
+	tag.add_theme_stylebox_override("panel", box)
+	var label := UIStyle.label(str(style.get("name", "慢燉")), 20, col.lightened(0.35))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_child(label)
+	return tag
+
+
 func _recommend_badge() -> Control:
 	var wrap := Control.new()
 	wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
