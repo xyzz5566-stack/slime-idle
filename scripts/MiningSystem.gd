@@ -606,10 +606,14 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 
 	var hours := minf(elapsed_seconds / 3600.0, auto_cap_hours)
 	var out: Dictionary = {}
+	# 圖鑑套裝的產出加成：離線也要吃，否則「掛機」反而比手動少。
+	var codex_mult := 1.0
+	if _gm != null and _gm.has_method("codex_yield_mult"):
+		codex_mult = float(_gm.call("codex_yield_mult", "mine"))
 	for key: Variant in rate.keys():
 		var amount := int(floor(float(rate[key]) * hours))
 		if amount > 0:
-			out[str(key)] = amount
+			out[str(key)] = int(round(float(amount) * codex_mult))
 	return out
 
 

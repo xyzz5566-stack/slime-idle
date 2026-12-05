@@ -668,7 +668,17 @@ func _set_active(set_def: Dictionary) -> bool:
 				got += 1
 		return total > 0 and got >= total
 
-	# 3) 整段全收集（例如「料理大師」= 全部食譜）
+	# 3) 分類門檻：四大圖鑑（魚／礦／料理／種子）各自收滿 N 條
+	# min_unlocked 用「現查條目數」判定，新增內容時門檻自動跟著走，
+	# 不會出現「資料加了、套裝差一項」這種沉默的壞掉。
+	var category := str(set_def.get("require_category", ""))
+	if not category.is_empty():
+		var min_unlocked := int(set_def.get("min_unlocked", 0))
+		var block := category_entries(category)
+		var need := maxi(min_unlocked, 1)
+		return int(block.get("unlocked", 0)) >= need
+
+	# 4) 整段全收集（例如「料理大師」= 全部食譜）
 	if bool(set_def.get("require_all_section", false)):
 		var section_id := str(set_def.get("_section_id", ""))
 		if section_id.is_empty():

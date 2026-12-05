@@ -79,6 +79,9 @@ run_scene "t10 TestTutorial" /tmp/t10
 prepare /tmp/t11 project_codexui.godot
 run_scene "t11 TestCodexUI" /tmp/t11
 
+prepare /tmp/t12 project_codexsets.godot
+run_scene "t12 TestCodexSets" /tmp/t12
+
 prepare /tmp/t9 project_datalayer.godot
 run_s "t9 TestDataLayer" /tmp/t9 "res://tests/TestDataLayerRunner.gd"
 

@@ -1094,10 +1094,14 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	var hourly := get_hourly_output()
 	var hours := minf(elapsed_seconds / 3600.0, collect_cap_hours)
 	var out: Dictionary = {}
+	# 圖鑑套裝的產出加成：離線也要吃，否則「掛機」反而比手動少。
+	var codex_mult := 1.0
+	if _gm != null and _gm.has_method("codex_yield_mult"):
+		codex_mult = float(_gm.call("codex_yield_mult", "farm"))
 	for key: Variant in hourly.keys():
 		var amount := int(floor(float(hourly[key]) * hours))
 		if amount > 0:
-			out[str(key)] = amount
+			out[str(key)] = int(round(float(amount) * codex_mult))
 
 	# 佃農自動耕作：額外作物（虛擬農地，不佔玩家手動農地）。
 	# 自動作業分級只擋「自動」那一段：上面的建築被動產出免費版照給，
@@ -1109,7 +1113,7 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	for key: Variant in auto_rate.keys():
 		var amount := int(floor(float(auto_rate[key]) * auto_hours))
 		if amount > 0:
-			out[str(key)] = int(out.get(str(key), 0)) + amount
+			out[str(key)] = int(out.get(str(key), 0)) + int(round(float(amount) * codex_mult))
 	return out
 
 

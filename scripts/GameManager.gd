@@ -1004,6 +1004,21 @@ func get_player_combat_stats() -> Dictionary:
 	}
 
 
+## 圖鑑套裝的掛機產出倍率（farm／fish／mine）。
+## 為什麼要在離線結算也吃：手動收成走各系統自己的 get_x_yield_mult，
+## 離線走 process_offline_time；只加手動那條會變成「掛著反而變少」，
+## 玩家一覺醒來發現加成不見了。三個系統共用這一個入口，避免各寫一份。
+func codex_yield_mult(domain: String) -> float:
+	if domain.is_empty():
+		return 1.0
+	var codex := get_node_or_null("/root/CodexSystem")
+	if codex == null or not codex.has_method("get_stat_modifiers"):
+		return 1.0
+	var mods: Dictionary = codex.call("get_stat_modifiers") as Dictionary
+	var pct := _read_number(mods, domain + "_yield_percent", 0.0)
+	return 1.0 + maxf(0.0, pct)
+
+
 ## 供 UI 顯示「本週/本次有哪些永久加成」的拆解（不含百分比後段，夠用）。
 func get_permanent_bonus_breakdown() -> Dictionary:
 	var mining := get_node_or_null("/root/MiningSystem")

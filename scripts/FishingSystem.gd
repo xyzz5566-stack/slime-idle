@@ -1476,6 +1476,10 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	_refill(elapsed_seconds)
 
 	var out: Dictionary = {}
+	# 圖鑑套裝的產出加成：離線也要吃，否則「掛機」反而比手動少。
+	var codex_mult := 1.0
+	if _gm != null and _gm.has_method("codex_yield_mult"):
+		codex_mult = float(_gm.call("codex_yield_mult", "fish"))
 	# 自動作業分級：離線套用與否由 privilege 決定（免費版預設仍給基礎產出）。
 	if auto_enabled and _offline_auto_allowed():
 		var rate := get_auto_rate_per_hour()
@@ -1483,7 +1487,7 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 		for key: Variant in rate.keys():
 			var amount := int(floor(float(rate[key]) * hours))
 			if amount > 0:
-				out[str(key)] = amount
+				out[str(key)] = int(round(float(amount) * codex_mult))
 	return out
 
 

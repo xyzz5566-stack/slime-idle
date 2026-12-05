@@ -11,12 +11,16 @@
           "id": "set_all_jobs",
           "name": "全職制霸",
           "desc": "集齊全部 3 個轉職職業",
-          "require_ids": ["job:knight", "job:mage", "job:artisan"],
+          "require_ids": [
+            "job:knight",
+            "job:mage",
+            "job:artisan"
+          ],
           "bonus": {
             "attack_percent": 0.05,
             "max_hp_percent": 0.05,
             "defense_percent": 0.05,
-            "battle_exp_percent": 0.10
+            "battle_exp_percent": 0.1
           }
         }
       ]
@@ -32,22 +36,40 @@
           "id": "set_knight_mastery",
           "name": "職業專精・騎士",
           "desc": "旋轉盾牌、反傷震波、嗜血重斬皆曾達 Lv.5",
-          "require_ids": ["skill:spinning_shield:5", "skill:thorns_nova:5", "skill:vampiric_cleave:5"],
-          "bonus": {"max_hp_percent": 0.03}
+          "require_ids": [
+            "skill:spinning_shield:5",
+            "skill:thorns_nova:5",
+            "skill:vampiric_cleave:5"
+          ],
+          "bonus": {
+            "max_hp_percent": 0.03
+          }
         },
         {
           "id": "set_mage_mastery",
           "name": "職業專精・法師",
           "desc": "連鎖閃電、極寒冰環、爆裂火球皆曾達 Lv.5",
-          "require_ids": ["skill:chain_lightning:5", "skill:frost_nova:5", "skill:explosive_fireball:5"],
-          "bonus": {"attack_percent": 0.03}
+          "require_ids": [
+            "skill:chain_lightning:5",
+            "skill:frost_nova:5",
+            "skill:explosive_fireball:5"
+          ],
+          "bonus": {
+            "attack_percent": 0.03
+          }
         },
         {
           "id": "set_artisan_mastery",
           "name": "職業專精・工匠",
           "desc": "自動小砲台、定時炸彈投擲、煉金賞金光環皆曾達 Lv.5",
-          "require_ids": ["skill:auto_turret:5", "skill:time_bomb:5", "skill:alchemy_bounty:5"],
-          "bonus": {"battle_loot_percent": 0.03}
+          "require_ids": [
+            "skill:auto_turret:5",
+            "skill:time_bomb:5",
+            "skill:alchemy_bounty:5"
+          ],
+          "bonus": {
+            "battle_loot_percent": 0.03
+          }
         }
       ]
     },
@@ -61,7 +83,30 @@
           "name": "料理大師",
           "desc": "集齊全部料理食譜",
           "require_all_section": true,
-          "bonus": {"cooking_gain_percent": 0.05}
+          "bonus": {
+            "cooking_gain_percent": 0.05
+          }
+        },
+        {
+          "id": "set_recipe_tier1",
+          "name": "見習廚師",
+          "desc": "圖鑑收錄 5 道食譜",
+          "require_category": "recipe",
+          "min_unlocked": 5,
+          "bonus": {
+            "cooking_gain_percent": 0.03
+          }
+        },
+        {
+          "id": "set_recipe_tier2",
+          "name": "宴會主廚",
+          "desc": "圖鑑收錄 8 道食譜",
+          "require_category": "recipe",
+          "min_unlocked": 8,
+          "bonus": {
+            "attack_percent": 0.02,
+            "max_hp_percent": 0.02
+          }
         }
       ]
     },
@@ -69,43 +114,151 @@
       "id": "gathering",
       "name": "採集與魚礦",
       "_comment": "作物／魚／礦由各系統資料檔自動生成；獎勵依稀有度。",
-      "rarity_rewards": {"N": 5, "R": 8, "SR": 12, "SSR": 15, "UR": 20},
+      "rarity_rewards": {
+        "N": 5,
+        "R": 8,
+        "SR": 12,
+        "SSR": 15,
+        "UR": 20
+      },
       "sets": [
         {
           "id": "set_farm_complete",
           "name": "生態全圖鑑・農場",
           "desc": "所有作物皆曾收成",
           "require_domain": "farm",
-          "bonus": {"farm_yield_percent": 0.05}
+          "bonus": {
+            "farm_yield_percent": 0.05
+          }
         },
         {
           "id": "set_fish_complete",
           "name": "生態全圖鑑・漁場",
           "desc": "所有魚種皆曾釣獲",
           "require_domain": "fish",
-          "bonus": {"fish_yield_percent": 0.05}
+          "bonus": {
+            "fish_yield_percent": 0.05
+          }
         },
         {
           "id": "set_mine_complete",
           "name": "生態全圖鑑・礦場",
           "desc": "所有礦石皆曾挖出",
           "require_domain": "mine",
-          "bonus": {"mine_yield_percent": 0.05}
+          "bonus": {
+            "mine_yield_percent": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": "fish",
+      "name": "魚類圖鑑",
+      "_comment": "四大圖鑑套裝：魚類。條件用 require_category＋min_unlocked，數量現查不寫死。",
+      "sets": [
+        {
+          "id": "set_fish_tier1",
+          "name": "漁場見習",
+          "desc": "圖鑑收錄 3 種魚",
+          "require_category": "fish",
+          "min_unlocked": 3,
+          "bonus": {
+            "attack_percent": 0.02
+          }
+        },
+        {
+          "id": "set_fish_tier2",
+          "name": "漁場老手",
+          "desc": "圖鑑收錄 5 種魚",
+          "require_category": "fish",
+          "min_unlocked": 5,
+          "bonus": {
+            "max_hp_percent": 0.02,
+            "fish_yield_percent": 0.03
+          }
+        }
+      ]
+    },
+    {
+      "id": "ore",
+      "name": "礦石圖鑑",
+      "_comment": "四大圖鑑套裝：礦石。",
+      "sets": [
+        {
+          "id": "set_ore_tier1",
+          "name": "礦工入門",
+          "desc": "圖鑑收錄 2 種礦石",
+          "require_category": "ore",
+          "min_unlocked": 2,
+          "bonus": {
+            "attack_percent": 0.02
+          }
+        },
+        {
+          "id": "set_ore_tier2",
+          "name": "礦脈專家",
+          "desc": "圖鑑收錄 4 種礦石",
+          "require_category": "ore",
+          "min_unlocked": 4,
+          "bonus": {
+            "max_hp_percent": 0.02,
+            "mine_yield_percent": 0.03
+          }
+        }
+      ]
+    },
+    {
+      "id": "seed",
+      "name": "種子圖鑑",
+      "_comment": "四大圖鑑套裝：農作種子。",
+      "sets": [
+        {
+          "id": "set_seed_tier1",
+          "name": "育苗新手",
+          "desc": "圖鑑收錄 3 種種子",
+          "require_category": "seed",
+          "min_unlocked": 3,
+          "bonus": {
+            "farm_yield_percent": 0.03
+          }
+        },
+        {
+          "id": "set_seed_tier2",
+          "name": "田園大師",
+          "desc": "圖鑑收錄 6 種種子",
+          "require_category": "seed",
+          "min_unlocked": 6,
+          "bonus": {
+            "max_hp_percent": 0.02,
+            "farm_yield_percent": 0.03
+          }
         }
       ]
     }
   ],
   "_rarity_comment": "作物／礦石的稀有度對照：tier 越後面越稀有；魚用 fishing.json 的 rarity。",
   "crop_rarity": {
-    "wheat": "N", "carrot": "N", "berry": "R", "pumpkin": "R",
-    "golden_melon": "SR", "starfruit": "SR", "moonflower": "SSR",
+    "wheat": "N",
+    "carrot": "N",
+    "berry": "R",
+    "pumpkin": "R",
+    "golden_melon": "SR",
+    "starfruit": "SR",
+    "moonflower": "SSR",
     "world_tree_fruit": "UR"
   },
   "ore_rarity": {
-    "coal": "N", "iron": "R", "gold_ore": "SR", "diamond": "SSR",
-    "mithril": "SSR", "stardust": "UR"
+    "coal": "N",
+    "iron": "R",
+    "gold_ore": "SR",
+    "diamond": "SSR",
+    "mithril": "SSR",
+    "stardust": "UR"
   },
   "fish_rarity": {
-    "common": "N", "uncommon": "R", "rare": "SR", "legendary": "UR"
+    "common": "N",
+    "uncommon": "R",
+    "rare": "SR",
+    "legendary": "UR"
   }
 }
