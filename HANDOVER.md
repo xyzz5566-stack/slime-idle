@@ -1,3 +1,56 @@
+# 交接（最後更新：2026-12-05 第 31 批後）
+
+## 第 31 批（2026-12-05）：挖礦進度解鎖＋驚喜方塊
+
+- **稀有礦綁戰鬥進度**：`data/ore_tiers.json` 每階新增 `unlock_stage`
+  （金礦 3、紫晶 2、秘銀 7、星塵 9）。`MineData.tier_weights()` 依
+  `StageSystem.highest_cleared + 1` 過濾，未達門檻權重為 0（不會出現在礦層）。
+  新增 `get_cleared_stages()` / `is_tier_unlocked()` / `locked_tiers()`。
+- **`?` 彈窗**：`MiningHelpModal` 新增「稀有礦解鎖門檻」區塊，逐列顯示
+  已解鎖／需通關第 N 關，並印出目前通關數；另加驚喜方塊說明。
+- **驚喜方塊**：`data/mine_cells.json` 新增 `gold_bag`(3%)／`mystery_chest`(2.5%)
+  ／`heart_crystal`(1.5%)，`special` 欄位標記、`yield:false`。
+  - 金幣袋：`40 + depth*0.6` × 0.8~1.4 金幣。
+  - 神秘寶箱：45% 高階種子 ×2（取家園已解鎖最高階）、35% 加速券（+10 分鐘）、
+    其餘礦坑能量 +5；沒有家園系統時退回能量。
+  - 愛心結晶：1~2 愛心幣。
+  - 挖開／炸彈／鑽頭都會結算，回傳 `surprise` 或 `surprises` 給 UI 飄字；
+    `MineGrid` 在格子上畫 $／？／♥ 符號。
+- **跨系統**：`resource_rules.json` 允許 mining 產 gold／heart_coins／speed_ticket
+  （僅驚喜方塊；`OfflineRewardPopup._allowed()` 仍擋非戰鬥的金幣離線結算）。
+  新增資源 `speed_ticket`（meta），取得時立即把烹飪與農作的進行中計時各推 10 分鐘
+  （`CookingSystem.apply_speed_boost` / `HomesteadSystem.apply_speed_boost`）。
+
+## 第 30 批（2026-12-05）：單格循環排程＋離線彈窗去重＋缺料紅字
+
+- 烹飪格／農田「循環」開關：50 心永久解鎖（`CYCLE_UNLOCK_COST`），
+  完成自動入庫並重煮／補種 1 顆同款種子，缺料或缺種自動暫停並在按鈕顯示
+  紅字「缺料暫停／缺種暫停」。狀態存進各自存檔 section
+  （`cycle` / `cycle_unlocked` / `cycle_paused`）。
+- 離線彈窗：`UIRoot._offline_popup_checked` 一次性鎖＋`show_offline_reward()`
+  去重；`_on_offline_rewards` 在啟動階段直接略過。`GameManager` 未滿
+  `offline_min_seconds_to_show` 或全無產出時不建立報告（靜默）。
+- 選菜／選種彈窗缺料紅字並禁用按鈕；烹飪加速後直接入庫＋金色飄字；
+  配方列材料改「現有/需求」，缺料整行紅字。
+
+## 第 29 批（2026-12-05）：掃蕩防呆、魚叉階梯價、烹飪格數修正
+
+- 掃蕩無體力：先檢查，不足就關結算彈窗並顯示紅色飄字「戰鬥體力不足」。
+- 魚叉愛心幣階梯價 20/40/70/110/160，第 6 次起每次 +60（`RefillShop`）。
+- `CookingSystem._restore_from_save()` 改為先還原 `slot_bought` 再
+  `_rebuild_slots()`，修掉「9/9 格但第 4~9 格未擴充」。
+
+## 部署狀態
+
+- GitHub Actions `.github/workflows/deploy-web.yml` 於 push main 時雲端匯出
+  並發佈 `gh-pages`。容器內**禁止**任何 godot export（記憶體上限）。
+- push 需要用 inline 帶 PAT 的網址：`git push https://<PAT>@github.com/...`，
+  不要改 remote（容器內沒憑證會回 could not read Username）。
+- 最近 commit：`856ee36`（挖礦）、`6dc3566`（AGENTS.md 省 token 規範）。
+- 測試指令：`/tmp/sync.sh <project_xxx.godot>` 後
+  `tools/Godot_v4.5-stable_linux.x86_64 --headless --path /tmp/ui4`；
+  若 `/tmp/ui4` 已消失需重建（cp scripts/data/scenes/assets/tests 後跑一次 `--import`）。
+
 # 交接（最後更新：2026-12-04 第 28 批後）
 
 ## 規範
