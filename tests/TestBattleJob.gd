@@ -371,6 +371,9 @@ func _test_ui() -> void:
 	await get_tree().process_frame
 
 	check("UIRoot 有 show_battle_view", ui.has_method("show_battle_view"))
+	# 掃蕩無體力防呆：這兩個入口是「關彈窗 + 中央紅字」的必要條件。
+	check("UIRoot 有 dismiss_result_modal", ui.has_method("dismiss_result_modal"))
+	check("UIRoot 有 show_center_warning", ui.has_method("show_center_warning"))
 	var stage_page: Control = (ui.get("pages") as Dictionary).get("stage", null) as Control
 	check("戰鬥頁存在", stage_page != null)
 	check("戰鬥頁有 _play_battle", stage_page != null and stage_page.has_method("_play_battle"))

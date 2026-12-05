@@ -194,18 +194,21 @@ func _test_refill_ladder() -> void:
 		check("MiningSystem/FishingSystem 存在", false)
 		return
 
-	# 純定價表：前 5 次金幣，6～10 次 20 心，11 次起 30 心。
+	# 純定價表：前 5 次金幣；第 6 次起愛心幣階梯 20/40/70/110/160，之後每次 +60。
 	var gold := [500, 800, 1200, 1800, 2500]
 	for i in range(5):
 		var p: Dictionary = RefillShop.price_for(i)
 		check("第 %d 次是金幣 %d" % [i + 1, gold[i]],
 			str(p.get("currency", "")) == "gold" and int(p.get("amount", 0)) == gold[i], str(p))
+	var hearts := [20, 40, 70, 110, 160]
 	for i in range(5, 10):
 		var p: Dictionary = RefillShop.price_for(i)
-		check("第 %d 次是 20 愛心" % [i + 1],
-			str(p.get("currency", "")) == "heart_coins" and int(p.get("amount", 0)) == 20, str(p))
-	var late: Dictionary = RefillShop.price_for(10)
-	check("第 11 次起 30 愛心", int(late.get("amount", 0)) == 30, str(late))
+		check("第 %d 次是 %d 愛心" % [i + 1, hearts[i - 5]],
+			str(p.get("currency", "")) == "heart_coins" and int(p.get("amount", 0)) == hearts[i - 5], str(p))
+	var late6: Dictionary = RefillShop.price_for(10)
+	check("第 11 次是 220 愛心", int(late6.get("amount", 0)) == 220, str(late6))
+	var late7: Dictionary = RefillShop.price_for(11)
+	check("第 12 次是 280 愛心", int(late7.get("amount", 0)) == 280, str(late7))
 
 	check("金幣還剩 5 次", RefillShop.gold_left(0) == 5, str(RefillShop.gold_left(0)))
 	check("買 3 次後剩 2 次", RefillShop.gold_left(3) == 2, str(RefillShop.gold_left(3)))

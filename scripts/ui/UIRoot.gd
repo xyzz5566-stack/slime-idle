@@ -794,6 +794,22 @@ func show_toast(text: String, duration: float = 1.8) -> void:
 	_toast_timer = duration
 
 
+## 關掉目前的戰鬥結算彈窗（掃蕩體力不足時用）。
+## 只關 BattleResultModal，不能整層清空——離線獎勵等彈窗不該被牽連。
+func dismiss_result_modal() -> void:
+	if _modal_layer == null:
+		return
+	for child: Node in _modal_layer.get_children():
+		if child is BattleResultModal:
+			child.queue_free()
+
+
+## 畫面中央的紅色警示飄字（比 toast 更難忽略，且不會被彈窗蓋住）。
+func show_center_warning(text: String) -> void:
+	var center := Vector2(get_viewport_rect().size * 0.5)
+	FloatText.spawn(self, center, text, UIStyle.CORAL, 46, 120.0, 1.4)
+
+
 func show_battle_result(
 	title: String,
 	lines: Array,

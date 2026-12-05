@@ -578,10 +578,22 @@ func _sync_selection_to_progress() -> void:
 func _on_grind_pressed(stage_id: String) -> void:
 	if _busy:
 		return
+	# 先擋體力：不足時掃蕩會回「runs=0、wins=0」的空結果，
+	# 結算彈窗就變成「勝利 0 場」——那不是資訊，是雜訊。
+	# 這裡直接擋掉並在畫面中央飄紅字，玩家一眼就知道是體力問題。
+	if _battle != null and _battle.has_method("has_battle_energy") \
+			and not bool(_battle.call("has_battle_energy")):
+		_dismiss_result_modal_and_warn("戰鬥體力不足")
+		return
 	_busy = true
 
 	var summary: Dictionary = _battle.call("grind_stage", stage_id, 5) as Dictionary
 	_busy = false
+
+	# 掃蕩中途把體力耗光：同樣不顯示「勝利 0 場」。
+	if int(summary.get("runs", 0)) == 0:
+		_dismiss_result_modal_and_warn("戰鬥體力不足")
+		return
 
 	if not bool(summary.get("ok", true)):
 		var reason := str(summary.get("reason", "掃蕩失敗"))
@@ -634,6 +646,19 @@ func _on_grind_pressed(stage_id: String) -> void:
 		"掃蕩完成！連續碾壓 %d 場" % runs, lines, "win",
 		"繼續掃蕩", Callable(self, "_on_grind_pressed").bind(stage_id)
 	)
+	_refresh()
+
+
+## 關掉目前的結算彈窗，並在畫面中央飄一行紅字。
+## 掃蕩是從結算彈窗的「繼續掃蕩」按的，所以一定要先關掉那個彈窗，
+## 否則玩家看到的還是「上一場勝利」的舊資訊，飄字也會被彈窗蓋住。
+func _dismiss_result_modal_and_warn(text: String) -> void:
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell != null and shell.has_method("dismiss_result_modal"):
+		shell.call("dismiss_result_modal")
+		shell.call("show_center_warning", text)
+	else:
+		toast(text)
 	_refresh()
 
 

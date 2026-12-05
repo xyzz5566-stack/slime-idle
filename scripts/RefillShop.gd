@@ -7,17 +7,17 @@ extends RefCounted
 ## 挖礦（鎬子能量）與漁場（魚叉）共用同一套階梯，避免兩邊各自寫一份
 ## 之後價格不同步。純函式，不碰存檔、不碰節點。
 ##
-## 規則（owner 2026-12-04 定案）：
+## 規則（owner 2026-12-05 定案）：
 ##   每天前 5 次用金幣：500 / 800 / 1200 / 1800 / 2500
-##   第 6～10 次：20 愛心幣
-##   第 11 次起：30 愛心幣
-##   每次固定補充 refill_amount（預設 10）
+##   第 6 次起改用愛心幣，階梯遞增：
+##     20 / 40 / 70 / 110 / 160，之後每次 +60（220 / 280 / ...）
+##   每日午夜重置。每次固定補充 refill_amount（預設 10）
 ## ============================================================================
 
 const GOLD_PRICES: Array[int] = [500, 800, 1200, 1800, 2500]
-const HEART_LOW: int = 20
-const HEART_HIGH: int = 30
-const HEART_LOW_UNTIL: int = 10
+## 愛心幣前 5 階（第 6～10 次購買）與之後每階的固定增量。
+const HEART_STEPS: Array[int] = [20, 40, 70, 110, 160]
+const HEART_STEP_INC: int = 60
 
 
 ## bought_today：今天已經買過幾次（0 起算）。
@@ -26,9 +26,13 @@ static func price_for(bought_today: int) -> Dictionary:
 	var n := maxi(0, bought_today)
 	if n < GOLD_PRICES.size():
 		return {"currency": "gold", "amount": GOLD_PRICES[n]}
-	if n < HEART_LOW_UNTIL:
-		return {"currency": "heart_coins", "amount": HEART_LOW}
-	return {"currency": "heart_coins", "amount": HEART_HIGH}
+	var h := n - GOLD_PRICES.size()
+	if h < HEART_STEPS.size():
+		return {"currency": "heart_coins", "amount": HEART_STEPS[h]}
+	return {
+		"currency": "heart_coins",
+		"amount": HEART_STEPS[HEART_STEPS.size() - 1] + HEART_STEP_INC * (h - HEART_STEPS.size() + 1),
+	}
 
 
 ## 今天還能用金幣買幾次（0～5）。
