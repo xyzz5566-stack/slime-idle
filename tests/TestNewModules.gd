@@ -616,13 +616,38 @@ func _test_fishing() -> void:
 		str((fish.get("fish_types") as Array).size()))
 	check("魚叉上限 20", int(fish.call("get_spear_max")) == 20,
 		str(fish.call("get_spear_max")))
-	check("魚網上限 8", int(fish.call("get_net_max")) == 8,
+	# 漁網上限 +50%：8 → 12 張。
+	check("魚網上限 12", int(fish.call("get_net_max")) == 12,
 		str(fish.call("get_net_max")))
+
+	# ---------- 漁網補充定價（金幣 3 次 → 愛心幣階梯） ----------
+	check("漁網補充每次 6 張", int(fish.get("net_refill_amount")) == 6,
+		str(fish.get("net_refill_amount")))
+	var net_gold := [1500, 3000, 5000]
+	for i in range(3):
+		var np: Dictionary = RefillShop.net_price_for(i)
+		check("漁網第 %d 次金幣 %d" % [i + 1, net_gold[i]],
+			str(np.get("currency", "")) == "gold" and int(np.get("amount", 0)) == net_gold[i], str(np))
+	var net_heart := [30, 60, 100, 150]
+	for i in range(4):
+		var np2: Dictionary = RefillShop.net_price_for(3 + i)
+		check("漁網第 %d 次愛心 %d" % [4 + i, net_heart[i]],
+			str(np2.get("currency", "")) == "heart_coins" and int(np2.get("amount", 0)) == net_heart[i], str(np2))
+	check("漁網第 8 次 210 愛心", int(RefillShop.net_price_for(7).get("amount", 0)) == 210,
+		str(RefillShop.net_price_for(7)))
+	check("漁網金幣剩 3 次", RefillShop.net_gold_left(0) == 3, str(RefillShop.net_gold_left(0)))
+
+	# 道具改一次性永久升級 + 金幣價。
+	check("道具貨幣是金幣", str(fish.get("item_currency")) == "gold", str(fish.get("item_currency")))
+	for pair in [["wide_hook", 3000], ["wide_net", 5000], ["spare_spear", 8000], ["spare_net", 12000]]:
+		var def: Dictionary = fish.call("get_item_def", str(pair[0])) as Dictionary
+		check("%s 是金幣 %d" % [str(pair[0]), int(pair[1])],
+			int(def.get("price", 0)) == int(pair[1]) and int(def.get("max_stack", 0)) == 1, str(def))
 	check("1.5 小時回滿魚叉",
 		absf(float(fish.call("_spear_per_second")) * 3600.0 * 1.5 - 20.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
 	check("8 小時回滿魚網",
-		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 8.0) < 0.01,
+		absf(float(fish.call("_net_per_second")) * 3600.0 * 8.0 - 12.0) < 0.01,
 		"%.6f/s" % float(fish.call("_net_per_second")))
 	# 回滿倒數：玩家在意「下一支還差幾秒」，不是整池回滿要多久。
 	fish.set("spear_count", 19.0)

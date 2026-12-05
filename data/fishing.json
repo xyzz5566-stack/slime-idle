@@ -1,10 +1,10 @@
 {
   "_comment": "釣魚 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。魚叉 20 支、1.5 小時回滿（每 4.5 分 1 支）；魚網 8 張、8 小時回滿。",
+    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。魚叉 20 支、1.5 小時回滿（每 4.5 分 1 支）；魚網 12 張、8 小時回滿。",
     "spear_max": 20,
     "spear_refill_hours": 1.5,
-    "net_max": 8,
+    "net_max": 12,
     "net_refill_hours": 8,
     "max_alive": 9,
     "spawn_interval": 0.65,
@@ -178,7 +178,9 @@
       "尼龍網",
       "鋼絲網"
     ],
-    "_names_comment": "同上；魚網 8 級、每 2 級換一張。"
+    "_names_comment": "同上；魚網 8 級、每 2 級換一張。",
+    "refill_amount": 6,
+    "_refill_comment": "漁網每次金幣／愛心幣補充的張數（原 4 張，+50% 改 6 張）。"
   },
   "auto": {
     "_comment": "魚簍：離線／掛機自動捕魚，不消耗魚叉或魚網，也不影響手動分數。",
@@ -214,53 +216,58 @@
     "heart_coins_min": 3,
     "heart_coins_max": 8,
     "score_bonus": 2.0,
-    "names": ["閃光鱘", "幽靈鰩"]
+    "names": [
+      "閃光鱘",
+      "幽靈鰩"
+    ]
   },
   "items": {
-    "currency": "heart_coins",
+    "_comment": "一次性永久升級：買一次就永久生效，不再疊層。改用金幣購買。",
+    "currency": "gold",
+    "one_time": true,
     "list": [
       {
         "id": "wide_hook",
         "name": "寬鉤",
-        "desc": "魚叉命中半徑 +8 px",
-        "price": 25,
-        "max_stack": 5,
+        "desc": "魚叉命中半徑永久 +40 px",
+        "price": 3000,
+        "max_stack": 1,
         "effect": {
           "kind": "spear_radius",
-          "value": 8
+          "value": 40
         }
       },
       {
         "id": "wide_net",
         "name": "廣口網",
-        "desc": "撒網半徑 +25 px",
-        "price": 40,
-        "max_stack": 4,
+        "desc": "撒網半徑永久 +100 px",
+        "price": 5000,
+        "max_stack": 1,
         "effect": {
           "kind": "net_radius",
-          "value": 25
+          "value": 100
         }
       },
       {
         "id": "spare_spear",
         "name": "備用魚叉",
-        "desc": "魚叉上限 +8 支",
-        "price": 50,
-        "max_stack": 4,
+        "desc": "魚叉上限永久 +32 支",
+        "price": 8000,
+        "max_stack": 1,
         "effect": {
           "kind": "spear_max",
-          "value": 8
+          "value": 32
         }
       },
       {
         "id": "spare_net",
         "name": "備用漁網",
-        "desc": "魚網上限 +1 張",
-        "price": 70,
-        "max_stack": 4,
+        "desc": "漁網上限永久 +4 張",
+        "price": 12000,
+        "max_stack": 1,
         "effect": {
           "kind": "net_max",
-          "value": 1
+          "value": 4
         }
       }
     ]

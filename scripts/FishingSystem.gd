@@ -57,6 +57,10 @@ var _last_shot_at: float = -999.0
 ## 每次固定補 10 支。
 var refill_bought_today: int = 0
 var refill_day_id: String = ""
+## 漁網補充的每日計數（金幣 3 次後改愛心幣）。與魚叉分開算。
+var net_refill_bought: int = 0
+## 每次漁網補充張數（data 可調，預設 6＝原 4 張 +50%）。
+var net_refill_amount: int = 6
 const REFILL_AMOUNT: int = 10
 
 # --- 特殊魚（閃光／幽靈魚）--------------------------------------------------
@@ -278,6 +282,7 @@ func _load_net_config(cfg: Dictionary) -> void:
 	if nt.is_empty():
 		return
 	net_max_level = maxi(1, int(_num(nt, "max_level", float(net_max_level))))
+	net_refill_amount = maxi(1, int(_num(nt, "refill_amount", float(net_refill_amount))))
 	net_travel_speed = maxf(60.0, _num(nt, "travel_speed", net_travel_speed))
 	net_base_radius = maxf(20.0, _num(nt, "base_radius", net_base_radius))
 	net_radius_per_level = maxf(0.0, _num(nt, "radius_per_level", net_radius_per_level))
@@ -405,10 +410,11 @@ func can_buy_item(id: String) -> Dictionary:
 	var owned := get_item_owned(id)
 	var cap := int(def["max_stack"])
 	if owned >= cap:
-		return {"ok": false, "reason": "已達持有上限（%d）" % cap}
+		# 一次性升級：買過就永久生效，不再重複販售。
+		return {"ok": false, "reason": "已永久擁有"}
 	var price := int(def["price"])
 	if _gm != null and not bool(_gm.call("has_resources", {item_currency: price})):
-		return {"ok": false, "reason": "愛心幣不足", "price": price}
+		return {"ok": false, "reason": "%s不足" % RefillShop.currency_name(item_currency), "price": price}
 	return {"ok": true, "reason": "", "price": price}
 
 
@@ -418,7 +424,7 @@ func buy_item(id: String) -> Dictionary:
 		return check
 	var price := int(check.get("price", 0))
 	if _gm != null and not bool(_gm.call("spend_resource", item_currency, price)):
-		return {"ok": false, "reason": "愛心幣不足"}
+		return {"ok": false, "reason": "%s不足" % RefillShop.currency_name(item_currency)}
 	item_owned[id] = get_item_owned(id) + 1
 	# 買到上限類道具時把池子一起補滿，不然「+20 上限」當下看不到效果。
 	var kind := str(get_item_def(id).get("kind", ""))
@@ -458,6 +464,7 @@ func _ensure_refill_day() -> void:
 		return
 	refill_day_id = today
 	refill_bought_today = 0
+	net_refill_bought = 0
 
 
 func get_refill_price() -> Dictionary:
@@ -518,6 +525,66 @@ func buy_refill() -> Dictionary:
 
 func get_net_max() -> int:
 	return net_max + int(round(get_item_bonus("net_max")))
+
+
+# ---------------------------------------------------------------------------
+# 漁網補充（每日金幣限 3 次 + 愛心幣階梯接續）
+# ---------------------------------------------------------------------------
+
+func get_net_refill_price() -> Dictionary:
+	_ensure_refill_day()
+	return RefillShop.net_price_for(net_refill_bought)
+
+
+func get_net_refill_gold_left() -> int:
+	_ensure_refill_day()
+	return RefillShop.net_gold_left(net_refill_bought)
+
+
+func can_buy_net_refill() -> Dictionary:
+	_ensure_refill_day()
+	if net_count >= float(get_net_max()):
+		return {"ok": false, "reason": "漁網已滿"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var price := get_net_refill_price()
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("has_resources", {currency: amount})):
+		return {
+			"ok": false,
+			"reason": "%s不足（需要 %d）" % [RefillShop.currency_name(currency), amount],
+			"price": price,
+		}
+	return {"ok": true, "reason": "", "price": price}
+
+
+## 買一次漁網：扣款、補 net_refill_amount 張。
+func buy_net_refill() -> Dictionary:
+	_ensure_refill_day()
+	var check := can_buy_net_refill()
+	if not bool(check.get("ok", false)):
+		return check
+	var price: Dictionary = check.get("price", {}) as Dictionary
+	var currency := str(price.get("currency", "gold"))
+	var amount := int(price.get("amount", 0))
+	if not bool(_gm.call("spend_resource", currency, amount)):
+		return {"ok": false, "reason": "扣款失敗"}
+
+	net_count = minf(float(get_net_max()), net_count + float(net_refill_amount))
+	net_refill_bought += 1
+	_ref_ts = _now()
+	nets_changed.emit(get_net_count(), get_net_max())
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return {
+		"ok": true,
+		"net": get_net_count(),
+		"amount": net_refill_amount,
+		"paid": amount,
+		"currency": currency,
+		"bought_today": net_refill_bought,
+	}
 
 
 func get_spear_count() -> int:
@@ -1450,6 +1517,7 @@ func _restore_from_save() -> void:
 	var cap_s := float(get_spear_max())
 	var cap_n := float(get_net_max())
 	refill_bought_today = maxi(0, int(_num(section, "refill_bought", 0.0)))
+	net_refill_bought = maxi(0, int(_num(section, "net_refill_bought", 0.0)))
 	refill_day_id = str(section.get("refill_day", ""))
 	spear_count = clampf(_num(section, "spear", cap_s), 0.0, cap_s)
 	net_count = clampf(_num(section, "net", cap_n), 0.0, cap_n)
@@ -1479,6 +1547,7 @@ func _push_save_section() -> void:
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
 		"spear": spear_count,
 		"refill_bought": refill_bought_today,
+		"net_refill_bought": net_refill_bought,
 		"refill_day": refill_day_id,
 		"net": net_count,
 		"ts": _now(),

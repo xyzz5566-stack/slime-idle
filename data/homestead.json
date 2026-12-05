@@ -233,9 +233,10 @@
     "_cost_comment": "升到等級 N 的價格 = 該作物基礎收成 × 係數 × cost_growth^(N-1)；只花金幣與農作。"
   },
   "seed_shop": {
-    "_comment": "種子商店：金幣直購價＝作物成熟產值換算（約 1.1 倍種子成本），保證休閒玩家不缺種子。",
+    "_comment": "種子商店：金幣直購價＝作物成熟產值換算（約 1.1 倍種子成本）。exchange_in/out＝低換高（3 換 1）；exchange_down_out＝高換低（1 換 2，保留 1 個折損防刷）。",
     "gold_price_mult": 1.1,
     "exchange_in": 3,
-    "exchange_out": 1
+    "exchange_out": 1,
+    "exchange_down_out": 2
   }
 }

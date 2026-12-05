@@ -13,6 +13,7 @@ extends UIPage
 ## ============================================================================
 
 const SHOP_PATH: String = "res://data/shop.json"
+const AutoPrivilegeHelpModalScript = preload("res://scripts/ui/modals/AutoPrivilegeHelpModal.gd")
 
 var _sections: Array = []
 var _heart_label: Label = null
@@ -88,7 +89,22 @@ func _build_section(section: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 12)
 	card.add_child(box)
 
-	box.add_child(UIStyle.title(str(section.get("title", "")), 32, UIStyle.GOLD))
+	# 自動作業那一區的標題右側多一顆 ?：規則細節（兩版本差異、各系統
+	# 自動做什麼、離線怎麼算）收進彈窗，卡片本身只留一行摘要。
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 10)
+	box.add_child(title_row)
+	var heading := UIStyle.title(str(section.get("title", "")), 32, UIStyle.GOLD)
+	heading.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title_row.add_child(heading)
+	if bool(section.get("privilege_status", false)):
+		var help := UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+		help.custom_minimum_size = Vector2(56, 56)
+		help.add_theme_stylebox_override("normal", UIStyle.panel(UIStyle.BG_PANEL_HI, 28))
+		help.add_theme_stylebox_override("hover", UIStyle.panel(UIStyle.BG_PANEL_HI.lightened(0.1), 28))
+		help.add_theme_stylebox_override("pressed", UIStyle.panel(UIStyle.BG_PANEL_HI.darkened(0.1), 28))
+		help.pressed.connect(_on_auto_help_pressed)
+		title_row.add_child(help)
 
 	var note := str(section.get("note", ""))
 	if not note.is_empty():
@@ -218,6 +234,16 @@ func _connect_signals() -> void:
 			_refresh_privilege_line()
 			_refresh()
 		)
+
+
+## 自動作業特權的「?」說明彈窗。
+func _on_auto_help_pressed() -> void:
+	var modal := AutoPrivilegeHelpModalScript.new()
+	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
+	else:
+		add_child(modal)
 
 
 func _on_buy(item_id: String) -> void:

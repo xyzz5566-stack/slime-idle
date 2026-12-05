@@ -19,6 +19,12 @@ const GOLD_PRICES: Array[int] = [500, 800, 1200, 1800, 2500]
 const HEART_STEPS: Array[int] = [20, 40, 70, 110, 160]
 const HEART_STEP_INC: int = 60
 
+## 漁網補充：獨立一組價（漁網一次補 6 張，比魚叉貴）。
+## 金幣每日限 3 次，用完改愛心幣 30 → 60 → 100 → 150，之後每次 +60。
+const NET_GOLD_PRICES: Array[int] = [1500, 3000, 5000]
+const NET_HEART_STEPS: Array[int] = [30, 60, 100, 150]
+const NET_HEART_STEP_INC: int = 60
+
 
 ## bought_today：今天已經買過幾次（0 起算）。
 ## 回 {currency, amount}；currency 為 "gold" 或 "heart_coins"。
@@ -38,6 +44,24 @@ static func price_for(bought_today: int) -> Dictionary:
 ## 今天還能用金幣買幾次（0～5）。
 static func gold_left(bought_today: int) -> int:
 	return maxi(0, GOLD_PRICES.size() - maxi(0, bought_today))
+
+
+## 漁網版價目表（同一套「金幣限購 → 愛心幣階梯」規則）。
+static func net_price_for(bought_today: int) -> Dictionary:
+	var n := maxi(0, bought_today)
+	if n < NET_GOLD_PRICES.size():
+		return {"currency": "gold", "amount": NET_GOLD_PRICES[n]}
+	var h := n - NET_GOLD_PRICES.size()
+	if h < NET_HEART_STEPS.size():
+		return {"currency": "heart_coins", "amount": NET_HEART_STEPS[h]}
+	return {
+		"currency": "heart_coins",
+		"amount": NET_HEART_STEPS[NET_HEART_STEPS.size() - 1] + NET_HEART_STEP_INC * (h - NET_HEART_STEPS.size() + 1),
+	}
+
+
+static func net_gold_left(bought_today: int) -> int:
+	return maxi(0, NET_GOLD_PRICES.size() - maxi(0, bought_today))
 
 
 ## 給 UI 用的短說明：「金幣 800（第 2 次）」之類。

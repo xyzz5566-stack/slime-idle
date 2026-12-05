@@ -38,9 +38,11 @@ func _ready() -> void:
 	var title_text := "黃金時間"
 	if not _effect_text.is_empty():
 		title_text = "黃金時間（%s）" % _effect_text
-	_title = UIStyle.label(title_text, 21, UIStyle.TEXT_MUTED)
-	_title.custom_minimum_size = Vector2(250, 0)
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# 標題要放得下「黃金時間（漁獲與分數 ×2）」這種長字串，
+	# 給 250px 會變成「黃金時間（收成 +5…」，效果等於沒寫。
+	_title = UIStyle.label(title_text, 19, UIStyle.TEXT_MUTED)
+	_title.custom_minimum_size = Vector2(330, 0)
+	_title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_title)
 

@@ -63,6 +63,8 @@ var crop_by_id: Dictionary = {}             ## id -> Dictionary
 var seed_gold_price_mult: float = 1.1
 var seed_exchange_in: int = 3
 var seed_exchange_out: int = 1
+## 高階換低階：1 個高階換 2 個低階（保留 1 個折損，避免來回兌換刷種子）。
+var seed_exchange_down_out: int = 2
 var buildings: Array[Dictionary] = []       ## 定義
 var building_by_id: Dictionary = {}         ## id -> 定義
 var collect_cap_hours: float = 12.0
@@ -191,6 +193,7 @@ func _load_config() -> void:
 	seed_gold_price_mult = maxf(0.0, _num(shop, "gold_price_mult", seed_gold_price_mult))
 	seed_exchange_in = maxi(1, int(_num(shop, "exchange_in", float(seed_exchange_in))))
 	seed_exchange_out = maxi(1, int(_num(shop, "exchange_out", float(seed_exchange_out))))
+	seed_exchange_down_out = maxi(1, int(_num(shop, "exchange_down_out", float(seed_exchange_down_out))))
 
 	_load_crop_level_config(cfg)
 	_load_auto_config(cfg)
@@ -594,6 +597,32 @@ func exchange_seeds(from_crop_id: String) -> Dictionary:
 	_gm.call("add_resource_from", "homestead", str((crop_by_id[to_crop_id] as Dictionary)["seed_id"]), seed_exchange_out)
 	crops_changed.emit()
 	return {"ok": true, "to": to_crop_id}
+
+
+## 反向兌換：1 個高階種子換 2 個低階種子。
+##
+## 為什麼不給 1:3（等值退回）：低階種子成熟快、又能再換上去，
+## 1:3 就等於「高階換低階再換回高階」零成本洗種子。
+## 折損 1 個（3 進 2 出）讓兌換永遠是虧的，只能當「缺低階材料」的急救。
+func get_prev_crop_id(crop_id: String) -> String:
+	for i in range(1, crops.size()):
+		if str(crops[i]["id"]) == crop_id:
+			return str(crops[i - 1]["id"])
+	return ""
+
+
+func exchange_seeds_down(from_crop_id: String) -> Dictionary:
+	var to_crop_id := get_prev_crop_id(from_crop_id)
+	if to_crop_id.is_empty() or not crop_by_id.has(from_crop_id):
+		return {"ok": false, "reason": "最低階種子不能往下換"}
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var from_seed := str((crop_by_id[from_crop_id] as Dictionary)["seed_id"])
+	if not bool(_gm.call("spend_resource", from_seed, 1)):
+		return {"ok": false, "reason": "沒有可換的高階種子"}
+	_gm.call("add_resource_from", "homestead", str((crop_by_id[to_crop_id] as Dictionary)["seed_id"]), seed_exchange_down_out)
+	crops_changed.emit()
+	return {"ok": true, "to": to_crop_id, "gained": seed_exchange_down_out}
 
 
 func harvest(index: int) -> Dictionary:

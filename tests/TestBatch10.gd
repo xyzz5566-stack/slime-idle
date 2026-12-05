@@ -167,6 +167,20 @@ func _test_seed_shop() -> void:
 	var top := home.call("exchange_seeds", "world_tree_fruit") as Dictionary
 	check("最高階不能兌換", not bool(top.get("ok", false)))
 
+	# 反向兌換：1 個高階換 2 個低階（折損 1 個，防「換上去再換回來」洗種子）。
+	_reset_inventory()
+	gm.get("inventory")["gold"] = 1000000
+	check("高換低產出 2 個", int(home.get("seed_exchange_down_out")) == 2,
+		str(home.get("seed_exchange_down_out")))
+	gm.get("inventory")["seed_carrot"] = 1
+	var down: Dictionary = home.call("exchange_seeds_down", "carrot")
+	check("胡蘿蔔換回小麥", bool(down.get("ok", false)) and str(down.get("to", "")) == "wheat",
+		str(down))
+	check("胡蘿蔔扣 1", int(gm.get("inventory")["seed_carrot"]) == 0)
+	check("小麥 +2", int(gm.get("inventory")["seed_wheat"]) == 2)
+	var lowest: Dictionary = home.call("exchange_seeds_down", "wheat")
+	check("最低階不能往下換", not bool(lowest.get("ok", false)), str(lowest.get("reason", "")))
+
 
 # ---------------------------------------------------------------------------
 func _test_stage_seeds() -> void:

@@ -140,11 +140,13 @@ func _gui_input(event: InputEvent) -> void:
 		_ripples.append({"pos": pos, "life": 0.0})
 
 		if net_mode:
-			net_mode = false
+			# 連射：撒網模式維持開啟，可以一路點到漁網用完為止
+			# （原本點一次就自動退出，玩家每次都得重新按晶片）。
 			var r: Dictionary = system.call("throw_net", _muzzle, pos) as Dictionary
 			if bool(r.get("ok", false)):
 				aimed.emit(pos)
 			else:
+				net_mode = false
 				_pops.append({"pos": pos, "score": 0, "text": str(r.get("reason", "")),
 					"life": 0.0, "color": Color("#ff9a9a")})
 			accept_event()

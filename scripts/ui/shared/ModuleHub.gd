@@ -107,7 +107,11 @@ func _attach_header_action() -> void:
 	if not (extra is Control):
 		return
 	_header.add_child(extra as Control)
-	_header.move_child(extra as Control, 1)
+	# 要放最右的（農場種子商店）就留在最後；其餘維持「標題正右邊」。
+	var at_right := _gameplay.has_method("header_action_at_right") \
+		and bool(_gameplay.call("header_action_at_right"))
+	if not at_right:
+		_header.move_child(extra as Control, 1)
 
 
 func _make_holder(parent: Control) -> Control:

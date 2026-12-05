@@ -104,12 +104,19 @@ func build_header() -> HBoxContainer:
 		# 後面的按鈕會被推到最右側，就不是「標題正右邊」了。
 		title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		header.add_child(title)
+		# 想在「標題列最右」而不是「緊貼標題」的按鈕（例如農場的種子商店），
+		# 要先放彈性空白再放按鈕，否則它會黏在標題正右邊。
+		if header_action_at_right():
+			var gap := Control.new()
+			gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			header.add_child(gap)
 		var extra := make_header_action()
 		if extra != null:
 			header.add_child(extra)
-		var spacer := Control.new()
-		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		header.add_child(spacer)
+		if not header_action_at_right():
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			header.add_child(spacer)
 
 	return header
 
@@ -122,6 +129,11 @@ func build_header() -> HBoxContainer:
 ## 兩種情況都同一行對齊。
 func make_header_action() -> Control:
 	return null
+
+
+## 子類別覆寫成 true：make_header_action 的按鈕改放「標題列最右」。
+func header_action_at_right() -> bool:
+	return false
 
 
 ## 頁面內容容器（標題列以下）。

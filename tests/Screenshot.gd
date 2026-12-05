@@ -357,6 +357,40 @@ func _ready() -> void:
 				if view != null and is_instance_valid(view):
 					view.set_process(false)
 			path = ""
+		elif _modal_arg == "seed_shop":
+			# 農場右上圓形鍵開的種子商店彈窗（含庫存 ×N 與雙向兌換鍵）。
+			var home_sys := get_node_or_null("/root/HomesteadSystem")
+			if home_sys != null:
+				var gm_s := get_node_or_null("/root/GameManager")
+				if gm_s != null:
+					var inv_s: Dictionary = gm_s.get("inventory") as Dictionary
+					inv_s["seed_wheat"] = 17
+					inv_s["seed_carrot"] = 6
+					inv_s["seed_pumpkin"] = 3
+					inv_s["gold"] = 999999
+				var seed_modal: Control = load("res://scripts/ui/modals/SeedShopModal.gd").new()
+				seed_modal.call("setup", home_sys, "shop", -1)
+				ui.call("show_modal", seed_modal)
+				for _iss in range(6):
+					await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "seed_pick":
+			# 點空農地時的「選一種作物」彈窗。
+			var home_sys2 := get_node_or_null("/root/HomesteadSystem")
+			if home_sys2 != null:
+				var seed_modal2: Control = load("res://scripts/ui/modals/SeedShopModal.gd").new()
+				seed_modal2.call("setup", home_sys2, "plant", 0)
+				ui.call("show_modal", seed_modal2)
+				for _isp in range(6):
+					await get_tree().process_frame
+			path = ""
+		elif _modal_arg == "auto_help":
+			# 商店「自動作業特權」標題旁的 ? 說明彈窗。
+			var auto_modal: Control = load("res://scripts/ui/modals/AutoPrivilegeHelpModal.gd").new()
+			ui.call("show_modal", auto_modal)
+			for _iah in range(6):
+				await get_tree().process_frame
+			path = ""
 		elif _modal_arg == "achievements":
 			# 驗證成就清單的版面（徽章方塊／進度條／裝備鍵）。
 			var ach_modal: Control = load("res://scripts/ui/modals/AchievementsModal.gd").new()
