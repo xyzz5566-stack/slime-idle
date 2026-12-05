@@ -1,0 +1,14 @@
+{
+  "_comment": "30 天月度賽季。積分只記『本期表現』，換季歸零；永久屬性、圖鑑、套裝、背包不受影響。",
+  "season": {
+    "_comment": "days 決定一季長度；epoch_unix 是第 0 季起算點（Unix 秒），改它會讓目前賽季重算。",
+    "days": 30,
+    "epoch_unix": 1764547200,
+    "settle_grace_hours": 0
+  },
+  "score": {
+    "_comment": "賽季積分 = 本季最高關卡數 × stage_weight + 本季累計通關次數 × clear_weight。",
+    "stage_weight": 100,
+    "clear_weight": 1
+  }
+}

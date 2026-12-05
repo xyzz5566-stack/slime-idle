@@ -342,3 +342,4 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 | 教學 | `scripts/TutorialSystem.gd`、`data/tutorial.json` |
 | 測試 | `tests/Test*.gd` ＋ 對應 `tests/project_*.godot`／`tests/Main*.tscn` |
 | 全套測試入口 | `tools/run_all_tests.sh` |
+| 月度賽季（資料） | `scripts/SeasonSystem.gd`、`data/season.json` |
