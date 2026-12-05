@@ -100,6 +100,9 @@ run_scene "t15 TestSeason" /tmp/t15
 prepare /tmp/t16 project_seasonrank.godot
 run_scene "t16 TestSeasonRank" /tmp/t16
 
+prepare /tmp/t17 project_seasonrankui.godot
+run_scene "t17 TestSeasonRankUI" /tmp/t17
+
 prepare /tmp/t9 project_datalayer.godot
 run_s "t9 TestDataLayer" /tmp/t9 "res://tests/TestDataLayerRunner.gd"
 

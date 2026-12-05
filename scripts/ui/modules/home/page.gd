@@ -108,7 +108,7 @@ func _build_slime_area() -> Control:
 	# 跟玩法入口（戰鬥、挖礦…）不是同一類。
 	var tools := HBoxContainer.new()
 	tools.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	tools.offset_left = -430
+	tools.offset_left = -570
 	tools.offset_right = -16
 	tools.offset_top = -96
 	tools.offset_bottom = -16
@@ -124,6 +124,12 @@ func _build_slime_area() -> Control:
 	badge_btn.custom_minimum_size = Vector2(200, 72)
 	badge_btn.pressed.connect(func() -> void: _open_badge_shelf())
 	tools.add_child(badge_btn)
+
+	# 賽季榜入口：放在收藏鍵旁邊，跟「看自己的進度」是同一類。
+	var season_btn := UIStyle.button("賽季榜", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	season_btn.custom_minimum_size = Vector2(130, 72)
+	season_btn.pressed.connect(func() -> void: _open_season_rank())
+	tools.add_child(season_btn)
 
 	_badge_dot = PanelContainer.new()
 	_badge_dot.custom_minimum_size = Vector2(16, 16)
@@ -162,6 +168,14 @@ func _open_badge_shelf() -> void:
 		shell.call("show_modal", modal)
 	else:
 		modal.queue_free()
+
+
+## 賽季榜：剩餘天數、前 50 名、個人名次與結算獎勵預覽。
+func _open_season_rank() -> void:
+	var modal: Control = (load("res://scripts/ui/modals/SeasonRankModal.gd") as GDScript).new()
+	if not UIBridge.open_modal(self, modal):
+		modal.queue_free()
+		UIBridge.toast(self, "找不到彈窗外殼")
 
 
 ## 等級卡：Lv.N + 經驗條。經驗只由戰鬥給，所以在這裡寫清楚「去打戰鬥」。
