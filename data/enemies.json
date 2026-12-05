@@ -99,6 +99,16 @@
       "attack_interval": 2.4,
       "sprite": "res://assets/enemies/slime_king.png",
       "color": "#ffd166"
+    },
+    {
+      "id": "training_dummy",
+      "name": "訓練木樁",
+      "base_hp": 1000000000,
+      "base_attack": 0,
+      "attack_interval": 99.0,
+      "sprite": "res://assets/enemies/slime_king.png",
+      "color": "#c8b48a",
+      "_comment": "每週 BOSS 用木樁：血量極高、不反擊，只量測玩家 30 秒內的輸出。"
     }
   ]
 }

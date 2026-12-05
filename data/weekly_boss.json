@@ -1,0 +1,48 @@
+{
+  "_comment": "每週 BOSS（訓練木樁）：只計傷害，不計勝負。週一 00:00（本地時區）重置累計。單次傷害取該週最高；累計傷害達門檻可領獎（每階每週一次）。獎勵只發種子與愛心幣，不發金幣。",
+  "dummy": {
+    "enemy_id": "training_dummy",
+    "hp": 1000000000,
+    "seconds": 30,
+    "energy_cost": 0,
+    "_comment": "木樁血量設得極高，30 秒內打不死；傷害就是玩家的實際輸出。energy_cost=0 代表練習免費。"
+  },
+  "tiers": [
+    {
+      "id": "tier_1",
+      "damage": 300,
+      "rewards": { "seed_starfruit": 1 },
+      "label": "星星果種子 ×1"
+    },
+    {
+      "id": "tier_2",
+      "damage": 1000,
+      "rewards": { "seed_moonflower": 1, "heart_coins": 1 },
+      "label": "月光花種子 ×1、愛心幣 ×1"
+    },
+    {
+      "id": "tier_3",
+      "damage": 3000,
+      "rewards": { "seed_world_tree_fruit": 1, "heart_coins": 1 },
+      "label": "世界樹之果種子 ×1、愛心幣 ×1"
+    },
+    {
+      "id": "tier_4",
+      "damage": 8000,
+      "rewards": { "seed_starfruit": 2, "heart_coins": 2 },
+      "label": "星星果種子 ×2、愛心幣 ×2"
+    },
+    {
+      "id": "tier_5",
+      "damage": 20000,
+      "rewards": { "seed_moonflower": 2, "heart_coins": 3 },
+      "label": "月光花種子 ×2、愛心幣 ×3"
+    },
+    {
+      "id": "tier_6",
+      "damage": 50000,
+      "rewards": { "seed_world_tree_fruit": 2, "heart_coins": 5 },
+      "label": "世界樹之果種子 ×2、愛心幣 ×5"
+    }
+  ]
+}

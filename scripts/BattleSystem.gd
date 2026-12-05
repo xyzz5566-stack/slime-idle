@@ -23,6 +23,7 @@ signal combat_stats_updated(stats: Dictionary)
 
 const ENEMIES_PATH: String = "res://data/enemies.json"
 const BALANCE_PATH: String = "res://data/balance_config.json"
+const WEEKLY_BOSS_PATH: String = "res://data/weekly_boss.json"
 
 ## 模擬步長（秒）。0.02 = 每秒 50 步，精度足夠且成本可忽略。
 const SIM_STEP: float = 0.02
@@ -66,6 +67,14 @@ var _loaded: bool = false
 var run_bonus_flat: Dictionary = {}
 var run_bonus_percent: Dictionary = {}
 
+## 每週 BOSS（訓練木樁）狀態。以「週識別碼」分桶，跨週自動重置。
+var _wb_week_id: String = ""
+var _wb_best_damage: int = 0
+var _wb_total_damage: int = 0
+var _wb_claimed: Dictionary = {}   ## tier_id -> true（本週已領）
+var _wb_tiers: Array = []          ## 由 data/weekly_boss.json 讀入
+var _wb_dummy: Dictionary = {}     ## 木樁設定（hp / seconds / energy_cost）
+
 
 # ============================================================================
 # 生命週期
@@ -83,6 +92,7 @@ func _ready() -> void:
 	_load_enemies()
 	_load_battle_config()
 	_load_energy_config()
+	_load_weekly_boss_config()
 	if _gm.has_signal("game_loaded"):
 		_gm.connect("game_loaded", _on_game_loaded)
 	if _gm.has_signal("game_saving"):
@@ -175,6 +185,7 @@ func _on_game_loaded() -> void:
 		elapsed = minf(elapsed, 3600.0 * 24.0 * 30.0)
 		battle_energy = minf(battle_energy_max, battle_energy + elapsed * battle_energy_per_second)
 	_battle_energy_ts = _now()
+	_load_weekly_boss()
 	battle_energy_changed.emit(get_battle_energy(), get_battle_energy_max())
 
 
@@ -183,6 +194,12 @@ func _on_game_saving() -> void:
 	_gm.call("set_save_section", "battle", {
 		"energy": battle_energy,
 		"energy_ts": _battle_energy_ts,
+	})
+	_gm.call("set_save_section", "weekly_boss", {
+		"week_id": _wb_week_id,
+		"best_damage": _wb_best_damage,
+		"total_damage": _wb_total_damage,
+		"claimed": _wb_claimed.duplicate(),
 	})
 
 
@@ -618,6 +635,15 @@ func resolve_battle(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	var stage := _get_stage(stage_id)
 	if stage.is_empty():
 		return {"ok": false, "reason": "關卡不存在"}
+	return simulate_stage(stage, options)
+
+
+## 用「關卡資料」直接跑一場模擬（不經 StageSystem）。
+## 每週 BOSS 木樁用的虛擬關卡也走同一條路徑，數值與正式戰鬥完全一致。
+func simulate_stage(stage: Dictionary, options: Dictionary = {}) -> Dictionary:
+	if stage.is_empty():
+		return {"ok": false, "reason": "關卡不存在"}
+	var stage_id := str(stage.get("id", ""))
 
 	var instances := build_enemies(stage)
 	if instances.is_empty():
@@ -1007,6 +1033,181 @@ func _is_boss_stage(stage_id: String) -> bool:
 # ============================================================================
 # 內部工具
 # ============================================================================
+
+## 每週 BOSS：週識別碼（以「本地時區的週一 00:00」為界）。
+## 只回傳一個可比較的字串，跨週自然重置，不需要排程。
+func get_week_id() -> String:
+	var tz := Time.get_time_zone_from_system()
+	var bias_seconds := int(tz.get("bias", 0)) * 60
+	var days := int(floor((_now() + float(bias_seconds)) / 86400.0))
+	# 1970-01-01 是週四；換算成「週一為 0」的索引。
+	var weekday := (days + 3) % 7
+	var monday := days - weekday
+	return "W%d" % monday
+
+
+## 距離本週重置（下週一 00:00）還有幾秒，供 UI 顯示。
+func seconds_to_week_reset() -> int:
+	var tz := Time.get_time_zone_from_system()
+	var bias_seconds := int(tz.get("bias", 0)) * 60
+	var now_local := _now() + float(bias_seconds)
+	var days := int(floor(now_local / 86400.0))
+	var weekday := (days + 3) % 7
+	var next_monday := float(days - weekday + 7) * 86400.0 - bias_seconds
+	return maxi(0, int(next_monday - _now()))
+
+
+func _load_weekly_boss_config() -> void:
+	_wb_tiers.clear()
+	_wb_dummy = {}
+	var config: Dictionary = _gm.call("read_json_file", WEEKLY_BOSS_PATH) as Dictionary
+	if config.is_empty():
+		return
+	var tiers: Variant = config.get("tiers", [])
+	if typeof(tiers) == TYPE_ARRAY:
+		for item: Variant in (tiers as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var tier: Dictionary = item
+			if str(tier.get("id", "")).is_empty():
+				continue
+			_wb_tiers.append(tier.duplicate(true))
+	_wb_tiers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _number(a, "damage", 0.0) < _number(b, "damage", 0.0))
+	var dummy: Variant = config.get("dummy", {})
+	if typeof(dummy) == TYPE_DICTIONARY:
+		_wb_dummy = (dummy as Dictionary).duplicate(true)
+
+
+func _load_weekly_boss() -> void:
+	_ensure_weekly_boss_week()
+	var section: Dictionary = _gm.call("get_save_section", "weekly_boss") as Dictionary
+	if str(section.get("week_id", "")) != _wb_week_id:
+		return
+	_wb_best_damage = maxi(0, int(_number(section, "best_damage", 0.0)))
+	_wb_total_damage = maxi(0, int(_number(section, "total_damage", 0.0)))
+	var claimed: Variant = section.get("claimed", {})
+	_wb_claimed = (claimed as Dictionary).duplicate() if typeof(claimed) == TYPE_DICTIONARY else {}
+
+
+## 跨週重置：只清本週進度，不動任何其他存檔區塊。
+func _ensure_weekly_boss_week() -> void:
+	var current := get_week_id()
+	if _wb_week_id == current:
+		return
+	_wb_week_id = current
+	_wb_best_damage = 0
+	_wb_total_damage = 0
+	_wb_claimed = {}
+	if _gm != null:
+		_gm.call("mark_dirty")
+
+
+## 木樁虛擬關卡：不推進度、不掉落，只量傷害。
+func _weekly_boss_stage() -> Dictionary:
+	var enemy_id := str(_wb_dummy.get("enemy_id", "training_dummy"))
+	var seconds := clampf(_number(_wb_dummy, "seconds", 30.0), 1.0, SIM_MAX_SECONDS)
+	return {
+		"id": "weekly_boss",
+		"name": "每週 BOSS 木樁",
+		"enemy_pool": [enemy_id],
+		"enemy_hp_scale": 1.0,
+		"enemy_atk_scale": 0.0,
+		"clear_seconds": seconds,
+	}
+
+
+## 打一次木樁：30 秒輸出即為傷害。免費、不扣體力、不影響關卡進度。
+func run_weekly_boss(options: Dictionary = {}) -> Dictionary:
+	if _gm == null:
+		return {"ok": false, "reason": "GameManager 未就緒"}
+	_ensure_weekly_boss_week()
+	if _wb_dummy.is_empty():
+		return {"ok": false, "reason": "每週 BOSS 設定缺失"}
+
+	var stage := _weekly_boss_stage()
+	var battle := simulate_stage(stage, options)
+	if not bool(battle.get("ok", false)):
+		return battle
+
+	var damage := maxi(0, int(round(float(battle.get("damage_dealt", 0.0)))))
+	_wb_best_damage = maxi(_wb_best_damage, damage)
+	_wb_total_damage += damage
+	_gm.call("mark_dirty")
+
+	return {
+		"ok": true,
+		"damage": damage,
+		"best_damage": _wb_best_damage,
+		"total_damage": _wb_total_damage,
+		"duration": float(battle.get("duration", 0.0)),
+		"battle": battle,
+	}
+
+
+## UI 讀取用：本週進度、門檻與可領狀態。
+func get_weekly_boss_state() -> Dictionary:
+	_ensure_weekly_boss_week()
+	var tiers: Array = []
+	for item: Variant in _wb_tiers:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var tier: Dictionary = item
+		var tier_id := str(tier.get("id", ""))
+		var need := int(round(_number(tier, "damage", 0.0)))
+		tiers.append({
+			"id": tier_id,
+			"damage": need,
+			"label": str(tier.get("label", "")),
+			"rewards": (tier.get("rewards", {}) as Dictionary).duplicate(),
+			"reached": _wb_total_damage >= need,
+			"claimed": _wb_claimed.has(tier_id),
+			"claimable": _wb_total_damage >= need and not _wb_claimed.has(tier_id),
+		})
+	return {
+		"week_id": _wb_week_id,
+		"best_damage": _wb_best_damage,
+		"total_damage": _wb_total_damage,
+		"tiers": tiers,
+		"seconds_to_reset": seconds_to_week_reset(),
+		"duration": int(_number(_wb_dummy, "seconds", 30.0)),
+	}
+
+
+## 領取某一階獎勵：只發該階 rewards，且同一階每週僅一次。
+func claim_weekly_boss_tier(tier_id: String) -> Dictionary:
+	_ensure_weekly_boss_week()
+	if tier_id.is_empty():
+		return {"ok": false, "reason": "缺少階級"}
+	if _wb_claimed.has(tier_id):
+		return {"ok": false, "reason": "本週已領取"}
+
+	var tier: Dictionary = {}
+	for item: Variant in _wb_tiers:
+		if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("id", "")) == tier_id:
+			tier = item
+			break
+	if tier.is_empty():
+		return {"ok": false, "reason": "階級不存在"}
+
+	var need := int(round(_number(tier, "damage", 0.0)))
+	if _wb_total_damage < need:
+		return {"ok": false, "reason": "累計傷害不足"}
+
+	var rewards: Dictionary = tier.get("rewards", {})
+	var granted: Dictionary = {}
+	for key: Variant in rewards.keys():
+		var amount := int(_number(rewards, key, 0.0))
+		if amount <= 0:
+			continue
+		var source := "meta" if str(key) == "heart_coins" else "battle"
+		_gm.call("add_resource_from", source, str(key), amount)
+		granted[str(key)] = amount
+
+	_wb_claimed[tier_id] = true
+	_gm.call("mark_dirty")
+	return {"ok": true, "rewards": granted}
+
 
 func _get_stage(stage_id: String) -> Dictionary:
 	if _stage == null:

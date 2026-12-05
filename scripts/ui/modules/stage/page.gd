@@ -25,6 +25,8 @@ var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
 var _bonus_hint: Label = null
+var _wb_box: VBoxContainer = null
+var _wb_open: bool = false
 
 
 func _build_body() -> void:
@@ -36,6 +38,7 @@ func _build_body() -> void:
 	# 戰鬥體力：獨立顯示在頁面最上方（跟關卡詳情裡的入場金幣／礦石分開）。
 	# 玩家點「出戰」最常卡在這，藏在詳情卡底部等於要往下捲才看得到。
 	_build_energy_card()
+	_build_weekly_boss_card()
 
 	# 主區：左邊關卡大圖、右邊「選關」＋縮小後的戰況卡（右上角）。
 	content().add_child(_build_top_block())
@@ -57,6 +60,7 @@ func on_page_shown() -> void:
 	# 每次進冒險頁都定位到「目前該打的關卡」，避免停在已經打過的舊關。
 	_sync_selection_to_progress()
 	_refresh()
+	_refresh_weekly_boss()
 
 
 # ============================================================================
@@ -102,6 +106,131 @@ func _build_energy_card() -> void:
 # ============================================================================
 # 主區：關卡圖（左）＋選關與戰況（右上）
 # ============================================================================
+
+## 每週 BOSS（訓練木樁）：30 秒量傷害，週一 00:00 重置。
+## 收在體力卡下方、預設折疊；玩家想挑戰再展開，不擠壓主要出戰動線。
+func _build_weekly_boss_card() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	card.add_child(box)
+
+	var head := Button.new()
+	head.text = "每週 BOSS　▸"
+	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	head.add_theme_font_override("font", UIStyle.get_bold_font())
+	head.add_theme_font_size_override("font_size", 30)
+	head.add_theme_color_override("font_color", UIStyle.GOLD)
+	head.flat = true
+	head.pressed.connect(_toggle_weekly_boss)
+	box.add_child(head)
+
+	_wb_box = VBoxContainer.new()
+	_wb_box.add_theme_constant_override("separation", 8)
+	_wb_box.visible = _wb_open
+	box.add_child(_wb_box)
+	_refresh_weekly_boss()
+
+
+func _toggle_weekly_boss() -> void:
+	_wb_open = not _wb_open
+	if _wb_box != null:
+		_wb_box.visible = _wb_open
+	_refresh_weekly_boss()
+
+
+func _refresh_weekly_boss() -> void:
+	if _wb_box == null:
+		return
+	for child in _wb_box.get_children():
+		_wb_box.remove_child(child)
+		child.queue_free()
+	if not _wb_open:
+		return
+	if _battle == null:
+		return
+
+	var state: Dictionary = _battle.call("get_weekly_boss_state") as Dictionary
+	var reset_secs := int(state.get("seconds_to_reset", 0))
+	_wb_box.add_child(UIStyle.label(
+		"單次最高 %s　·　本週累計 %s　·　剩 %s 重置" % [
+			UIStyle.fmt_num(int(state.get("best_damage", 0))),
+			UIStyle.fmt_num(int(state.get("total_damage", 0))),
+			UIStyle.fmt_clock(float(reset_secs)),
+		], 22, UIStyle.TEXT_MUTED))
+
+	var try_btn := UIStyle.button("試打 %d 秒（免費）" % int(state.get("duration", 30)),
+		UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	try_btn.custom_minimum_size = Vector2(0, 64)
+	try_btn.pressed.connect(_on_weekly_boss_try)
+	_wb_box.add_child(try_btn)
+
+	var tiers: Array = state.get("tiers", [])
+	for item: Variant in tiers:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var tier: Dictionary = item
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_wb_box.add_child(row)
+
+		var reached := bool(tier.get("reached", false))
+		var info := UIStyle.label("%s　%s" % [
+			UIStyle.fmt_num(int(tier.get("damage", 0))),
+			str(tier.get("label", "")),
+		], 22, UIStyle.MINT if reached else UIStyle.TEXT_MUTED)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(info)
+
+		var btn := UIStyle.button("", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
+		btn.custom_minimum_size = Vector2(150, 56)
+		if bool(tier.get("claimed", false)):
+			btn.text = "已領取"
+			btn.disabled = true
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, true)
+		elif bool(tier.get("claimable", false)):
+			btn.text = "領取"
+			btn.pressed.connect(_on_weekly_boss_claim.bind(str(tier.get("id", ""))))
+		else:
+			btn.text = "未達成"
+			btn.disabled = true
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, true)
+		row.add_child(btn)
+
+
+func _on_weekly_boss_try() -> void:
+	if _battle == null:
+		return
+	var result: Dictionary = _battle.call("run_weekly_boss") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法試打")))
+		return
+	var shell := shell_for_float()
+	if shell != null:
+		FloatingText.spawn_center_top(shell,
+			"木樁傷害 %s（最高 %s）" % [
+				UIStyle.fmt_num(int(result.get("damage", 0))),
+				UIStyle.fmt_num(int(result.get("best_damage", 0))),
+			], UIStyle.GOLD)
+	_refresh_weekly_boss()
+
+
+func _on_weekly_boss_claim(tier_id: String) -> void:
+	if _battle == null:
+		return
+	var result: Dictionary = _battle.call("claim_weekly_boss_tier", tier_id) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法領取")))
+		return
+	var granted: Dictionary = result.get("rewards", {})
+	var parts: Array[String] = []
+	for key: Variant in granted.keys():
+		parts.append("%s +%d" % [resource_name(str(key)), int(granted[key])])
+	toast("已領取：" + "、".join(parts))
+	_refresh_weekly_boss()
 
 func _build_top_block() -> Control:
 	var row := HBoxContainer.new()
