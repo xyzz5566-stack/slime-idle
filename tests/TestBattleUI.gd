@@ -51,6 +51,7 @@ func _ready() -> void:
 	_test_joystick_visual()
 	_test_aim_indicator()
 	await _test_level_up_modal()
+	await _test_manual_battle_mount()
 	_test_home_battle_entry()
 	_test_stage_sweep_hook()
 	_finish()
@@ -143,13 +144,49 @@ func _collect_labels(node: Node, out: Array) -> void:
 		_collect_labels(child, out)
 
 
+## 任務 6-3 補完：UIRoot 必須真的能把 BattleField 掛到畫面上（不是只有按鈕）。
+func _test_manual_battle_mount() -> void:
+	check("UIRoot 有 show_manual_battle", ui.has_method("show_manual_battle"))
+	var view: Control = ui.call("show_manual_battle", "測試關", "stage_01_meadow", Callable())
+	check("回傳手動戰鬥畫面", view != null)
+	if view == null:
+		return
+	var field: Node = view.call("get_field")
+	check("場地 BattleField 已實例化", field != null)
+	check("場地掛在畫面上", field != null and field.get_parent() == view)
+	# 實體敵人：stage_01 應該建得出來（>0 隻），否則玩家進去會是空場。
+	var enemies: Array = field.get("enemies") if field != null else []
+	check("場地有敵人", enemies.size() > 0, str(enemies.size()))
+
+	# 拖曳 → 搖桿真的推得動玩家。
+	var before: Vector2 = field.get("player_pos")
+	# 搖桿原點在左下（210, h-300）；往右上拖才算有效位移。
+	view.call("_apply_drag", Vector2(600.0, 1000.0))
+	check("拖曳會推動場地搖桿", bool(field.call("is_moving"))
+		and (field.call("get_joystick") as Vector2).length() > 0.01,
+		str(field.call("get_joystick")))
+	field.call("tick", 0.3)
+	var after: Vector2 = field.get("player_pos")
+	check("拖曳後玩家位置改變", after.distance_to(before) > 1.0, str((after - before).length()))
+	view.call("_release")
+	check("放開後停止拖曳", not bool(view.call("is_dragging")))
+	check("放開後場地也停止移動", not bool(field.call("is_moving")))
+
+	# 結束流程：按離開要發 finished 並釋放自己。
+	var got := {"n": 0}
+	view.connect("finished", func(_c: bool) -> void: got["n"] += 1)
+	view.call("_finish", false)
+	await get_tree().process_frame
+	check("離開會發 finished", int(got["n"]) == 1, str(got["n"]))
+
+
 func _test_home_battle_entry() -> void:
 	var pages: Dictionary = ui.get("pages") as Dictionary
 	var home: Node = pages.get("home") as Node
 	check("首頁存在", home != null)
 	if home == null:
 		return
-	var fight := _find_text(home, "進入戰鬥")
+	var fight := _find_text(home, "進入手動戰鬥")
 	var sweep := _find_text(home, "掃蕩")
 	check("首頁有進入戰鬥鍵", fight != null)
 	check("首頁有掃蕩鍵", sweep != null)
@@ -164,6 +201,12 @@ func _test_stage_sweep_hook() -> void:
 	if stage == null:
 		return
 	check("冒險頁有 request_sweep_on_show", stage.has_method("request_sweep_on_show"))
+	check("冒險頁有 request_manual_battle_on_show", stage.has_method("request_manual_battle_on_show"))
+
+	# 手動戰鬥旗標同樣只能消費一次。
+	stage.call("request_manual_battle_on_show")
+	check("手動戰鬥旗標登記", bool(stage.get("_pending_manual")))
+	stage.set("_pending_manual", false)
 	stage.call("request_sweep_on_show")
 	check("登記後旗標為 true", bool(stage.get("_pending_sweep")))
 	# 模擬切頁：on_page_shown 必須把旗標消費掉（不論掃蕩是否被體力擋下）。

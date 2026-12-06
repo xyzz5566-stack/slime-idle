@@ -335,6 +335,7 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 | 戰鬥與關卡 | `scripts/BattleSystem.gd`、`scripts/StageSystem.gd`、`data/stages.json` |
 | 類弓箭傳說即時戰鬥場地 | `scripts/BattleField.gd`、`data/battle_field.json`（測試 `tests/TestBattleField.gd`／`project_battlefield.godot`） |
 | 局內三選一技能池 | `scripts/RunSkillPool.gd`、`data/run_skills.json`（測試 `tests/TestRunSkills.gd`／`project_runskills.godot`） |
+| 手動戰鬥外殼（輸入/結束流程） | `scripts/ui/shared/ManualBattleView.gd`＋`UIRoot.show_manual_battle`（入口：首頁「進入手動戰鬥」／冒險頁金鍵） |
 | 三選一彈窗／戰鬥 UI 回饋 | `scripts/ui/modals/RunLevelUpModal.gd`、`scripts/ui/shared/BattleView.gd`（搖桿＋瞄準線）、`scripts/ui/modules/home/page.gd`（戰鬥/掃蕩分流） |
 | 釣魚／挖礦 | `scripts/FishingSystem.gd`、`scripts/MiningSystem.gd`、`data/fishing.json`、`data/ore_tiers.json`、`data/mine_cells.json` |
 | 農場／烹飪 | `scripts/HomesteadSystem.gd`、`scripts/CookingSystem.gd`、`data/homestead.json`、`data/recipes.json` |

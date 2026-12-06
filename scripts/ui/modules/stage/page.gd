@@ -23,6 +23,8 @@ var _selected_index: int = 0
 var _busy: bool = false
 ## 任務 6-3：首頁掃蕩鍵登記的意圖，進頁面時消費一次。
 var _pending_sweep: bool = false
+## 任務 6-3：首頁「進入戰鬥」登記的手動戰鬥意圖。
+var _pending_manual: bool = false
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
 var _energy_hint: Label = null
@@ -65,13 +67,24 @@ func on_page_shown() -> void:
 	_refresh_weekly_boss()
 	# 任務 6-3：首頁「掃蕩」鍵的分流。旗標只在這裡消費一次，
 	# 之後玩家自己切回冒險頁不會莫名其妙又掃蕩一次。
-	if _pending_sweep:
-		_pending_sweep = false
+	var pending_manual := _pending_manual
+	var pending_sweep := _pending_sweep
+	_pending_manual = false
+	_pending_sweep = false
+	if pending_manual or pending_sweep:
 		var stage_id := ""
 		if _stage != null:
 			stage_id = str(_stage.call("get_stage_by_index", _selected_index).get("id", ""))
 		if not stage_id.is_empty():
-			_on_grind_pressed(stage_id)
+			if pending_manual:
+				_on_manual_battle_pressed(stage_id)
+			else:
+				_on_grind_pressed(stage_id)
+
+
+## 任務 6-3：首頁「進入戰鬥」鍵用。切頁前先登記，on_page_shown 再執行。
+func request_manual_battle_on_show() -> void:
+	_pending_manual = true
 
 
 ## 任務 6-3：首頁掃蕩鍵用。切頁前先登記，on_page_shown 再執行。
@@ -628,6 +641,18 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	grind_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(grind_btn)
 
+	# 任務 6-3：手動戰鬥（類弓箭傳說）。獨立一列、不與出戰／掃蕩並排，
+	# 因為它是「另一種玩法」而不是同一個決策的第三個選項。
+	var manual_btn := UIStyle.button("進入手動戰鬥（拖曳移動·自動射擊）",
+		UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
+	manual_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	manual_btn.custom_minimum_size = Vector2(0, 96)
+	manual_btn.disabled = not can_go or _busy
+	if manual_btn.disabled:
+		UIStyle.apply_button_style(manual_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+	manual_btn.pressed.connect(_on_manual_battle_pressed.bind(stage_id))
+	_action_box.add_child(manual_btn)
+
 
 ## 戰況卡的數字一律壓成 K/M：
 ## 「100 / 75107」在 430px 寬的右欄裡會把整格撐破、把旁邊那格擠掉。
@@ -655,6 +680,37 @@ func _stat_cell(title_text: String, value_text: String, value_color: Color = UIS
 # ============================================================================
 # 出戰
 # ============================================================================
+
+## 任務 6-3：進入手動戰鬥場地（BattleField）。
+## 體力／進度一樣在進場時就結算（fight_stage），場地只是把這一場「玩出來」；
+## 打完（擊倒全部或按離開）才跳戰報，所以數值完全不會被手動操作影響。
+func _on_manual_battle_pressed(stage_id: String) -> void:
+	if _busy:
+		return
+	_busy = true
+	var result: Dictionary = _battle.call(
+		"fight_stage", stage_id, {"record_events": true}) as Dictionary
+	_busy = false
+	if not bool(result.get("ok", false)):
+		_show_result(result)
+		_refresh()
+		return
+
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell == null or not shell.has_method("show_manual_battle"):
+		# 單頁測試／沒有外殼：退回原本的動畫重播，不讓玩家卡住。
+		_play_battle(result)
+		return
+
+	var level_before := _slime_level()
+	shell.call("show_manual_battle", _stage_name(result), stage_id,
+		func(_cleared: bool) -> void:
+			if _slime_level() > level_before:
+				_show_run_level_up(shell, _slime_level() - level_before)
+			_show_result(result)
+			_refresh()
+	)
+
 
 func _on_fight_pressed(stage_id: String) -> void:
 	if _busy:

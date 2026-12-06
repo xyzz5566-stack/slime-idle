@@ -69,7 +69,7 @@ func _build_battle_entry() -> Control:
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
 
-	var fight_btn := UIStyle.button("進入戰鬥", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
+	var fight_btn := UIStyle.button("進入手動戰鬥", UIStyle.MINT, UIStyle.TEXT_DARK, 32)
 	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fight_btn.custom_minimum_size = Vector2(0, 92)
 	fight_btn.pressed.connect(func() -> void: _enter_battle(false))
@@ -83,9 +83,11 @@ func _build_battle_entry() -> Control:
 	return card
 
 
-## 分流入口：都先切到冒險頁，掃蕩另外記一個「進來就掃蕩」的意圖。
-## 用頁面方法而不是直接呼叫 BattleSystem，是因為掃蕩的體力擋門、
-## 結果彈窗、關卡選取都在 stage/page.gd，重寫一份會立刻不同步。
+## 分流入口：都先切到冒險頁，再記「進來要做什麼」的意圖。
+## 用頁面方法而不是直接呼叫 BattleSystem，是因為體力擋門、結果彈窗、
+## 關卡選取都在 stage/page.gd，重寫一份會立刻不同步。
+##   進入戰鬥 → 手動戰鬥場地（BattleField，拖曳＋自動射擊）
+##   掃蕩     → 沿用連續掃蕩 ×5
 func _enter_battle(sweep: bool) -> void:
 	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	var target: Node = null
@@ -94,9 +96,12 @@ func _enter_battle(sweep: bool) -> void:
 		if pages.has("stage"):
 			target = pages["stage"] as Node
 	# 先登記意圖再切頁：on_page_shown 是同步執行的，
-	# 反過來寫會變成「切過去 refresh 完才設定旗標」，掃蕩永遠不觸發。
-	if sweep and target != null and target.has_method("request_sweep_on_show"):
-		target.call("request_sweep_on_show")
+	# 反過來寫會變成「切過去 refresh 完才設定旗標」，意圖永遠不觸發。
+	if target != null:
+		if sweep and target.has_method("request_sweep_on_show"):
+			target.call("request_sweep_on_show")
+		elif not sweep and target.has_method("request_manual_battle_on_show"):
+			target.call("request_manual_battle_on_show")
 	goto("stage")
 
 

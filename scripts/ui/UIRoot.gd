@@ -26,6 +26,7 @@ const MODULES_DIR: String = "res://scripts/ui/modules"
 ## 編輯器重建 global_script_class_cache 才認得，headless／Web 匯出會 parse error。
 const TutorialIntroModalScript := preload("res://scripts/ui/modals/TutorialIntroModal.gd")## 匯出後 DirAccess 無法列舉 res://，改由這份清單註冊頁面。
 const BattleViewScript := preload("res://scripts/ui/shared/BattleView.gd")
+const ManualBattleViewScript := preload("res://scripts/ui/shared/ManualBattleView.gd")
 const MODULE_MANIFEST_PATH: String = "res://data/ui_modules.json"
 ## 超過這個頁數就改排兩列（一列最多幾個）。11 頁塞一列會窄到按不到。
 const NAV_SINGLE_ROW_MAX: int = 3
@@ -852,6 +853,25 @@ func show_battle_view(
 	view.connect("finished", func() -> void:
 		if on_finished.is_valid():
 			on_finished.call()
+	)
+	_modal_layer.add_child(view)
+	return view
+
+
+## 任務 6-3：類弓箭傳說手動戰鬥（BattleField 實體場地）。
+## 與 show_battle_view 的差別：那支只是重播結算事件，這支是真的在玩——
+## 拖曳搖桿移動、放開自動射擊，打完（或被離開）才回呼 on_finished。
+## 結果沿用同一條戰報流程，所以呼叫端不必分辨是哪一種戰鬥。
+func show_manual_battle(
+	stage_name: String,
+	stage_id: String,
+	on_finished: Callable = Callable()
+) -> Control:
+	var view: Control = ManualBattleViewScript.new()
+	view.call("setup", stage_name, stage_id)
+	view.connect("finished", func(cleared: bool) -> void:
+		if on_finished.is_valid():
+			on_finished.call(cleared)
 	)
 	_modal_layer.add_child(view)
 	return view
