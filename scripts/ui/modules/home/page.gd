@@ -877,12 +877,26 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 		dot.add_theme_stylebox_override("panel", UIStyle.panel(res_color, 14))
 		line.add_child(dot)
 
-	var text := UIStyle.label("%s  %d/%d" % [display, have, need], 24,
-		UIStyle.MINT if enough else UIStyle.CORAL)
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(text)
+	# 需求／庫存分開放：庫存不足時只把「需求」的數字轉紅字，庫存維持原色，
+	# 玩家一眼看出是「材料不夠」而不是「這一行壞了」。
+	var name_label := UIStyle.label("%s  " % display, 24, UIStyle.TEXT_LIGHT)
+	name_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(name_label)
+
+	line.add_child(UIStyle.label("需求 ", 22, UIStyle.TEXT_MUTED))
+	var need_label := UIStyle.label(str(need), 24, UIStyle.TEXT_LIGHT if enough else UIStyle.CORAL)
+	need_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(need_label)
+
+	line.add_child(UIStyle.label(" · 庫存 ", 22, UIStyle.TEXT_MUTED))
+	var have_label := UIStyle.label(str(have), 24, UIStyle.TEXT_LIGHT)
+	have_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(have_label)
+
+	var filler := Control.new()
+	filler.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(filler)
 
 	if not enough:
 		# 缺額另外一顆紅字：混在同一串「3/6」裡容易被略過。

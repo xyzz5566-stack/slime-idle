@@ -141,7 +141,6 @@ func _build_shell() -> void:
 
 
 var _priv_status: Label = null
-var _trial_btn: Button = null
 var _priv_hint: Label = null
 
 
@@ -182,22 +181,8 @@ func _build_privilege_card() -> Control:
 	box.add_child(_priv_hint)
 	_refresh_priv_hint()
 
-	# 免費版放一顆「體驗全自動」：就是首次解鎖的 24 小時體驗券入口，
-	# 沒得領時按鈕自己隱藏（不顯示灰鍵，避免玩家一直點不動的東西）。
-	var tier := str(priv.call("current_tier"))
-	if tier == "free":
-		_trial_btn = UIStyle.button("領 24 小時全自動體驗", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-		_trial_btn.custom_minimum_size = Vector2(0, 56)
-		_trial_btn.pressed.connect(func() -> void:
-			var sid := str(get_meta("current_page", _panel_title()))
-			var r: Dictionary = priv.call("grant_trial_for", sid) as Dictionary
-			if bool(r.get("granted", false)):
-				UIBridge.toast(self, "全自動體驗已開啟 24 小時")
-			else:
-				UIBridge.toast(self, "體驗券還在冷卻中")
-			_refresh_privilege()
-		)
-		box.add_child(_trial_btn)
+	# 特權商品統一在「商店」購買：生活分頁不再放體驗券／黃色橫幅，
+	# 這裡只留狀態與差異說明，避免同一個入口在兩處各長一顆按鈕。
 	return card
 
 
@@ -206,9 +191,6 @@ func _refresh_privilege() -> void:
 	if priv == null or _priv_status == null:
 		return
 	_priv_status.text = str(priv.call("status_text"))
-	# 已經是體驗／特權時，那顆「領體驗券」的鍵要收起來（不重建整張卡）。
-	if _trial_btn != null:
-		_trial_btn.visible = str(priv.call("current_tier")) == "free"
 	_refresh_priv_hint()
 
 

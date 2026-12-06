@@ -94,9 +94,11 @@ func _build_summary_card() -> Control:
 	_card_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card_row.add_child(_card_label)
 
-	_card_button = UIStyle.button("買月卡", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	# 月卡是需現金（或大量愛心幣）的特權商品：依 owner 規則統一在「商店」購買，
+	# 每日頁只顯示狀態與一顆「去商店」的導引鍵。
+	_card_button = UIStyle.button("去商店", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
 	_card_button.custom_minimum_size = Vector2(150, 68)
-	_card_button.pressed.connect(_on_buy_card)
+	_card_button.pressed.connect(_on_go_shop)
 	card_row.add_child(_card_button)
 
 	return card
@@ -307,6 +309,15 @@ func _fmt_mult(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else ("%.1f" % v)
 
 
+## 月卡購買移到商店頁：這裡只負責帶玩家過去。
+func _on_go_shop() -> void:
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root != null and root.has_method("goto_page"):
+		root.call("goto_page", "shop")
+	else:
+		toast("找不到商店頁")
+
+
 ## 月卡是愛心幣單筆最大支出，先確認再扣。
 func _on_buy_card() -> void:
 	if _daily == null:
@@ -486,7 +497,7 @@ func _refresh() -> void:
 		if active:
 			var left := int(card.get("days_left", 0))
 			_card_label.text = "月卡剩 %d 天　愛心幣 ×%s　每日再 +%d" % [left, _fmt_mult(mult), daily]
-			_card_button.text = "延長 %d 天" % days
+			_card_button.text = "去商店"
 		else:
 			# 標價以新台幣為主（商店售價）；下方括號才是遊戲內愛心幣價，
 			# 讓不想花錢的玩家知道「不付錢也買得到」。
@@ -498,15 +509,10 @@ func _refresh() -> void:
 				_card_label.text = "月卡　%d 愛心幣 / %d 天　愛心幣 ×%s、每日 +%d" % [
 					price, days, _fmt_mult(mult), daily,
 				]
-			_card_button.text = "買月卡"
-		var affordable := _db_has("heart_coins") and _gm_has("heart_coins", price)
-		UIStyle.apply_button_style(
-			_card_button,
-			UIStyle.GOLD if affordable else UIStyle.BG_PANEL_HI,
-			UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
-			false
-		)
-		_card_button.disabled = not affordable
+			_card_button.text = "去商店"
+		# 導引鍵永遠可點（沒錢也該看得到商品與價格），不再依餘額壓暗。
+		UIStyle.apply_button_style(_card_button, UIStyle.GOLD, UIStyle.TEXT_DARK, false)
+		_card_button.disabled = false
 
 	# 里程碑按鈕
 	for item: Variant in (_daily.call("get_milestones") as Array):

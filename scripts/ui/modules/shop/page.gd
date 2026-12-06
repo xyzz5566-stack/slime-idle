@@ -280,11 +280,28 @@ func _do_buy(item_id: String) -> void:
 		return
 	var currency := str(item.get("currency", "gold"))
 	var price := int(item.get("price", 0))
+	var grant: Dictionary = item.get("grant", {}) as Dictionary
+
+	# 月卡是「天數」不是資源：走 DailySystem.buy_card（它自己扣愛心幣），
+	# 不能在這裡先扣一次再呼叫，否則會被收兩次錢。
+	var card_days := int(grant.get("month_card_days", 0))
+	if card_days > 0:
+		var daily := get_node_or_null("/root/DailySystem")
+		if daily == null:
+			toast("月卡系統未就緒")
+			return
+		var r: Dictionary = daily.call("buy_card") as Dictionary
+		if not bool(r.get("ok", false)):
+			toast(str(r.get("reason", "無法購買月卡")))
+			return
+		toast("月卡開通！每日愛心幣加倍")
+		_refresh()
+		return
+
 	if not bool(gm().call("spend_resource", currency, price)):
 		toast("餘額不足")
 		return
 
-	var grant: Dictionary = item.get("grant", {}) as Dictionary
 	var parts: Array[String] = []
 
 	# 特權是「時間」不是「資源」：走 AutoPrivilegeSystem，不能當一般資源加。

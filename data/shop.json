@@ -173,6 +173,35 @@
           "status": "live"
         }
       ]
+    },
+    {
+      "id": "month_card",
+      "title": "月卡",
+      "note": "現金與愛心幣購買的特權統一放在商店；每日頁只顯示狀態。",
+      "items": [
+        {
+          "id": "month_card_twd",
+          "name": "月卡 30 天",
+          "desc": "愛心幣加倍、每日再送愛心幣（NT$199）",
+          "grant": {
+            "month_card_days": 30
+          },
+          "currency": "twd",
+          "price": 199,
+          "status": "soon"
+        },
+        {
+          "id": "month_card_hearts",
+          "name": "月卡 30 天（愛心幣）",
+          "desc": "不想付現金也能用愛心幣買，期間愛心幣加倍",
+          "grant": {
+            "month_card_days": 30
+          },
+          "currency": "heart_coins",
+          "price": 200,
+          "status": "live"
+        }
+      ]
     }
   ]
 }
