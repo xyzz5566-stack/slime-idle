@@ -1273,6 +1273,11 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	# 周預算：後追加成每周有上限，避免「故意不煮、卡進度」把後追當成長主路徑。
 	final_gain = _clamp_by_weekly_budget(base_gain, final_gain)
 
+	# 後追爐火：依配方階級決定要吃多少爐火、加成打幾折。
+	# 低階料理只能吃到 5%，高階 100% —— 想追進度就得煮得起高階料理。
+	var furnace := _apply_furnace_catchup(recipe_id, base_gain, final_gain)
+	final_gain = furnace["gain"] as Dictionary
+
 	# 屬性類獲得量套用到 base_stats（GameManager 會再做型別上限夾制）。
 	# 只入庫時不套用 —— 這正是「廚房不收菜、餵食才算」的關鍵差別。
 	if not store_only:
@@ -1660,6 +1665,116 @@ func update_rank_data(new_rank: int, top10: Dictionary, rank50: Dictionary) -> v
 	_gm.call("mark_dirty")
 
 
+# ============================================================================
+# 後追爐火（任務 6-4）
+# ============================================================================
+
+## 配方在「目前解鎖清單」裡的相對階級：
+##   0 = 當前解鎖最高階（解鎖關卡最深的配方）
+##   1 = 次一階
+##   2+ = 其餘低階
+## 用 unlock_stage 排序而不是 tier 字串，因為快速料理沒有 tier 欄位。
+func get_recipe_tier_rank(recipe_id: String) -> int:
+	if unlocked_recipes.is_empty():
+		return 2
+	var order: Array[String] = []
+	for raw: Variant in unlocked_recipes:
+		var rid := str(raw)
+		if recipes.has(rid):
+			order.append(rid)
+	if order.is_empty():
+		return 2
+	var pairs: Array = []
+	for rid in order:
+		pairs.append({"id": rid, "stage": int(_number(recipes[rid], "unlock_stage", 0.0))})
+	pairs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["stage"]) == int(b["stage"]):
+			return str(a["id"]) < str(b["id"])
+		return int(a["stage"]) > int(b["stage"])
+	)
+	order.clear()
+	for row: Dictionary in pairs:
+		order.append(str(row["id"]))
+	var idx := order.find(recipe_id)
+	if idx < 0:
+		return 2
+	return mini(idx, 2)
+
+
+func get_recipe_unlock_stage(recipe_id: String) -> int:
+	var recipe: Dictionary = get_recipe(recipe_id)
+	if recipe.is_empty():
+		return -1
+	return int(_number(recipe, "unlock_stage", 0.0))
+
+
+## 後追爐火：把 GameManager 算好的後追加成，依配方階級打折並扣爐火。
+##   - 沒有 SeasonSystem（舊測試）→ 原樣回傳，行為與以前相同
+##   - 後追未開啟 / 名次在門檻內 → 原樣回傳
+##   - 爐火不足 → 不給加成（不是給一半，避免零碎數字）
+## 回傳 {gain, applied, discount, cost, tier_rank}
+func _apply_furnace_catchup(
+	recipe_id: String, base_gain: Dictionary, final_gain: Dictionary, commit: bool = true
+) -> Dictionary:
+	var out := {
+		"gain": final_gain,
+		"applied": false,
+		"discount": 1.0,
+		"cost": 0.0,
+		"tier_rank": get_recipe_tier_rank(recipe_id),
+	}
+	var season := get_node_or_null("/root/SeasonSystem")
+	if season == null or not season.has_method("consume_furnace"):
+		return out
+	if not bool(season.call("is_catchup_active")):
+		return out
+	# 沒有任何屬性加成 → 不必碰爐火。
+	if not _gain_differs_for_stats(base_gain, final_gain):
+		return out
+
+	var tier_rank := int(out["tier_rank"])
+	var discount := float(season.call("tier_discount", tier_rank))
+	var per_cook: Variant = season.get("furnace_cost_per_cook")
+	var cost := float(per_cook) if per_cook != null else 1.0
+	cost *= discount
+	if cost > 0.0:
+		var available := float(season.call("get_furnace_available"))
+		if available + 0.0001 < cost:
+			# 爐火不足：退回只拿基礎值（後追不生效，也不給半套）。
+			out["gain"] = base_gain.duplicate(true)
+			return out
+		if commit:
+			season.call("consume_furnace", cost)
+
+	# 加成部分 × 折扣；基礎部分不動。
+	var adjusted: Dictionary = final_gain.duplicate(true)
+	for raw_key: Variant in final_gain.keys():
+		var key := str(raw_key)
+		var before := _number(base_gain, key, 0.0)
+		var after := _number(final_gain, key, 0.0)
+		var bonus := after - before
+		if bonus <= 0.0:
+			continue
+		adjusted[key] = before + bonus * discount
+
+	out["gain"] = adjusted
+	out["applied"] = true
+	out["discount"] = discount
+	out["cost"] = cost
+	return out
+
+
+## 只比對「基礎屬性」的差異：資源類 key（金幣…）不算後追。
+func _gain_differs_for_stats(a: Dictionary, b: Dictionary) -> bool:
+	for raw_key: Variant in b.keys():
+		var key := str(raw_key)
+		if not _gm.get("base_stats").has(key):
+			continue
+		if absf(_number(b, key, 0.0) - _number(a, key, 0.0)) > 0.0001:
+			return true
+	return false
+
+
 ## 供 UI 預覽「這次收成會拿到多少」，不實際扣除或套用。
 func preview_gain(recipe_id: String) -> Dictionary:
 	var recipe := get_recipe(recipe_id)
@@ -1679,10 +1794,14 @@ func preview_gain(recipe_id: String) -> Dictionary:
 
 	# 預覽也要算周預算，否則玩家看到的數字和實際收成不一樣。
 	final_gain = _clamp_by_weekly_budget(base_gain, final_gain, false)
+	# 爐火折扣同樣要預覽（commit=false 不扣，否則看一眼就燒爐火）。
+	var furnace := _apply_furnace_catchup(recipe_id, base_gain, final_gain, false)
+	final_gain = furnace["gain"] as Dictionary
 
 	return {
 		"base_gain": base_gain,
 		"final_gain": final_gain,
+		"furnace": furnace,
 		"catchup_applied": _gain_differs(base_gain, final_gain),
 		"recipe_level": get_recipe_level(recipe_id),
 		"recipe_mult": level_mult,

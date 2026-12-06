@@ -130,5 +130,16 @@
         "title": "參與獎"
       }
     ]
+  },
+  "catchup": {
+    "_comment": "任務：後追爐火。新賽季第 catchup_gate_days+1 天起，每日發固定爐火額度，未用完可累積 max_days 天。烹飪時依配方階級扣爐火並套用對應係數（最高階 100%、次一階 50%、其餘 5%）。",
+    "daily_furnace": 10.0,
+    "max_days": 3,
+    "tier_discount": [
+      1.0,
+      0.5,
+      0.05
+    ],
+    "furnace_cost_per_cook": 1.0
   }
 }

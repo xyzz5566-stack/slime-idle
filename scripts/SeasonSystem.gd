@@ -53,6 +53,16 @@ var crit_range: Array = [0.25, 0.62]
 var lb_names: Array = []
 ## 賽季前 N 天暫停後追（第 4 天起才給追趕加成）。
 var catchup_gate_days: int = 3
+## --- 後追爐火（任務 6-4）------------------------------------------------
+## 第 gate+1 天起每天發固定額度；未用完可累積，上限 max_days 天。
+## 消耗與折扣由 CookingSystem 依配方階級決定，這裡只管「有多少爐火」。
+var furnace_daily: float = 10.0
+var furnace_max_days: int = 3
+var furnace_tier_discount: Array = [1.0, 0.5, 0.05]
+var furnace_cost_per_cook: float = 1.0
+## 已入帳到哪一天（賽季內的天序；-1 = 尚未入帳）。
+var furnace_day: int = -1
+var furnace_balance: float = 0.0
 ## 結算獎勵表：[{rank_max, reward, title}]，依名次由小到大。
 var season_rewards: Array = []
 ## 本季已結算（避免重複結算）
@@ -127,6 +137,17 @@ func _load_config() -> void:
 		lb_names = (nm as Array).duplicate()
 
 	catchup_gate_days = maxi(0, int(_num(cfg, "catchup_gate_days", float(catchup_gate_days))))
+	var fc: Dictionary = _dict(cfg, "catchup")
+	furnace_daily = maxf(0.0, _num(fc, "daily_furnace", furnace_daily))
+	furnace_max_days = maxi(0, int(_num(fc, "max_days", float(furnace_max_days))))
+	furnace_cost_per_cook = maxf(0.0, _num(fc, "furnace_cost_per_cook", furnace_cost_per_cook))
+	var td: Variant = fc.get("tier_discount", null)
+	if typeof(td) == TYPE_ARRAY and (td as Array).size() >= 3:
+		furnace_tier_discount = [
+			clampf(float((td as Array)[0]), 0.0, 1.0),
+			clampf(float((td as Array)[1]), 0.0, 1.0),
+			clampf(float((td as Array)[2]), 0.0, 1.0),
+		]
 	var rw: Dictionary = _dict(cfg, "rewards")
 	var rows: Variant = rw.get("by_rank", null)
 	if typeof(rows) == TYPE_ARRAY:
@@ -323,6 +344,93 @@ func get_catchup_snapshot(at_unix: float = -1.0) -> Dictionary:
 	return build_rank_snapshot()
 
 
+## ==========================================================================
+## 後追爐火（任務 6-4）
+##
+## 為什麼要有：舊版的後追是「每次烹飪固定 +top10*0.5%」，低階料理也能
+## 無限刷，等於鼓勵玩家卡進度。改成有額度的爐火：
+##   - 第 gate+1 天起，每天入帳 daily_furnace
+##   - 沒用完可以累積，上限 max_days 天（不能屯一整季再爆刷）
+##   - 烹飪時依配方階級扣爐火，並套用同樣比例的加成折扣
+## ==========================================================================
+
+## 爐火容量上限（每天額度 × 可累積天數）。
+func furnace_capacity() -> float:
+	return maxf(0.0, furnace_daily * float(maxi(0, furnace_max_days)))
+
+
+## 本季第幾天（0 起算）。時間往前拉也不回傳負數。
+## 用 epoch + 季長對齊，跨季時自動回到第 0 天，不必另外記錄起點。
+func season_day_index(at_unix: float = -1.0) -> int:
+	var now := at_unix if at_unix >= 0.0 else _now()
+	var duration := float(season_duration_seconds())
+	if season_epoch <= 0.0 or now < season_epoch:
+		return 0
+	return maxi(0, int(floor(fposmod(now - season_epoch, duration) / 86400.0)))
+
+
+## 把「到今天為止應入帳的爐火」補進餘額。
+## 只在後追開啟（第 gate+1 天）之後才入帳，之前一律 0 且不累積。
+func _accrue_furnace(at_unix: float = -1.0) -> void:
+	if not is_catchup_active(at_unix):
+		return
+	var today := season_day_index(at_unix)
+	if furnace_day < 0:
+		# 第一次入帳：只給「當天」這一份，不追溯開啟前的天數。
+		furnace_day = today
+		furnace_balance = minf(furnace_capacity(), furnace_balance + furnace_daily)
+		return
+	if today <= furnace_day:
+		return
+	var days := mini(today - furnace_day, maxi(1, furnace_max_days))
+	furnace_balance = minf(furnace_capacity(), furnace_balance + furnace_daily * float(days))
+	furnace_day = today
+
+
+## 目前可用爐火（會先補入帳）。
+func get_furnace_available(at_unix: float = -1.0) -> float:
+	_accrue_furnace(at_unix)
+	return maxf(0.0, furnace_balance)
+
+
+## 扣爐火。額度不足回 false 且不扣（呼叫端據此決定是否給後追加成）。
+func consume_furnace(amount: float, at_unix: float = -1.0) -> bool:
+	var need := maxf(0.0, amount)
+	if need <= 0.0:
+		return true
+	if get_furnace_available(at_unix) + 0.0001 < need:
+		return false
+	furnace_balance = maxf(0.0, furnace_balance - need)
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return true
+
+
+## 依「配方階級」取折扣係數：0=當前解鎖最高階、1=次一階、2+=其餘。
+func tier_discount(tier_rank: int) -> float:
+	if furnace_tier_discount.is_empty():
+		return 1.0
+	var idx := clampi(tier_rank, 0, furnace_tier_discount.size() - 1)
+	return float(furnace_tier_discount[idx])
+
+
+func get_furnace_state(at_unix: float = -1.0) -> Dictionary:
+	return {
+		"active": is_catchup_active(at_unix),
+		"available": get_furnace_available(at_unix),
+		"capacity": furnace_capacity(),
+		"daily": furnace_daily,
+		"max_days": furnace_max_days,
+		"day": furnace_day,
+	}
+
+
+## 跨季重置爐火：新賽季爐火從 0 起算，不能帶到下一季。
+func reset_furnace() -> void:
+	furnace_day = -1
+	furnace_balance = 0.0
+
+
 ## 結算獎勵預覽：依名次找對應的 reward／title。
 func preview_reward(rank: int) -> Dictionary:
 	for raw: Variant in season_rewards:
@@ -392,6 +500,7 @@ func settle_if_due(force_index: int = -1) -> Dictionary:
 
 ## 重置乾淨：只清本季欄位，永久成長一項都不碰。
 func _reset_season_state(idx: int) -> void:
+	reset_furnace()
 	season_index = idx
 	season_score = 0
 	season_highest_stage = -1
@@ -465,6 +574,9 @@ func _restore_from_save() -> void:
 			season_score = int(_num(section, "score", 0.0))
 			season_highest_stage = int(_num(section, "highest_stage", -1.0))
 		_refresh_leaderboard()
+	# 爐火餘額跨存檔保留（同季）；舊存檔沒這欄位 → 從 0 起算。
+	furnace_day = int(_num(section, "furnace_day", -1.0))
+	furnace_balance = maxf(0.0, _num(section, "furnace", 0.0))
 
 
 func _push_save_section() -> void:
@@ -475,6 +587,8 @@ func _push_save_section() -> void:
 		"score": season_score,
 		"highest_stage": season_highest_stage,
 		"settled": season_settled_flag,
+		"furnace_day": furnace_day,
+		"furnace": furnace_balance,
 	})
 
 

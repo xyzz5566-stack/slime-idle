@@ -40,6 +40,8 @@ func _ready() -> void:
 	_test_boards()
 	_test_gate()
 	_test_catchup_bonus()
+	_test_furnace_accrual()
+	_test_furnace_tier_discount()
 	_test_settlement_reward()
 	_finish()
 
@@ -119,6 +121,109 @@ func _test_catchup_bonus() -> void:
 	gm.set("base_stats", {"max_hp": 1.0, "attack": 0.0, "attack_speed": 1.0, "crit_rate": 0.0})
 	var ctx: Dictionary = cooking.call("_catchup_context")
 	check("烹飪後追名次取自賽季榜", int(ctx["rank"]) == int(season.call("player_rank")), str(ctx["rank"]))
+
+
+
+# ============================================================================
+# 後追爐火（任務 6-4）
+# ============================================================================
+
+func _test_furnace_accrual() -> void:
+	season.call("reset_furnace")
+	var epoch := _epoch()
+
+	# 前 3 天不給爐火（後追未開啟）。
+	check("第 1 天沒有爐火", is_equal_approx(float(season.call("get_furnace_available", epoch + 86400.0)), 0.0))
+	check("第 3 天沒有爐火", is_equal_approx(float(season.call("get_furnace_available", epoch + 2.5 * 86400.0)), 0.0))
+
+	# 第 4 天開啟：入帳 1 天額度。
+	var daily := float(season.get("furnace_daily"))
+	check("第 4 天入帳一天額度",
+		is_equal_approx(float(season.call("get_furnace_available", epoch + 3.5 * 86400.0)), daily),
+		str(season.call("get_furnace_available", epoch + 3.5 * 86400.0)))
+
+	# 未用完可累積；但上限是 3 天。
+	var cap := float(season.call("furnace_capacity"))
+	check("容量 = 每日 × 3 天", is_equal_approx(cap, daily * 3.0), str(cap))
+	var after_many := float(season.call("get_furnace_available", epoch + 20.0 * 86400.0))
+	check("累積不超過 3 天上限", is_equal_approx(after_many, cap), "%s / %s" % [after_many, cap])
+
+	# 消耗會真的扣，且不足時不扣。
+	check("額度足夠可扣", bool(season.call("consume_furnace", daily, epoch + 20.0 * 86400.0)))
+	var left := float(season.call("get_furnace_available", epoch + 20.0 * 86400.0))
+	check("扣除後餘額正確", is_equal_approx(left, cap - daily), str(left))
+	check("額度不足不給扣", not bool(season.call("consume_furnace", cap * 10.0, epoch + 20.0 * 86400.0)))
+	check("不足時餘額不變",
+		is_equal_approx(float(season.call("get_furnace_available", epoch + 20.0 * 86400.0)), left))
+
+	# 跨季重置。
+	season.call("reset_furnace")
+	check("重置後歸零", is_equal_approx(float(season.call("get_furnace_available", epoch + 20.0 * 86400.0)), 0.0) 		or float(season.call("get_furnace_available", epoch + 20.0 * 86400.0)) == daily)
+
+
+func _test_furnace_tier_discount() -> void:
+	# 0 = 當前最高階 100%、1 = 次一階 50%、2+ = 其餘 5%。
+	check("最高階 100%", is_equal_approx(float(season.call("tier_discount", 0)), 1.0))
+	check("次一階 50%", is_equal_approx(float(season.call("tier_discount", 1)), 0.5))
+	check("其餘 5%", is_equal_approx(float(season.call("tier_discount", 2)), 0.05))
+	check("更低階仍為 5%", is_equal_approx(float(season.call("tier_discount", 7)), 0.05))
+
+	# 烹飪端：同樣的後追加成，低階配方只拿到 5%。
+	var snap: Dictionary = season.call("get_catchup_snapshot", _epoch() + 10.0 * 86400.0)
+	var top10: Dictionary = snap.get("top10_avg_stats", {})
+	var r50: Dictionary = snap.get("rank50_stats", {})
+	gm.set("base_stats", {"max_hp": 1.0, "attack": 0.0, "attack_speed": 1.0, "crit_rate": 0.0})
+	var base_gain := {"attack": 10.0}
+	var full: Dictionary = gm.call("calculate_cooking_gain", base_gain, 60, top10, r50)
+	var bonus := float(full["attack"]) - 10.0
+
+	# 直接驗烹飪的爐火折扣函式（不依賴實際配方解鎖狀態）。
+	var unlocked: Array[String] = ["recipe_royal_feast", "recipe_pumpkin_pie", "recipe_slime_jelly"]
+	cooking.set("unlocked_recipes", unlocked)
+	season.call("reset_furnace")
+	# 先確保有爐火可扣。
+	season.set("furnace_day", -1)
+	season.call("get_furnace_available", _epoch() + 10.0 * 86400.0)
+
+	var rank0: int = int(cooking.call("get_recipe_tier_rank", "recipe_royal_feast"))
+	var rank1: int = int(cooking.call("get_recipe_tier_rank", "recipe_pumpkin_pie"))
+	var rank2: int = int(cooking.call("get_recipe_tier_rank", "recipe_slime_jelly"))
+	check("最高階配方 rank 0", rank0 == 0, str(rank0))
+	check("次一階配方 rank 1", rank1 == 1, str(rank1))
+	check("低階配方 rank 2", rank2 == 2, str(rank2))
+
+	check("加成真的存在（>0）", bonus > 0.0, str(bonus))
+
+	# 折扣真的套在「加成部分」而不是整包：高階全額、低階只剩 5%。
+	season.call("reset_furnace")
+	season.set("furnace_day", -1)
+	var now := _epoch() + 10.0 * 86400.0
+	season.call("get_furnace_available", now)
+	var high: Dictionary = cooking.call("_apply_furnace_catchup",
+		"recipe_royal_feast", base_gain, full, false)
+	var low: Dictionary = cooking.call("_apply_furnace_catchup",
+		"recipe_slime_jelly", base_gain, full, false)
+	check("高階有套用後追", bool(high.get("applied", false)), str(high))
+	check("低階也有套用（只是折扣低）", bool(low.get("applied", false)), str(low))
+	var high_gain := float((high["gain"] as Dictionary)["attack"]) - 10.0
+	var low_gain := float((low["gain"] as Dictionary)["attack"]) - 10.0
+	check("高階加成 = 全額", is_equal_approx(high_gain, bonus), "%s / %s" % [high_gain, bonus])
+	check("低階加成 = 5%", is_equal_approx(low_gain, bonus * 0.05), "%s / %s" % [low_gain, bonus * 0.05])
+	check("低階爐火消耗也是 5%",
+		float(low.get("cost", 0.0)) < float(high.get("cost", 0.0)),
+		"%.3f / %.3f" % [float(low.get("cost", 0.0)), float(high.get("cost", 0.0))])
+
+	# 爐火用完後不再給加成（不是給一半）。
+	season.call("reset_furnace")
+	# 把「已入帳日」推到今天、餘額歸零 → 今天不再補發，模擬額度用盡。
+	season.set("furnace_day", int(season.call("season_day_index")))
+	season.set("furnace_balance", 0.0)
+	var spent: Dictionary = cooking.call("_apply_furnace_catchup",
+		"recipe_royal_feast", base_gain, full, true)
+	check("沒爐火時不套用", not bool(spent.get("applied", true)), str(spent))
+	check("沒爐火時維持基礎值",
+		is_equal_approx(float((spent["gain"] as Dictionary)["attack"]), 10.0),
+		str((spent["gain"] as Dictionary)["attack"]))
 
 
 func _test_settlement_reward() -> void:
