@@ -24,6 +24,7 @@ var _break_btn: Button = null
 var _feed_shelf: Control = null
 var _next_card: Control = null
 var _tutorial_card: Control = null
+var _guide_banner: Control = null
 var _badge_dot: PanelContainer = null
 var _codex_btn: Button = null
 var _job_badge: PanelContainer = null
@@ -34,6 +35,9 @@ func _build_body() -> void:
 	var column := content()
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
+	# 主線引導條放「最上面」：新手第一眼先看到這一步要做什麼。
+	_guide_banner = _build_guide_banner()
+	column.add_child(_guide_banner)
 	column.add_child(_build_slime_area())
 	column.add_child(_build_battle_entry())
 	# 新手引導卡放最上面（在下一步推薦之前）：還在教學中的玩家
@@ -49,6 +53,22 @@ func _build_body() -> void:
 	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
 	enable_scroll()
+
+
+func _build_guide_banner() -> Control:
+	var banner: Control = load("res://scripts/ui/modules/home/guide_banner.gd").new()
+	banner.connect("action_pressed", _on_guide_action)
+	return banner
+
+
+## 點主線任務條 → 切到該步驟的目標分頁（fishing/farm/cooking/home/battle/mining）。
+func _on_guide_action(step: Dictionary) -> void:
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide == null or not guide.has_method("target_page_id_of"):
+		return
+	var page_id := str(guide.call("target_page_id_of", step))
+	if not page_id.is_empty():
+		goto(page_id)
 
 
 ## 任務 6-3：主頁戰鬥入口分流。

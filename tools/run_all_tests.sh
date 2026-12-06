@@ -109,6 +109,9 @@ run_scene "t18 TestBattleField" /tmp/t18
 prepare /tmp/t19 project_runskills.godot
 run_scene "t19 TestRunSkills" /tmp/t19
 
+prepare /tmp/t21 project_guideui.godot
+run_scene "t21 TestGuideUI" /tmp/t21
+
 prepare /tmp/t20 project_battleui.godot
 run_scene "t20 TestBattleUI" /tmp/t20
 
