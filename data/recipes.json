@@ -354,12 +354,14 @@
     "slow": {
       "name": "慢燉（長時高CP）",
       "badge": "慢燉",
-      "color": "#6ee7b7"
+      "color": "#6ee7b7",
+      "title_bg": "#0f4c4c"
     },
     "stir_fry": {
       "name": "快炒（1~5分）",
       "badge": "快炒",
-      "color": "#ff8a7a"
+      "color": "#ff8a7a",
+      "title_bg": "#c2410c"
     }
   }
 }

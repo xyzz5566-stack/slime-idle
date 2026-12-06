@@ -113,14 +113,14 @@ func _render_picker() -> void:
 		info.add_theme_constant_override("separation", 2)
 		row.add_child(info)
 
-		# 菜名＋風格標籤（快炒（1~5分）／慢燉（長時高CP））。
+		# 菜名標題底色＝風格（快炒暖橘／慢燉深青），不再掛膠囊標籤。
 		var name_row := HBoxContainer.new()
 		name_row.add_theme_constant_override("separation", 8)
 		info.add_child(name_row)
-		name_row.add_child(UIStyle.label(
-			"%s　%s" % [str(recipe.get("name", id)), UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))],
-			26, name_color))
-		name_row.add_child(_style_tag(id))
+		name_row.add_child(_title_chip(id, "%s　%s" % [
+			str(recipe.get("name", id)),
+			UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))
+		], name_color))
 
 		# 材料「現有/需求」，缺料整行紅字（沿用廚房列表規範）。
 		var cost: Dictionary = recipe.get("cost", {})
@@ -156,6 +156,19 @@ func _render_picker() -> void:
 		list.add_child(row)
 
 	add_secondary_button(_inner, "關閉", func() -> void: pass)
+
+
+## 食譜標題底色：快炒暖橘／慢燉深青，色碼來自 data/recipes.json 的 title_bg。
+func _title_chip(recipe_id: String, text: String, text_color: Color) -> Control:
+	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary
+	var bg := Color(str(style.get("title_bg", "#0f4c4c")))
+	var chip := PanelContainer.new()
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var box := UIStyle.panel(bg, 10)
+	box.set_content_margin_all(8.0)
+	chip.add_theme_stylebox_override("panel", box)
+	chip.add_child(UIStyle.label(text, 26, text_color))
+	return chip
 
 
 ## 風格標籤：快炒／慢燉，文字顏色由 data/recipes.json 的 styles 決定。

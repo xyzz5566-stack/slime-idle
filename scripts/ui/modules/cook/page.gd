@@ -17,6 +17,8 @@ var _rank_label: Label = null
 var _slot_widgets: Array[Dictionary] = []   ## 每格 {root, recipe_label, time_label, btn}
 var _slot_info: Label = null
 var _collect_all_btn: Button = null
+var _collect_hint: Label = null
+var _collect_ready_seen: int = -1
 var _expand_btn: Button = null
 ## 從突破料理「前往製作」跳過來時要高亮的食譜 id。
 ## 只影響下一次重建的外觀，重整後就清掉（避免每次進廚房都亮著）。
@@ -35,6 +37,7 @@ func _build_body() -> void:
 	header.add_child(_rank_label)
 
 	_build_fever_bar()
+	_build_collect_card()
 
 	# 配方材料看不見就得憑記憶猜，直接在頁面上給資源列。
 
@@ -68,7 +71,7 @@ func _build_body() -> void:
 	_expand_btn.pressed.connect(_on_expand_slots)
 	expand_row.add_child(_expand_btn)
 
-	# 配方標題列 +「一鍵收成全部」：多鍋同時好時，一顆鍵比逐格點快得多。
+	# 配方標題列（收成鍵已移到頁面頂端，與農場同一位置）。
 	var recipe_head := HBoxContainer.new()
 	recipe_head.add_theme_constant_override("separation", 10)
 	content().add_child(recipe_head)
@@ -77,11 +80,6 @@ func _build_body() -> void:
 	recipe_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recipe_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	recipe_head.add_child(recipe_title)
-
-	_collect_all_btn = UIStyle.button("一鍵收成全部", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
-	_collect_all_btn.custom_minimum_size = Vector2(240, 72)
-	_collect_all_btn.pressed.connect(_on_collect_all)
-	recipe_head.add_child(_collect_all_btn)
 
 	# 整頁捲動就好：卡片內再嵌一層 ScrollContainer 會讓內層高度塌掉，
 	# 擴充列被裁在卡片邊界外（實際踩過的畫面）。
@@ -134,6 +132,27 @@ func _build_fever_bar() -> void:
 	var bar: Control = load("res://scripts/ui/shared/FeverBar.gd").new()
 	bar.call("setup", "cooking")
 	card.add_child(bar)
+
+
+## 頂端一鍵收成：跟農場同一位置，也有同一套「有東西可收才亮」的邏輯。
+func _build_collect_card() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 14)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+
+	var info := UIStyle.label("", 24, UIStyle.TEXT_MUTED)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(info)
+	_collect_hint = info
+
+	_collect_all_btn = UIStyle.button("一鍵收成", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 24)
+	_collect_all_btn.custom_minimum_size = Vector2(220, 76)
+	_collect_all_btn.pressed.connect(_on_collect_all)
+	row.add_child(_collect_all_btn)
+	content().add_child(card)
+	return card
 
 
 ## 「配方等級」改成標題旁一顆按鈕：原本那張常駐卡片把食譜清單推到好幾屏。
@@ -189,6 +208,31 @@ func _refresh() -> void:
 	_refresh_slot_expand()
 	_rebuild_recipes()
 	_refresh_rank()
+	_refresh_collect_button()
+
+
+## 有煮好的料理才亮薄荷並顯示鍋數；沒有就壓暗不可點。
+## 倒數刷新每幀都會走到這裡，所以數量沒變就不重上樣式。
+func _refresh_collect_button() -> void:
+	if _collect_all_btn == null:
+		return
+	var ready := int(_cooking.call("count_ready_slots")) if _cooking != null else 0
+	if ready == _collect_ready_seen:
+		return
+	_collect_ready_seen = ready
+	_collect_all_btn.disabled = ready <= 0
+	if ready > 0:
+		_collect_all_btn.text = "一鍵收成 ×%d" % ready
+		UIStyle.apply_button_style(_collect_all_btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
+		if _collect_hint != null:
+			_collect_hint.text = "有 %d 鍋煮好了，按右鍵一次收進食物欄" % ready
+			_collect_hint.add_theme_color_override("font_color", UIStyle.MINT)
+	else:
+		_collect_all_btn.text = "一鍵收成"
+		UIStyle.apply_button_style(_collect_all_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+		if _collect_hint != null:
+			_collect_hint.text = "目前沒有煮好的料理"
+			_collect_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 
 ## 擴充列：顯示目前格數與下一格價格。
@@ -468,6 +512,7 @@ func _update_slot_timers() -> void:
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 
 	_refresh_cycle_buttons()
+	_refresh_collect_button()
 
 
 ## 循環開關：未解鎖 → 50 心確認解鎖；已解鎖 → 直接切換。
@@ -628,12 +673,12 @@ func _build_recipe_card(
 	info.add_theme_constant_override("separation", 4)
 	row.add_child(info)
 
-	# 名稱 + 風格標籤（快炒（1~5分）／慢燉（長時高CP）），玩家不用自己算時長就知道取向。
+	# 名稱改用底色分類：快炒＝暖橘、慢燉＝深青（色碼來自 recipes.json），
+	# 不再另外掛膠囊標籤，掃清單就能分出取向。
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", 10)
 	info.add_child(name_row)
-	name_row.add_child(UIStyle.label(str(recipe.get("name", recipe_id)), 30, UIStyle.TEXT_LIGHT))
-	name_row.add_child(_style_tag(recipe_id))
+	name_row.add_child(_title_chip(recipe_id, str(recipe.get("name", recipe_id))))
 
 	var duration := float(recipe.get("duration_seconds", 0.0))
 	var cost: Dictionary = recipe.get("cost", {})
@@ -758,6 +803,21 @@ func _build_recipe_card(
 
 ## 「推薦」小標籤：貼在卡片右上角。
 ## 用 Control 疊上去而不是塞進 HBox，才不會把右邊那顆烹飪鍵往下擠。
+## 食譜標題底色：快炒暖橘／慢燉深青，色碼來自 data/recipes.json 的 title_bg。
+func _title_chip(recipe_id: String, name_text: String) -> Control:
+	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary
+	var bg := Color(str(style.get("title_bg", "#0f4c4c")))
+	var chip := PanelContainer.new()
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var box := UIStyle.panel(bg, 12)
+	box.set_content_margin_all(10.0)
+	chip.add_theme_stylebox_override("panel", box)
+	var label := UIStyle.title(name_text, 30, UIStyle.TEXT_LIGHT)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(label)
+	return chip
+
+
 ## 風格標籤：快炒／慢燉。文字與顏色都來自 data/recipes.json 的 styles，
 ## UI 不寫死，改平衡表就同步列表與彈窗。
 func _style_tag(recipe_id: String) -> Control:

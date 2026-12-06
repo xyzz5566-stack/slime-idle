@@ -144,32 +144,46 @@ func _build_row(crop: Dictionary, cid: String, unlocked: bool, inv: Dictionary) 
 		row.add_child(go)
 	else:
 		var price := int(_homestead.call("get_seed_gold_price", cid))
-		var buy := UIStyle.button("買 %d" % price, UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+		var buy := UIStyle.button("金幣 %d" % price, UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
 		buy.custom_minimum_size = Vector2(112, 70)
 		buy.pressed.connect(func() -> void: _buy(cid))
 		row.add_child(buy)
 
-		# 低換高：3 個換 1 個（要換上去才有意義）。
+		# 低換高：橫向箭頭寫清楚「3小麥 → 1胡蘿蔔」，
+		# 原本的「↑」看不出方向也看不出換的是什麼種子。
 		var next_id := str(_homestead.call("get_next_crop_id", cid))
 		if not next_id.is_empty():
 			var need := int(_homestead.get("seed_exchange_in"))
-			var up := UIStyle.button("↑%d:1" % need,
-				UIStyle.MINT if stock >= need else UIStyle.LOCKED,
+			var up := UIStyle.button("%d%s → %d%s" % [
+				need, str(crop.get("name", cid)),
+				int(_homestead.get("seed_exchange_out")), _crop_name(next_id),
+			], UIStyle.MINT if stock >= need else UIStyle.LOCKED,
 				UIStyle.TEXT_DARK if stock >= need else UIStyle.TEXT_MUTED, 20)
-			up.custom_minimum_size = Vector2(92, 70)
+			up.custom_minimum_size = Vector2(210, 70)
+			up.tooltip_text = "低階換高階：%d 個換 %d 個" % [need, int(_homestead.get("seed_exchange_out"))]
 			up.pressed.connect(func() -> void: _exchange_up(cid))
 			row.add_child(up)
 
-		# 高換低：1 個換 2 個（折損 1 個，純急救用）。
+		# 高換低：1 個換 2 個（折損，僅急救用），同樣寫成「1高 → 2低」。
 		var prev_id := str(_homestead.call("get_prev_crop_id", cid))
 		if not prev_id.is_empty():
-			var down := UIStyle.button("↓1:%d" % int(_homestead.get("seed_exchange_down_out")),
-				UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
-			down.custom_minimum_size = Vector2(92, 70)
+			var down_out := int(_homestead.get("seed_exchange_down_out"))
+			var down := UIStyle.button("%d%s → %d%s" % [
+				int(_homestead.get("seed_exchange_out")), str(crop.get("name", cid)),
+				down_out, _crop_name(prev_id),
+			], UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
+			down.custom_minimum_size = Vector2(210, 70)
+			down.tooltip_text = "高階換低階：1 個換 %d 個" % down_out
 			down.pressed.connect(func() -> void: _exchange_down(cid))
 			row.add_child(down)
 
 	return row
+
+
+## 作物 id → 顯示名稱（交換鍵要寫種子名才看得出換什麼）。
+func _crop_name(crop_id: String) -> String:
+	var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(crop_id, {}) as Dictionary
+	return str(crop.get("name", crop_id))
 
 
 func _buy(cid: String) -> void:
