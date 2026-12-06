@@ -1,0 +1,13 @@
+{
+  "_comment": "新手主線引導。metric 由 GuideSystem 對應到各系統既有計數；target 為門檻。reward 只給愛心幣（金幣只能由戰鬥產出）。page 為引導目標分頁。",
+  "steps": [
+    {"id": "fish3", "title": "釣 3 條魚", "goal": "到釣魚頁累計釣起 3 條魚。", "page": "fishing", "metric": "fish_caught", "target": 3, "reward": {"heart_coins": 20}},
+    {"id": "harvest1", "title": "農場收成 1 次", "goal": "到農場頁收成 1 次作物。", "page": "farm", "metric": "harvest_total", "target": 1, "reward": {"heart_coins": 20}},
+    {"id": "cook1", "title": "烹飪 1 道料理", "goal": "到烹飪頁完成 1 道料理。", "page": "cooking", "metric": "cooked_lifetime", "target": 1, "reward": {"heart_coins": 25}},
+    {"id": "break1", "title": "史萊姆強化節點 1 次", "goal": "在主頁完成 1 次史萊姆突破。", "page": "home", "metric": "breakthrough_count", "target": 1, "reward": {"heart_coins": 30}},
+    {"id": "battle1", "title": "手動戰鬥 1 場", "goal": "到戰鬥頁手動出戰 1 場。", "page": "battle", "metric": "manual_battle", "target": 1, "reward": {"heart_coins": 20}},
+    {"id": "mine20", "title": "挖礦達 20m", "goal": "到挖礦頁挖到深度 20m。", "page": "mining", "metric": "max_depth", "target": 20, "reward": {"heart_coins": 30}},
+    {"id": "codex2", "title": "解鎖 2 道美食圖鑑", "goal": "在主頁圖鑑收集 2 道料理。", "page": "home", "metric": "food_codex", "target": 2, "reward": {"heart_coins": 30}},
+    {"id": "level3", "title": "史萊姆達 Lv.3", "goal": "把史萊姆養到 Lv.3。", "page": "home", "metric": "slime_level", "target": 3, "reward": {"heart_coins": 40}}
+  ]
+}

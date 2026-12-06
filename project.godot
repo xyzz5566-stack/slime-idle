@@ -38,6 +38,7 @@ CodexSystem="*res://scripts/CodexSystem.gd"
 TutorialSystem="*res://scripts/TutorialSystem.gd"
 SeasonSystem="*res://scripts/SeasonSystem.gd"
 AutoPrivilegeSystem="*res://scripts/AutoPrivilegeSystem.gd"
+GuideSystem="*res://scripts/systems/GuideSystem.gd"
 
 [display]
 window/size/viewport_width=1080
