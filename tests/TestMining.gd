@@ -56,8 +56,49 @@ func _ready() -> void:
 	_test_save_roundtrip()
 	_test_stage_gate()
 	_test_surprise_cells()
+	_test_depth_gates()
 
 	_finish()
+
+
+## 深度階梯淘汰：100m 起只出 R 以上（去 N）、250m 起只出 SR 以上（去 N/R）。
+func _test_depth_gates() -> void:
+	print("--- 深度階梯淘汰 ---")
+	# 解鎖全部礦種，否則高階礦被戰鬥進度擋住、權重本來就是 0。
+	var stage := get_node_or_null("/root/StageSystem")
+	var kept: int = int(stage.get("highest_cleared")) if stage != null else -1
+	if stage != null:
+		stage.set("highest_cleared", 8)
+	check("淘汰規則有 2 段", (md.get("depth_gates") as Array).size() == 2,
+		str((md.get("depth_gates") as Array).size()))
+
+	var w99: Array = md.call("tier_weights", 99) as Array
+	check("99m 仍有 N 礦", float(w99[0]) > 0.0, str(w99[0]))
+
+	var w100: Array = md.call("tier_weights", 100) as Array
+	check("100m 起 N 礦權重 0", float(w100[0]) == 0.0, str(w100[0]))
+	var w250: Array = md.call("tier_weights", 250) as Array
+	check("250m 起 R 礦（藍晶）權重 0", float(w250[1]) == 0.0, str(w250[1]))
+	check("250m 起仍有 SR 以上（金礦）", float(w250[2]) > 0.0, str(w250[2]))
+
+	# 抽樣：150m 不該再抽到煤炭；300m 不該抽到煤炭或藍晶。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 987654
+	var bad := 0
+	for i: int in range(2000):
+		var t: Dictionary = md.call("roll_tier", 150, rng) as Dictionary
+		if str(t.get("rarity", "")) == "N":
+			bad += 1
+	check("150m 抽 2000 次沒有 N 礦", bad == 0, str(bad))
+	bad = 0
+	for i: int in range(2000):
+		var t: Dictionary = md.call("roll_tier", 300, rng) as Dictionary
+		var r := str(t.get("rarity", ""))
+		if r == "N" or r == "R":
+			bad += 1
+	check("300m 抽 2000 次沒有 N/R 礦", bad == 0, str(bad))
+	if stage != null:
+		stage.set("highest_cleared", kept)
 
 
 func _reset() -> void:

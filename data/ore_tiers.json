@@ -1,6 +1,11 @@
 {
   "_comment": "礦坑掉落表。核心概念：『礦石』(ore) 是唯一的最終產物；這裡的 rarity 只是倍率標籤，挖到哪一階就換算成對應數量的礦石。出現率隨深度上升，但有硬上限（不會無限變好），所以無限深也不會無限收益。",
   "_depth_comment": "weight 在深度 depth 時 = cap * (1 - exp(-max(0, depth - start) / scale))。未達 start 深度時為 0。",
+  "_depth_gates_comment": "階梯淘汰：depth 起該稀有度完全不再出現（礦坑只出更高階礦），避免深層還一直噴低階礦。",
+  "depth_gates": [
+    { "depth": 100, "exclude": ["N"] },
+    { "depth": 250, "exclude": ["N", "R"] }
+  ],
   "tiers": [
     {
       "id": "coal",

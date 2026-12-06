@@ -84,15 +84,23 @@ func _test_ore_tiers() -> void:
 	# 深到底：每階都不超過 cap
 	var deep: Array[float] = md.tier_weights(100000)
 	for i: int in range(md.tiers.size()):
-		var cap := float(md.tiers[i]["cap"])
+		var tier: Dictionary = md.tiers[i]
+		var cap := float(tier["cap"])
 		_ok(deep[i] <= cap + 0.0001, "%s 深處不超過 cap" % str(md.tiers[i]["id"]))
+		# 深度階梯淘汰：100m 去 N、250m 去 N/R，被淘汰的階權重固定 0。
+		if md.is_rarity_excluded(str(tier.get("rarity", "")), 100000):
+			_ok(deep[i] == 0.0, "%s 深處已被淘汰（權重 0）" % str(tier["id"]))
+			continue
 		_ok(deep[i] > cap * 0.99, "%s 深處逼近 cap" % str(md.tiers[i]["id"]))
 
-	# 單調遞增：100 → 500 → 2000 每一步都不減
+	# 單調遞增：100 → 500 → 2000 每一步都不減（被淘汰後是 0，不在此列）
 	for i: int in range(md.tiers.size()):
 		var a := float(md.tier_weights(100)[i])
 		var b := float(md.tier_weights(500)[i])
 		var c := float(md.tier_weights(2000)[i])
+		# 只要在 2000m 已被淘汰（權重歸 0），單調性就不再適用。
+		if md.is_rarity_excluded(str((md.tiers[i] as Dictionary).get("rarity", "")), 2000):
+			continue
 		_ok(b >= a - 0.0001 and c >= b - 0.0001, "%s 權重隨深度單調遞增" % str(md.tiers[i]["id"]))
 
 	# 星塵 520 層才開始（第 10 批前段機率提升後把深層階級往前挪）
@@ -117,7 +125,9 @@ func _test_ore_tiers() -> void:
 	for i: int in range(5000):
 		var t: Dictionary = md.roll_tier(1000, rng)
 		seen[str(t.get("id", ""))] = int(seen.get(str(t.get("id", "")), 0)) + 1
-	_ok(seen.has("coal"), "深度 1000 抽得到煤炭")
+	# 1000m 早已淘汰 N（煤炭）與 R（藍晶），只該剩 SR 以上。
+	_ok(not seen.has("coal"), "深度 1000 抽不到煤炭（100m 起淘汰 N）")
+	_ok(not seen.has("iron"), "深度 1000 抽不到藍晶（250m 起淘汰 R）")
 	_ok(seen.has("mithril"), "深度 1000 抽得到秘銀")
 	_ok(seen.has("stardust"), "深度 1000 抽得到星塵（機率低但存在）")
 

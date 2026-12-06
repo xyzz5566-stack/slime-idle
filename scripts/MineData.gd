@@ -23,6 +23,8 @@ const CELLS_PATH: String = "res://data/mine_cells.json"
 signal mine_data_loaded()
 
 var tiers: Array[Dictionary] = []
+## 深度階梯淘汰：100m 起不再出 N、250m 起不再出 N/R（見 ore_tiers.json）。
+var depth_gates: Array[Dictionary] = []
 var row_width: int = 7
 var guaranteed_dirt: int = 2
 var cells: Array[Dictionary] = []
@@ -71,7 +73,22 @@ func _num(d: Dictionary, key: String, fallback: float) -> float:
 
 func _load_tiers() -> void:
 	tiers.clear()
+	depth_gates.clear()
 	var data := _read_json(TIERS_PATH)
+	var gates: Variant = data.get("depth_gates", [])
+	if typeof(gates) == TYPE_ARRAY:
+		for raw: Variant in (gates as Array):
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var g: Dictionary = raw
+			var ex: Array[String] = []
+			for r: Variant in (g.get("exclude", []) as Array):
+				ex.append(str(r))
+			depth_gates.append({
+				"depth": maxi(0, int(_num(g, "depth", 0.0))),
+				"exclude": ex,
+			})
+		depth_gates.sort_custom(func(a, b): return int(a["depth"]) < int(b["depth"]))
 	var list: Variant = data.get("tiers", [])
 	if typeof(list) != TYPE_ARRAY:
 		return
@@ -145,12 +162,26 @@ func tier_weights(depth: int) -> Array[float]:
 	var out: Array[float] = []
 	var cleared := get_cleared_stages()
 	for t: Dictionary in tiers:
+		# 深度階梯淘汰：到 100m 不再出 N、250m 不再出 N/R。
+		if is_rarity_excluded(str(t.get("rarity", "")), depth):
+			out.append(0.0)
+			continue
 		# 戰鬥進度不足的稀有礦不參與擲骰（見 ore_tiers.json 的 unlock_stage）。
 		if cleared < int(t.get("unlock_stage", 0)):
 			out.append(0.0)
 			continue
 		out.append(_tier_weight(t, depth))
 	return out
+
+
+## 這個稀有度在該深度是否已被階梯淘汰。
+func is_rarity_excluded(rarity: String, depth: int) -> bool:
+	if rarity.is_empty():
+		return false
+	for g: Dictionary in depth_gates:
+		if depth >= int(g.get("depth", 0)) and (g.get("exclude", []) as Array).has(rarity):
+			return true
+	return false
 
 
 ## 已通關的關卡數（= highest_cleared + 1）。沒有 StageSystem 時視為 0。
@@ -201,6 +232,9 @@ func pity_tier_for_depth(depth: int) -> Dictionary:
 	for t: Dictionary in tiers:
 		var pity := int(t.get("pity_depth", 0))
 		if pity > 0 and depth + 1 == pity:
+			# 已經被深度階梯淘汰的礦種不再保底（例如 250m 後的 R 礦）。
+			if is_rarity_excluded(str(t.get("rarity", "")), depth):
+				continue
 			return t
 	return {}
 
@@ -215,6 +249,12 @@ func roll_tier(depth: int, rng: RandomNumberGenerator) -> Dictionary:
 	for w: float in weights:
 		total += w
 	if total <= 0.0:
+		# 全部為 0（例如被階梯淘汰）時退回「最深、且未被淘汰」的一階，
+		# 不能退回煤炭，否則 100m 後又會冒出 N 礦。
+		for i: int in range(tiers.size() - 1, -1, -1):
+			var t: Dictionary = tiers[i]
+			if not is_rarity_excluded(str(t.get("rarity", "")), depth):
+				return t
 		return tiers[0]
 	var pick := rng.randf() * total
 	var acc := 0.0
@@ -235,6 +275,10 @@ func tier_for_depth(depth: int) -> Dictionary:
 			best_w = weights[i]
 			best = i
 	if best < 0:
+		for i: int in range(tiers.size() - 1, -1, -1):
+			var t: Dictionary = tiers[i]
+			if not is_rarity_excluded(str(t.get("rarity", "")), depth):
+				return t
 		return tiers[0] if not tiers.is_empty() else {}
 	return tiers[best]
 

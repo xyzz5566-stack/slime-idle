@@ -28,6 +28,7 @@ var _bomb_btn: Button = null
 var _drill_btn: Button = null
 var _bomb_label: Label = null
 var _drill_label: Label = null
+var _tool_chips: Dictionary = {}     ## kind -> DragToolChip（點選亮框／拖曳兩用）
 
 var _stats_label: Label = null
 var _help_btn: Button = null
@@ -234,7 +235,8 @@ func _build_mode_row() -> void:
 	row.add_theme_constant_override("separation", 10)
 	content().add_child(row)
 
-	for entry: Array in [["bomb", "炸彈"], ["dig", "鎬子"], ["drill", "鑽頭"]]:
+	# 炸彈／鑽頭已經有自己的大按鈕（橘／藍），這裡只留「鎬子」負責回到手挖。
+	for entry: Array in [["dig", "鎬子"]]:
 		var mode := str(entry[0])
 		var button := UIStyle.button(str(entry[1]), UIStyle.BG_PANEL, UIStyle.TEXT_LIGHT, 28)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -249,6 +251,7 @@ func _set_mode(mode: String) -> void:
 		_grid.set("mode", mode)
 		_grid.queue_redraw()
 	_restyle_modes()
+	_restyle_tools()
 
 
 func _restyle_modes() -> void:
@@ -272,7 +275,7 @@ func _build_tool_row() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
-	var tip := UIStyle.label("按住道具拖到礦坑、放開就施放（拖回這裡放開＝取消）", 22, UIStyle.TEXT_MUTED)
+	var tip := UIStyle.label("點道具讓它亮框，再點礦坑格子施放；也可按住拖到礦坑放開", 22, UIStyle.TEXT_MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tip)
 
@@ -281,42 +284,45 @@ func _build_tool_row() -> void:
 		row.add_theme_constant_override("separation", 10)
 		box.add_child(row)
 
-		var name_text := "炸彈" if kind == "bomb" else "鑽頭"
-		# 道具本身是可拖曳的晶片：按住就往礦坑拖，放開施放。
-		# 原本只是一行「炸彈 ×3」文字＋購買鍵，玩家要先點模式再點格子，
-		# 兩段操作還看不到範圍，常常按下去才後悔。
+		var is_bomb := kind == "bomb"
+		# 道具大按鈕：亮橘／亮藍，點一下亮框＝進入施放模式（再點格子即施放），
+		# 同時保留原本「按住拖曳」的路徑。
+		var base_color := UIStyle.ORANGE if is_bomb else UIStyle.BLUE
 		var chip: PanelContainer = DragToolChipScript.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.custom_minimum_size = Vector2(0, 84)
-		chip.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL_HI, 16))
+		chip.custom_minimum_size = Vector2(0, 116)
+		chip.add_theme_stylebox_override("panel", UIStyle.panel(base_color, 18))
 
 		var chip_row := HBoxContainer.new()
 		chip_row.add_theme_constant_override("separation", 12)
 		chip.add_child(chip_row)
 
-		var icon := UIStyle.label(name_text, 28, UIStyle.TEXT_LIGHT)
-		icon.custom_minimum_size = Vector2(80, 0)
+		var icon := UIStyle.label("炸彈" if is_bomb else "鑽頭", 34, UIStyle.TEXT_DARK)
+		icon.custom_minimum_size = Vector2(96, 0)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		chip_row.add_child(icon)
 
-		var count_label := UIStyle.label("×0", 30, UIStyle.GOLD)
+		var count_label := UIStyle.label("×0", 36, UIStyle.TEXT_DARK)
 		count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		chip_row.add_child(count_label)
 
-		var hint := UIStyle.label("按住拖曳", 20, UIStyle.TEXT_MUTED)
+		var hint := UIStyle.label("點選／拖曳", 20, UIStyle.TEXT_DARK)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hint.modulate = Color(1, 1, 1, 0.7)
 		chip_row.add_child(hint)
 
 		chip.drag_started.connect(_on_drag_started.bind(kind))
 		chip.drag_released.connect(_on_drag_released.bind(kind))
-		# 純點一下＝切換到該道具模式（保留原本的操作習慣）。
+		# 純點一下＝亮框並切到該道具模式，接著點礦坑格子就施放。
 		chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
 		row.add_child(chip)
+		_tool_chips[kind] = chip
 
-		var buy := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
-		buy.custom_minimum_size = Vector2(260, 84)
+		# 購買鈕統一用亮金色，和橘／藍道具鈕明顯區隔。
+		var buy := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+		buy.custom_minimum_size = Vector2(250, 116)
 		buy.pressed.connect(func() -> void: _buy(kind))
 		row.add_child(buy)
 
@@ -327,6 +333,19 @@ func _build_tool_row() -> void:
 			_drill_label = count_label
 			_drill_btn = buy
 
+	_restyle_tools()
+
+
+## 未選道具維持原色，選中的加一圈亮框＋提亮底色，玩家一眼知道現在會施放哪個。
+func _restyle_tools() -> void:
+	for kind: Variant in _tool_chips.keys():
+		var chip: PanelContainer = _tool_chips[kind]
+		var base := UIStyle.ORANGE if str(kind) == "bomb" else UIStyle.BLUE
+		var active := _mode == str(kind)
+		var bg := base.lightened(0.18) if active else base.darkened(0.12)
+		var border := UIStyle.GOLD if active else Color(0, 0, 0, 0.25)
+		chip.add_theme_stylebox_override("panel", UIStyle.panel(bg, 18, border, 6 if active else 2))
+
 
 func _buy(kind: String) -> void:
 	if _mining == null:
@@ -334,6 +353,8 @@ func _buy(kind: String) -> void:
 	var result: Dictionary = _mining.call("buy_tool", kind) as Dictionary
 	if bool(result.get("ok", false)):
 		toast("買到 1 個，花了 %d 金幣" % int(result.get("paid", 0)))
+		# 買完直接亮框，玩家接著點礦坑就施放，不必再多點一次道具。
+		_set_mode(kind)
 	else:
 		toast(str(result.get("reason", "無法購買")))
 	_refresh()
@@ -493,6 +514,7 @@ func _on_tools_changed(_counts: Dictionary) -> void:
 
 func _refresh() -> void:
 	_restyle_modes()
+	_restyle_tools()
 	_refresh_depth()
 	_refresh_energy()
 	_refresh_tools()
