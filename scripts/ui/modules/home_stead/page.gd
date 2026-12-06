@@ -1,7 +1,6 @@
 extends UIPage
 
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
-const FloatTextScript = preload("res://scripts/ui/shared/FloatText.gd")
 const SeedShopModalScript = preload("res://scripts/ui/modals/SeedShopModal.gd")
 const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
 
@@ -23,6 +22,10 @@ var _plot_info: Label = null
 var _plot_widgets: Array[Dictionary] = []   ## {root, title, sub, btn}
 
 var _selected_crop: String = ""
+var _seed_btn: Button = null
+var _seed_info_row: Control = null
+var _seed_info_label: Label = null
+var _seed_info_visible: bool = false
 var _crop_buttons: Dictionary = {}      ## crop_id -> Button
 var _plant_all_btn: Button = null
 
@@ -43,16 +46,58 @@ func _build_body() -> void:
 ## 標題列右側的圓形「種子商店」鍵。
 ## 種子商店原本是農場下半部一長串列表，把農田擠出畫面外；
 ## 收成圓形鍵之後，主畫面只剩農地，玩家一眼看得到自己的田。
+## 標題列右側的圓形「種子」鍵：直接寫出目前選中作物的種子庫存。
+## 兩段式互動（owner 指定）：
+##   第一次點 → 切換下方資訊列（成熟時間／產量）
+##   資訊列已開時，再點 0 庫存的種子鍵 → 開商店並定位到該作物
+##   任何時候都能按資訊列右側「購買」進商店。
 func make_header_action() -> Control:
-	var btn := UIStyle.button("種子", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
-	btn.custom_minimum_size = Vector2(96, 96)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	# 圓形：用大圓角把方鈕變圓，跟其他頁的 ? 鍵同一種語彙。
-	btn.add_theme_stylebox_override("normal", UIStyle.panel(UIStyle.MINT, 48))
-	btn.add_theme_stylebox_override("hover", UIStyle.panel(UIStyle.MINT, 48))
-	btn.add_theme_stylebox_override("pressed", UIStyle.panel(UIStyle.MINT_DARK, 48))
-	btn.pressed.connect(func() -> void: _open_seed_modal("shop"))
-	return btn
+	_seed_btn = UIStyle.button("種子", UIStyle.ACTION_ON, UIStyle.TEXT_DARK, 20)
+	_seed_btn.custom_minimum_size = Vector2(108, 108)
+	_seed_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_seed_btn.pressed.connect(_on_seed_btn_pressed)
+	_refresh_seed_btn()
+	return _seed_btn
+
+
+## 庫存 > 0 亮薄荷、0 庫存轉深灰（圓形鍵自己上色，不走 apply_button_style）。
+func _refresh_seed_btn() -> void:
+	if _seed_btn == null or _homestead == null:
+		return
+	var stock := _seed_stock()
+	var bg := UIStyle.ACTION_ON if stock > 0 else UIStyle.ACTION_OFF
+	var fg := UIStyle.TEXT_DARK if stock > 0 else UIStyle.TEXT_MUTED
+	_seed_btn.text = "種子\n×%d" % stock
+	_seed_btn.add_theme_color_override("font_color", fg)
+	_seed_btn.add_theme_color_override("font_hover_color", fg)
+	_seed_btn.add_theme_color_override("font_pressed_color", fg)
+	_seed_btn.add_theme_color_override("font_disabled_color", fg)
+	_seed_btn.add_theme_stylebox_override("normal", UIStyle.panel(bg, 54))
+	_seed_btn.add_theme_stylebox_override("hover", UIStyle.panel(bg.lightened(0.1), 54))
+	_seed_btn.add_theme_stylebox_override("pressed", UIStyle.panel(bg.darkened(0.15), 54))
+
+
+## 目前選中作物的種子庫存（沒有選作物時回 0）。
+func _seed_stock(crop_id: String = "") -> int:
+	if _homestead == null:
+		return 0
+	var cid := crop_id if not crop_id.is_empty() else _selected_crop
+	if cid.is_empty():
+		return 0
+	var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(cid, {}) as Dictionary
+	var inv: Dictionary = {}
+	if gm() != null:
+		inv = gm().get("inventory") as Dictionary
+	return int(inv.get(str(crop.get("seed_id", "")), 0))
+
+
+func _on_seed_btn_pressed() -> void:
+	if not _seed_info_visible:
+		_set_seed_info_visible(true)
+		return
+	# 資訊列已開：0 庫存才進商店（有庫存時玩家多半只是想看一下）。
+	if _seed_stock() <= 0:
+		_open_seed_modal("shop")
 
 
 ## 種子商店要放標題列最右（不是緊貼標題）：owner 指定「右上角圓形鍵」。
@@ -87,7 +132,7 @@ func _build_status_card() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(sp)
 
-	_collect_btn = UIStyle.button("收成", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	_collect_btn = UIStyle.button("收成", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 24)
 	_collect_btn.pressed.connect(_on_collect_pressed)
 	_collect_btn.custom_minimum_size = Vector2(160, 0)
 	row.add_child(_collect_btn)
@@ -127,11 +172,12 @@ func _build_plots_card() -> void:
 		pick_row.add_child(chip)
 		_crop_buttons[cid] = chip
 
-	var seed_status := UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	seed_status.name = "SeedStatus"
-	box.add_child(seed_status)
+	# 種子資訊列（第一次點右上種子鍵才展開）：成熟時間、產量與右側「購買」。
+	_seed_info_row = _build_seed_info_row()
+	_seed_info_row.visible = _seed_info_visible
+	box.add_child(_seed_info_row)
 
-	_plant_all_btn = UIStyle.button("一鍵種滿", UIStyle.MINT, UIStyle.TEXT_DARK, 28)
+	_plant_all_btn = UIStyle.button("一鍵種滿", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 28)
 	_plant_all_btn.custom_minimum_size = Vector2(0, 82)
 	_plant_all_btn.pressed.connect(_on_plant_all)
 	box.add_child(_plant_all_btn)
@@ -185,6 +231,51 @@ func _refresh() -> void:
 	_refresh_status()
 	_refresh_seed_row()
 	_refresh_plots()
+	_refresh_action_buttons()
+
+
+## 一鍵種滿：有空地＋種子足夠才亮亮色塊，否則維持深灰（冷卻／不可按）。
+func _refresh_action_buttons() -> void:
+	if _plant_all_btn == null or _homestead == null:
+		return
+	var can_plant := false
+	if not _selected_crop.is_empty() and _seed_stock() > 0:
+		for i in range(int(_homestead.call("get_plot_count"))):
+			if int(_homestead.call("get_plot_state", i)) == int(_homestead.get("PLOT_EMPTY")):
+				can_plant = true
+				break
+	_plant_all_btn.disabled = not can_plant
+	if can_plant:
+		UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK, true)
+	else:
+		UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
+
+
+## 種子資訊列：左邊寫成熟時間與產量，右側一顆「購買」直達種子商店。
+func _build_seed_info_row() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	_seed_info_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	_seed_info_label.name = "SeedStatus"
+	_seed_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_seed_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(_seed_info_label)
+
+	var buy := UIStyle.button("購買", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	buy.custom_minimum_size = Vector2(130, 68)
+	buy.pressed.connect(func() -> void: _open_seed_modal("shop"))
+	row.add_child(buy)
+	return row
+
+
+## 展開／收起種子資訊列（點種子鍵的第一段）。
+func _set_seed_info_visible(on: bool) -> void:
+	_seed_info_visible = on
+	if _seed_info_row != null:
+		_seed_info_row.visible = on
+	if on:
+		_refresh_seed_row()
 
 
 func _refresh_status() -> void:
@@ -200,14 +291,14 @@ func _refresh_status() -> void:
 	if pending.is_empty():
 		_pending_label.text = "建築還沒有可收成的產出"
 		_collect_btn.disabled = true
-		UIStyle.apply_button_style(_collect_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+		UIStyle.apply_button_style(_collect_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
 	else:
 		var parts: Array[String] = []
 		for key: Variant in pending.keys():
 			parts.append("%s +%d" % [resource_name(str(key)), int(pending[key])])
 		_pending_label.text = "待收成：" + "　".join(parts)
 		_collect_btn.disabled = false
-		UIStyle.apply_button_style(_collect_btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
+		UIStyle.apply_button_style(_collect_btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK, true)
 
 
 func _refresh_plots() -> void:
@@ -357,7 +448,7 @@ func _build_plot_cell(index: int) -> Dictionary:
 		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 	else:
 		btn.text = "%s\n收成" % crop_name
-		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+		UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
 
 	# 循環播種開關：未解鎖顯示價錢，解鎖後可切換；缺種暫停顯示紅字。
 	var cycle := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 18)
@@ -396,6 +487,7 @@ func _update_plot_timers() -> void:
 func _select_crop(crop_id: String) -> void:
 	_selected_crop = crop_id
 	_refresh_seed_row()
+	_refresh_action_buttons()
 
 
 ## 種子列狀態：選中的作物亮薄荷色，其餘暗色；下方寫種子庫存與收成量。
@@ -422,14 +514,21 @@ func _refresh_seed_row() -> void:
 			true
 		)
 
-	var status := content().find_child("SeedStatus", true, false) as Label
-	if status != null and not _selected_crop.is_empty():
-		var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(_selected_crop, {}) as Dictionary
-		var seeds := int(inv.get(str(crop.get("seed_id", "")), 0))
-		status.text = "已選「%s」　·　種子 %d 個　·　收成 %s" % [
-			str(crop.get("name", "")), seeds,
-			str(_homestead.call("get_crop_output_text", _selected_crop)),
-		]
+	_refresh_seed_btn()
+	if _seed_info_label == null or _selected_crop.is_empty():
+		return
+	var crop: Dictionary = (_homestead.get("crop_by_id") as Dictionary).get(_selected_crop, {}) as Dictionary
+	var seeds := int(inv.get(str(crop.get("seed_id", "")), 0))
+	var minutes := float(int(crop.get("grow_minutes", 0)))
+	_seed_info_label.text = "已選「%s」　·　成熟 %s　·　%s　·　庫存 %d" % [
+		str(crop.get("name", "")),
+		UIStyle.fmt_clock(minutes * 60.0),
+		str(_homestead.call("get_crop_output_text", _selected_crop)),
+		seeds,
+	]
+	var enough := seeds > 0
+	_seed_info_label.add_theme_color_override(
+		"font_color", UIStyle.TEXT_MUTED if enough else UIStyle.CORAL)
 
 
 func _on_plant_all() -> void:
@@ -478,17 +577,17 @@ func _on_plot_pressed(index: int) -> void:
 			return
 		var crop: Dictionary = result.get("crop", {}) as Dictionary
 		var gained: Dictionary = result.get("gained", {}) as Dictionary
-		var spare := 0
+		# 獎勵改用固定位置的膠囊（連續收多格會自動合併數字），不再飄字。
+		var parts: Array[String] = []
 		for key: Variant in gained.keys():
 			var amount := int(gained[key])
 			if amount <= 0:
 				continue
-			# 農作薄荷、稀有伴生金色：一眼分辨「正常收成」與「噴到稀有物」。
-			var color := UIStyle.MINT_DARK if str(key) == "crops" else UIStyle.GOLD
-			_float_on(index, "+%d %s" % [amount, resource_name(str(key))], color, 30, spare)
-			spare += 1
-		if gained.is_empty():
-			_float_on(index, "收成", UIStyle.MINT, 26, 0)
+			parts.append("%s +%d" % [resource_name(str(key)), amount])
+		if parts.is_empty():
+			UIBridge.reward(self, "收成 %s" % str(crop.get("name", "")), UIStyle.ACTION_ON)
+		else:
+			UIBridge.reward(self, "　".join(parts), UIStyle.ACTION_ON)
 		_refresh()
 		return
 
@@ -569,17 +668,3 @@ func _open_seed_modal(mode: String, index: int = -1) -> void:
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
-
-
-## 在第 index 格的上方飄字（stack 讓一次收多種資源不會疊在一起）。
-func _float_on(index: int, text: String, color: Color, size: int = 26, stack: int = 0) -> void:
-	var btn: Button = null
-	for widget: Dictionary in _plot_widgets:
-		if int(widget.get("index", -1)) == index:
-			btn = widget.get("btn") as Button
-			break
-	if btn == null:
-		return
-	var host := content()
-	var local := host.get_global_transform().affine_inverse() * (btn.get_global_transform().origin + btn.size * 0.5)
-	FloatTextScript.spawn(host, local + Vector2(0, -float(stack) * 34.0), text, color, size)

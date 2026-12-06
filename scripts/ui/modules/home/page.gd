@@ -395,15 +395,14 @@ func _claim_offline_now() -> void:
 	_refresh()
 
 
-## 領取後把數值跳字打出來（金色），玩家才有「拿到了」的感覺。
+## 領取後把數值提示打出來：固定位置膠囊（連續領取會合併數字）。
 func _flash_gains(granted: Dictionary) -> void:
-	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	var lines: Array[String] = []
 	for key: Variant in granted.keys():
-		lines.append("+%d %s" % [int(granted[key]), resource_name(str(key))])
+		lines.append("%s +%d" % [resource_name(str(key)), int(granted[key])])
 	if lines.is_empty():
 		return
-	FloatingText.spawn_center_top(shell, "　".join(lines), UIStyle.GOLD)
+	UIBridge.reward(self, "　".join(lines), UIStyle.ACTION_ON)
 
 
 ## 身上料理存在這裡，餵食才真的生效。

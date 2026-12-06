@@ -147,7 +147,7 @@ func _build_collect_card() -> Control:
 	row.add_child(info)
 	_collect_hint = info
 
-	_collect_all_btn = UIStyle.button("一鍵收成", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 24)
+	_collect_all_btn = UIStyle.button("一鍵收成", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 24)
 	_collect_all_btn.custom_minimum_size = Vector2(220, 76)
 	_collect_all_btn.pressed.connect(_on_collect_all)
 	row.add_child(_collect_all_btn)
@@ -223,13 +223,13 @@ func _refresh_collect_button() -> void:
 	_collect_all_btn.disabled = ready <= 0
 	if ready > 0:
 		_collect_all_btn.text = "一鍵收成 ×%d" % ready
-		UIStyle.apply_button_style(_collect_all_btn, UIStyle.MINT, UIStyle.TEXT_DARK, true)
+		UIStyle.apply_button_style(_collect_all_btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK, true)
 		if _collect_hint != null:
 			_collect_hint.text = "有 %d 鍋煮好了，按右鍵一次收進食物欄" % ready
 			_collect_hint.add_theme_color_override("font_color", UIStyle.MINT)
 	else:
 		_collect_all_btn.text = "一鍵收成"
-		UIStyle.apply_button_style(_collect_all_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+		UIStyle.apply_button_style(_collect_all_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
 		if _collect_hint != null:
 			_collect_hint.text = "目前沒有煮好的料理"
 			_collect_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
@@ -503,7 +503,7 @@ func _update_slot_timers() -> void:
 			time_label.text = "完成"
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
-			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+			UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
 		else:
 			var remaining := float(slot.get("finish_at", 0.0)) - now
 			time_label.text = UIStyle.fmt_clock(remaining)
@@ -562,7 +562,7 @@ func _refresh_cycle_buttons() -> void:
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
 		elif bool(_cooking.call("is_cycle_on", index)):
 			btn.text = "循環 開"
-			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+			UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
 		else:
 			btn.text = "循環 關"
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
@@ -583,11 +583,10 @@ func _on_slot_action(slot_index: int) -> void:
 		toast("收進食物欄：%s ×%d（到史萊姆頁餵食）" % [
 			str(recipe.get("name", "料理")), int(report.get("count", 1)),
 		])
-		# 收成回饋：金色跳字寫「收了幾份」，玩家才知道這一鍋的成果。
-		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
-		FloatingText.spawn_center_top(shell,
+		# 收成回饋：固定位置膠囊（連續收多鍋會合併成同一個數字）。
+		UIBridge.reward(self,
 			"%s ×%d" % [str(recipe.get("name", "料理")), int(report.get("count", 1))],
-			UIStyle.GOLD)
+			UIStyle.ACTION_ON)
 		return
 
 	var modal := CookingSlotModal.new()
@@ -865,9 +864,8 @@ func _on_collect_all() -> void:
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "沒有煮好的料理")))
 		return
-	toast("收進食物欄：%s" % str(result.get("summary", "")))
 	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
-	FloatingText.spawn_center_top(shell, "收成 ×%d" % int(result.get("count", 0)), UIStyle.GOLD)
+	UIBridge.reward(self, "收成 ×%d" % int(result.get("count", 0)), UIStyle.ACTION_ON)
 	_refresh()
 
 

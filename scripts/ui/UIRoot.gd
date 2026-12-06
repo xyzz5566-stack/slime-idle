@@ -803,6 +803,22 @@ func _maybe_show_offline_reward() -> void:
 	show_offline_reward(report)
 
 
+## 獎勵膠囊：固定在畫面上方，新獎勵合併進同一顆並延長停留。
+var _reward_capsule: Control = null
+
+
+func show_reward(text: String, color: Color = UIStyle.MINT) -> void:
+	if _reward_capsule == null or not is_instance_valid(_reward_capsule):
+		_reward_capsule = load("res://scripts/ui/shared/RewardCapsule.gd").new()
+		_reward_capsule.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		_reward_capsule.offset_top = 180.0
+		_reward_capsule.offset_left = 80.0
+		_reward_capsule.offset_right = -80.0
+		_reward_capsule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_reward_capsule)
+	_reward_capsule.call("add_reward", text, color)
+
+
 func show_toast(text: String, duration: float = 1.8) -> void:
 	if _toast == null:
 		return

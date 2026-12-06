@@ -284,11 +284,9 @@ func _render_cooking(recipe_id: String) -> void:
 		if bool(report.get("ok", false)):
 			var dish: Dictionary = _cooking.call(
 				"get_recipe", str(report.get("recipe_id", recipe_id))) as Dictionary
-			var shell := UIBridge._shell(self)
-			FloatingText.spawn_center_top(shell,
+			UIBridge.reward(self,
 				"%s ×%d" % [str(dish.get("name", "料理")), int(report.get("count", 1))],
-				UIStyle.GOLD)
-			UIBridge.toast(self, "加速完成，已收入背包")
+				UIStyle.ACTION_ON)
 		else:
 			UIBridge.toast(self, str(report.get("reason", "加速完成")))
 		close()

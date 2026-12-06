@@ -54,6 +54,10 @@ const MINT_DARK := Color("#2fa87c")
 const CORAL := Color("#ff8a7a")
 const GOLD := Color("#ffd166")
 const LOCKED := Color("#42566b")
+## 「現在可以按」的亮色塊與「冷卻／不可按」的深灰底：
+## 一鍵種滿、一鍵收成、可收成農地／灶台共用同一組，才不會有的亮有的暗。
+const ACTION_ON := Color("#6ee7b7")
+const ACTION_OFF := Color("#2c3742")
 
 static var _font: Font = null
 static var _font_loaded: bool = false

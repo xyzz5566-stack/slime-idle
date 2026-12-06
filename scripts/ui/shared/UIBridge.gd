@@ -39,6 +39,16 @@ static func toast(from: Node, text: String, duration: float = 2.2) -> void:
 	print("[toast] ", text)
 
 
+## 獎勵提示：固定在畫面上方的半透明膠囊（取代飄字）。
+## 短時間內連續呼叫會合併累加，不會像飄字那樣互相蓋住。
+static func reward(from: Node, text: String, color: Color = UIStyle.MINT) -> void:
+	var shell := _shell(from)
+	if shell != null and shell.has_method("show_reward"):
+		shell.call("show_reward", text, color)
+		return
+	print("[reward] ", text)
+
+
 ## 戰鬥結果彈窗；沒有外殼時退回 toast。
 static func battle_result(
 	from: Node,
