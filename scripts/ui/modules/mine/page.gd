@@ -17,13 +17,11 @@ const FloatingTextScript = preload("res://scripts/ui/shared/FloatingText.gd")
 var _mining: Node = null
 var _grid: Control = null
 
-var _energy_title: Label = null
-var _energy_bar: ProgressBar = null
-var _energy_label: Label = null
 var _energy_hint: Label = null
 var _refill_btn: Button = null
 
-var _mode_buttons: Dictionary = {}   ## mode -> Button
+## 工具列三顆比例色塊：mode -> {panel, fill, label}
+var _ratio_ui: Dictionary = {}
 var _bomb_btn: Button = null
 var _drill_btn: Button = null
 var _bomb_label: Label = null
@@ -52,11 +50,7 @@ func _build_body() -> void:
 
 	build_header()
 
-	_build_energy_card()
 	_build_fever_bar()
-	# 模式切換放在礦坑上方：原本排在格子下面，1080×1920 一開頁就被
-	# 底部導覽列蓋住，玩家根本看不到「炸彈／鎬子／鑽頭」可以切。
-	_build_mode_row()
 	_build_grid_card()
 	_build_tool_row()
 	_build_footer()

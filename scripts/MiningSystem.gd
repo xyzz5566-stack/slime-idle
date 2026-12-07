@@ -1233,6 +1233,15 @@ func get_tool_count(kind: String) -> int:
 	return int(tool_counts.get(kind, 0))
 
 
+## UI 用：工具剩餘比例。買超過免費額時以現有數量當滿格，用完才慢慢掉。
+func get_tool_ratio(kind: String) -> float:
+	var count := int(tool_counts.get(kind, 0))
+	if count <= 0:
+		return 0.0
+	var cap := maxi(int(tool_free.get(kind, 1)), count)
+	return clampf(float(count) / float(maxi(1, cap)), 0.0, 1.0)
+
+
 ## 今天第 n 次購買的價格（n 從 0 起算）。
 func get_tool_price(kind: String) -> int:
 	var base := float(tool_base_price.get(kind, 100))
@@ -1258,8 +1267,6 @@ func get_refill_gold_left() -> int:
 
 
 func can_buy_refill() -> Dictionary:
-	if energy >= energy_max:
-		return {"ok": false, "reason": "能量已滿"}
 	var price := get_refill_price()
 	if _gm == null:
 		return {"ok": false, "reason": "系統未就緒"}
@@ -1286,7 +1293,9 @@ func buy_refill() -> Dictionary:
 	if not bool(_gm.call("spend_resource", currency, amount)):
 		return {"ok": false, "reason": "扣款失敗"}
 
-	energy = minf(energy_max, energy + float(REFILL_AMOUNT))
+	# 買鎬子不設上限：能量可以直接疊過最大值（135/150 買 50 → 185/150）。
+	# 上限只約束「自動回復」，買的數量永遠完整累加。
+	energy += float(REFILL_AMOUNT)
 	refill_bought_today += 1
 	_last_energy_ts = _now()
 	energy_changed.emit(get_energy(), get_energy_max())
