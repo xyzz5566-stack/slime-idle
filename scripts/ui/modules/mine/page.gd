@@ -302,23 +302,38 @@ func _build_tool_row() -> void:
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tip)
 
+	# 工具列與下方購買列共用同一個父級容器（stack）與同一組 16px 邊距：
+	# 上排「鎬子｜炸彈｜鑽頭」和三列購買列的左右緣才會完全切齊，
+	# 不會像各自一張卡片時被內距差推出鋸齒。
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(stack)
+
+	# 上排工具列也包一層同寬內距，左右緣才會和購買卡片內的按鈕切齊。
+	var tool_pad := MarginContainer.new()
+	tool_pad.add_theme_constant_override("margin_left", BUY_CARD_PAD)
+	tool_pad.add_theme_constant_override("margin_right", BUY_CARD_PAD)
+	tool_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.add_child(tool_pad)
+
 	# 三欄等寬並排（左：鎬子、中：炸彈、右：鑽頭）。
 	# 每欄固定 160 高 = 上 120（75% 使用區）＋下 40（25% 購買區），
 	# 左右與上下邊緣完全切齊，三張卡拼成一條完整色帶。
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(row)
+	tool_pad.add_child(row)
 
 	for kind: String in ["dig", "bomb", "drill"]:
 		row.add_child(_build_tool_card(kind))
 
 	_restyle_tools()
 
-	# 購買區：獨立一張深色卡片，左文右鈕、按鈕等寬切齊。
-	box.add_child(_build_buy_card())
-	# 工具列卡片底部安全間距：購買區最後一顆按鈕不要被底部導覽列切掉一半。
-	box.add_child(UIStyle.spacer(24))
+	# 購買區：同一個 stack 內，左右緣與上排工具列完全切齊。
+	stack.add_child(_build_buy_card())
+	# 底部安全間距：最後一列購買按鈕不要被底部導覽列切掉（再多留一格按鈕的高度）。
+	box.add_child(UIStyle.spacer(56))
 
 
 ## 工具列三顆按鈕的本色：亮綠（鎬子）、亮橘（炸彈）、亮藍（鑽頭）。
@@ -437,10 +452,14 @@ func _restyle_tools() -> void:
 
 ## 購買區：獨立於比例色塊的深色卡片，三列都是「左說明＋右按鈕」。
 ## 按鈕固定 200 寬，三列右緣完全切齊，不會像原本貼在色塊下的小條。
+## 購買卡片的內距；上排工具列用同一個數值包一層 MarginContainer，兩者左右切齊。
+const BUY_CARD_PAD: int = 16
+
+
 func _build_buy_card() -> Control:
 	var card := PanelContainer.new()
 	var bg := UIStyle.panel(BUY_CARD_BG, 18)
-	bg.set_content_margin_all(16.0)
+	bg.set_content_margin_all(float(BUY_CARD_PAD))
 	card.add_theme_stylebox_override("panel", bg)
 
 	var box := VBoxContainer.new()

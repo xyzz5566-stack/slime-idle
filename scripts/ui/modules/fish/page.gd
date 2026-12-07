@@ -27,8 +27,8 @@ var _item_box: VBoxContainer = null
 var _help_btn: Button = null
 
 ## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
-const UPGRADE_BTN_WIDTH: float = 132.0
-const UPGRADE_BTN_HEIGHT: float = 76.0
+const UPGRADE_BTN_WIDTH: float = 88.0
+const UPGRADE_BTN_HEIGHT: float = 36.0
 
 
 func _build_body() -> void:
@@ -386,6 +386,9 @@ func _upgrade_row(title_text: String, stat_text: String, cost: Dictionary, maxed
 	# 兩列按鈕寬高完全一致：不管文字是「升級」還是「已滿級」，右緣都切齊。
 	btn.custom_minimum_size = Vector2(UPGRADE_BTN_WIDTH, UPGRADE_BTN_HEIGHT)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	# 垂直不隨列高拉伸：升級列有 3 行說明、已滿列只有 2 行，
+	# 按鈕若跟著列撐高就會「一高一扁」。固定尺寸＋垂直置中，兩列完全同寬同高。
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if maxed:
 		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
 	else:
@@ -552,16 +555,14 @@ func _refresh_refill() -> void:
 	var price: Dictionary = _fishing.call("get_refill_price") as Dictionary
 	var currency := str(price.get("currency", "gold"))
 	var amount := int(price.get("amount", 0))
-	var full := float(_fishing.call("get_spear_count")) >= float(_fishing.call("get_spear_max"))
+	var cur := int(_fishing.call("get_spear_count"))
+	var cap := int(_fishing.call("get_spear_max"))
 
-	if full:
-		_refill_btn.text = "魚叉已滿"
-		_refill_btn.disabled = true
-		_refill_hint.text = ""
-		return
-
+	# 不設「已滿」禁用：滿了甚至超買（52/32）只要錢夠就照樣能買，
+	# 只有「自動回復」受上限約束（FishingSystem 內以 minf 截住）。
+	# 不受上限影響：只要買得起就保持可點擊並顯示價格（滿了或超買也能繼續買）。
 	_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), amount]
-	_refill_btn.disabled = not bool((_fishing.call("can_buy_refill") as Dictionary).get("ok", false))
+	_refill_btn.disabled = _gm == null or not bool(_gm.call("has_resources", {currency: amount}))
 	UIStyle.apply_button_style(
 		_refill_btn,
 		UIStyle.GOLD if currency == "gold" else UIStyle.CORAL,
@@ -570,10 +571,11 @@ func _refresh_refill() -> void:
 
 	# 講清楚今日還剩幾次金幣價，否則玩家不知道為什麼突然變愛心幣。
 	var left := int(_fishing.call("get_refill_gold_left"))
-	if left > 0:
-		_refill_hint.text = "補充 10 支　·　今日金幣價還剩 %d 次" % left
+	var tail := "今日金幣價還剩 %d 次" % left if left > 0 else "金幣次數用完，改用愛心幣"
+	if cur >= cap:
+		_refill_hint.text = "魚叉 %d / %d（已滿仍可購買）　·　%s" % [cur, cap, tail]
 	else:
-		_refill_hint.text = "補充 10 支　·　金幣次數用完，改用愛心幣"
+		_refill_hint.text = "補充 10 支　·　%s" % tail
 
 
 ## 漁網補充按鈕：金幣 3 次用完自動轉愛心幣階梯。
@@ -581,27 +583,27 @@ func _refresh_net_refill() -> void:
 	if _net_refill_btn == null or _net_refill_hint == null or _fishing == null:
 		return
 	var amount := int(_fishing.get("net_refill_amount"))
-	var full := int(_fishing.call("get_net_count")) >= int(_fishing.call("get_net_max"))
-	if full:
-		_net_refill_btn.text = "漁網已滿"
-		_net_refill_btn.disabled = true
-		_net_refill_hint.text = "漁網 %d / %d" % [
-			int(_fishing.call("get_net_count")), int(_fishing.call("get_net_max"))]
-		return
+	var cur := int(_fishing.call("get_net_count"))
+	var cap := int(_fishing.call("get_net_max"))
 
+	# 同樣不設「已滿」禁用：14/12 超買仍可繼續買，只有自動回復受上限約束。
 	var price: Dictionary = _fishing.call("get_net_refill_price") as Dictionary
 	var currency := str(price.get("currency", "gold"))
 	var cost := int(price.get("amount", 0))
+	# 比照魚叉：不看魚網上限，買得起就能點、價格照顯示。
 	_net_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), cost]
-	_net_refill_btn.disabled = not bool((_fishing.call("can_buy_net_refill") as Dictionary).get("ok", false))
+	_net_refill_btn.disabled = _gm == null or not bool(_gm.call("has_resources", {currency: cost}))
 	UIStyle.apply_button_style(
 		_net_refill_btn,
 		Color("#7ee0b0") if currency == "gold" else UIStyle.CORAL,
 		UIStyle.TEXT_DARK,
 		_net_refill_btn.disabled)
 	var left := int(_fishing.call("get_net_refill_gold_left"))
-	_net_refill_hint.text = "補充 %d 張　·　%s" % [amount,
-		"今日金幣價還剩 %d 次" % left if left > 0 else "金幣次數用完，改用愛心幣"]
+	var tail := "今日金幣價還剩 %d 次" % left if left > 0 else "金幣次數用完，改用愛心幣"
+	if cur >= cap:
+		_net_refill_hint.text = "漁網 %d / %d（已滿仍可購買）　·　%s" % [cur, cap, tail]
+	else:
+		_net_refill_hint.text = "補充 %d 張　·　%s" % [amount, tail]
 
 
 func _on_net_refill_pressed() -> void:
