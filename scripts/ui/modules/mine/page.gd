@@ -235,11 +235,20 @@ func _build_mode_row() -> void:
 	row.add_theme_constant_override("separation", 10)
 	content().add_child(row)
 
-	# 炸彈／鑽頭已經有自己的大按鈕（橘／藍），這裡只留「鎬子」負責回到手挖。
-	for entry: Array in [["dig", "鎬子"]]:
+	# 三鈕水平比例色塊：鎬子／炸彈／鑽頭各佔 1/3 寬，顏色直接對應工具列
+	# （鎬子薄荷、炸彈橘、鑽頭藍）。鎬子排最左，整列貼在礦坑正上方，
+	# 也就是「鎬子在炸彈上方」——玩家不用先下捲到購買區才知道現在用哪個。
+	for entry: Array in [
+		["dig", "鎬子", UIStyle.MINT],
+		["bomb", "炸彈", UIStyle.ORANGE],
+		["drill", "鑽頭", UIStyle.BLUE],
+	]:
 		var mode := str(entry[0])
-		var button := UIStyle.button(str(entry[1]), UIStyle.BG_PANEL, UIStyle.TEXT_LIGHT, 28)
+		var color: Color = entry[2]
+		var button := UIStyle.button(str(entry[1]), color, UIStyle.TEXT_DARK, 28)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.size_flags_stretch_ratio = 1.0
+		button.custom_minimum_size = Vector2(0, 84)
 		button.pressed.connect(func() -> void: _set_mode(mode))
 		row.add_child(button)
 		_mode_buttons[mode] = button
@@ -258,9 +267,22 @@ func _restyle_modes() -> void:
 	for mode: Variant in _mode_buttons.keys():
 		var button: Button = _mode_buttons[mode]
 		var active := str(mode) == _mode
-		var bg := UIStyle.MINT if active else UIStyle.BG_PANEL
+		# 選中＝本色亮塊＋深字；未選＝同色壓暗＋淺字，三格拼起來仍是一條比例色帶。
+		var base := _mode_color(str(mode))
+		var bg := base if active else base.darkened(0.42)
 		var fg := UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT
 		UIStyle.apply_button_style(button, bg, fg, true)
+
+
+## 模式色塊本色：與工具列晶片（橘／藍）一致，鎬子用薄荷。
+func _mode_color(mode: String) -> Color:
+	match mode:
+		"bomb":
+			return UIStyle.ORANGE
+		"drill":
+			return UIStyle.BLUE
+		_:
+			return UIStyle.MINT
 
 
 # ---------------------------------------------------------------------------
