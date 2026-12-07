@@ -693,13 +693,20 @@ func _refresh() -> void:
 
 
 func _refresh_energy() -> void:
-	if _mining == null or _energy_bar == null:
+	# 注意：這具函式不能因為能量條沒建就提早 return。
+	# 目前 _build_body() 沒有建 _build_energy_card()，_energy_bar／_energy_label／
+	# _energy_hint 全是 null；以前在這裡 return，工具列的「鎬子 數量/上限」
+	# 就永遠停在初始值（看起來像挖礦完全不消耗）。
+	if _mining == null:
 		return
 	var cur := int(_mining.call("get_energy"))
 	var mx := _pick_max()
-	_energy_bar.max_value = float(mx)
-	_energy_bar.value = float(cur)
-	_energy_label.text = "%d / %d" % [cur, mx]
+	if _energy_bar != null:
+		_energy_bar.max_value = float(mx)
+		_energy_bar.value = float(cur)
+	if _energy_label != null:
+		_energy_label.text = "%d / %d" % [cur, mx]
+	# 工具列那一顆才是玩家實際盯著的數字：每次都無條件刷新。
 	_update_pick_card(cur, mx)
 	if _energy_title != null:
 		# 鎬子會隨最深深度換名字（木鎬→銅鎬→…），玩家看得出自己往下推進了。
@@ -707,12 +714,13 @@ func _refresh_energy() -> void:
 		# 標題再寫一次會在 1080 寬的卡片裡擠成「木鎬 150/150 … 150 / 150」。
 		_energy_title.text = str(_mining.call("get_pickaxe_name"))
 
-	var secs := int(_mining.call("seconds_to_full"))
-	if secs <= 0:
-		_energy_hint.text = "已滿"
-	else:
-		# 明寫「距離全滿 HH:MM:SS」：長時間回復用分:秒看不出還有多久。
-		_energy_hint.text = "距離全滿 %s" % _hms(float(secs))
+	if _energy_hint != null:
+		var secs := int(_mining.call("seconds_to_full"))
+		if secs <= 0:
+			_energy_hint.text = "已滿"
+		else:
+			# 明寫「距離全滿 HH:MM:SS」：長時間回復用分:秒看不出還有多久。
+			_energy_hint.text = "距離全滿 %s" % _hms(float(secs))
 	_refresh_refill()
 
 
@@ -731,6 +739,9 @@ func _update_pick_card(cur: int, mx: int) -> void:
 		_pick_fill.value = float(clampi(cur, 0, mx))
 	if _pick_label != null:
 		_pick_label.text = "鎬子 %d/%d" % [cur, mx]
+	# 同一個節點也當兩列購買卡的資訊源：保持與 MiningSystem 即時值一致。
+	if _pick_buy_hint != null:
+		_pick_buy_hint.text = "補充鎬子（上限 %d）" % mx
 
 
 ## 秒數 → HH:MM:SS（挖礦回滿動輒好幾小時，分:秒不夠用）。
@@ -837,6 +848,8 @@ func _on_cell_pressed(x: int, y: int) -> void:
 				_float_at(spot, str(surprise.get("label", "驚喜")), scolor, 26)
 			if _grid != null:
 				_grid.queue_redraw()
+			# 挖開就算成功：立刻同步，「鎬子 數量/上限」不能等下一個信號。
+			_refresh_energy()
 		"bomb":
 			var result: Dictionary = _mining.call("use_bomb", x, y) as Dictionary
 			if not bool(result.get("ok", false)):
@@ -923,21 +936,32 @@ func _report_gain(gained: Variant) -> void:
 # 每幀只更新倒數文字，不重建任何節點
 # ---------------------------------------------------------------------------
 
+var _last_shown_energy: int = -9999
+
+
 func _process(_delta: float) -> void:
-	if _mining == null or _energy_hint == null:
+	if _mining == null:
 		return
 	# 拖曳期間把捲動位置釘住（手指一移動 ScrollContainer 就會自己捲）。
 	if _lock_scroll != null:
 		_lock_scroll.scroll_vertical = _lock_scroll_y
-	var secs := int(_mining.call("seconds_to_full"))
-	# 先同步鎬子數字再判斷是否已滿：買超過上限（185/150）時 secs 是 0，
-	# 以前會在下面提早 return，導致「鎬子 數量/上限」停在舊值不更新。
+	# 先同步鎬子數字再判斷提示文字：這些節點可能不存在（能量卡未建），
+	# 但工具列那顆一定要更新，否則挖礦後數字會凍住。
 	var cur := int(_mining.call("get_energy"))
 	var mx := _pick_max()
-	_energy_bar.value = float(cur)
-	_energy_bar.max_value = float(mx)
-	_energy_label.text = "%d / %d" % [cur, mx]
+	if _energy_bar != null:
+		_energy_bar.value = float(cur)
+		_energy_bar.max_value = float(mx)
+	if _energy_label != null:
+		_energy_label.text = "%d / %d" % [cur, mx]
 	_update_pick_card(cur, mx)
+	# 只有數值真的變了才重算補充鈕，不要每幀重建按鈕文字／樣式。
+	if cur != _last_shown_energy:
+		_last_shown_energy = cur
+		_refresh_refill()
+	if _energy_hint == null:
+		return
+	var secs := int(_mining.call("seconds_to_full"))
 	if secs <= 0:
 		if _energy_hint.text != "已滿":
 			_energy_hint.text = "已滿"

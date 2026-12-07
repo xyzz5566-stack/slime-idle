@@ -764,13 +764,16 @@ func dig_cell(x: int, y: int) -> Dictionary:
 		}
 	# 每次挖開新格子至少扣 1 點鎬子：資料表若把 dig_cost 寫成 0（泥土／礦脈）
 	# 就會出現「挖了半天鎬子永遠 150/150」的假不消耗，這裡統一補回保底消耗。
-	var dig_cost := maxi(cost_per_dig, raw_cost)
+	var dig_cost := maxi(1, maxi(cost_per_dig, raw_cost))
 
 	_tick_energy()
 	if energy < float(dig_cost):
 		return {"ok": false, "reason": "鎬子沒力了，等它回復"}
 
 	energy = maxf(0.0, energy - float(dig_cost))
+	# 先發一次能量變更：扣點是這一格唯一確定的結果，不能因為後面
+	# 擲礦／驚喜方塊／自動推進出錯就被回捲或漏發。
+	energy_changed.emit(get_energy(), get_energy_max())
 	dug["%d,%d" % [x, y]] = true
 	max_depth_reached = maxi(max_depth_reached, y + 1)
 	# 立刻把新能量寫進存檔區塊：鏟下去的那一刻就是持久化的那一刻，
