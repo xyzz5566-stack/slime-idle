@@ -509,8 +509,7 @@ func get_refill_gold_left() -> int:
 
 func can_buy_refill() -> Dictionary:
 	_ensure_refill_day()
-	if spear_count >= float(get_spear_max()):
-		return {"ok": false, "reason": "魚叉已滿"}
+	# 補充包不設上限：滿池甚至超買都允許繼續買，直接累加（見 buy_refill）。
 	if _gm == null:
 		return {"ok": false, "reason": "系統未就緒"}
 	var price := get_refill_price()
