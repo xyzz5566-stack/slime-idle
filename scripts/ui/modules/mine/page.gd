@@ -17,8 +17,13 @@ const FloatingTextScript = preload("res://scripts/ui/shared/FloatingText.gd")
 var _mining: Node = null
 var _grid: Control = null
 
+var _energy_title: Label = null
+var _energy_label: Label = null
+var _energy_bar: ProgressBar = null
 var _energy_hint: Label = null
 var _refill_btn: Button = null
+## 開採模式按鈕：mode -> Button
+var _mode_buttons: Dictionary = {}
 
 ## 工具列三顆比例色塊：mode -> {panel, fill, label}
 var _ratio_ui: Dictionary = {}
