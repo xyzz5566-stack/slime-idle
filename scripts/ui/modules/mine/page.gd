@@ -35,6 +35,7 @@ var _drill_label: Label = null
 var _pick_fill: ProgressBar = null
 var _pick_label: Label = null
 var _tool_chips: Dictionary = {}     ## kind -> DragToolChip（點選亮框／拖曳兩用）
+var _tool_panels: Dictionary = {}    ## kind -> {bg, hot} 卡片比例色塊
 
 var _stats_label: Label = null
 var _help_btn: Button = null
@@ -297,114 +298,163 @@ func _build_tool_row() -> void:
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tip)
 
-	# --- 第一列：鎬子比例填充鈕（左）＋ 購買鎬子（右） ---
-	# 淡綠＝尚未消耗的底，亮綠＝目前能量濃度；文字壓在上面置中。
-	var pick_row := HBoxContainer.new()
-	pick_row.add_theme_constant_override("separation", 10)
-	box.add_child(pick_row)
+	# 三欄等寬並排（左：鎬子、中：炸彈、右：鑽頭）。
+	# 每欄固定 160 高 = 上 120（75% 使用區）＋下 40（25% 購買區），
+	# 左右與上下邊緣完全切齊，三張卡拼成一條完整色帶。
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
 
-	var pick_wrap := Control.new()
-	pick_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pick_wrap.custom_minimum_size = Vector2(0, 112)
-	pick_row.add_child(pick_wrap)
-
-	_pick_fill = ProgressBar.new()
-	_pick_fill.show_percentage = false
-	_pick_fill.max_value = 1.0
-	_pick_fill.value = 1.0
-	_pick_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pick_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pick_fill.add_theme_stylebox_override("background", UIStyle.panel(Color("#bbf7d0"), 18))
-	_pick_fill.add_theme_stylebox_override("fill", UIStyle.panel(Color("#22c55e"), 18))
-	pick_wrap.add_child(_pick_fill)
-
-	_pick_label = UIStyle.label("鎬子 0/0", 32, Color(1, 1, 1, 1))
-	_pick_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pick_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_pick_label.add_theme_constant_override("outline_size", 6)
-	_pick_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
-	_pick_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pick_wrap.add_child(_pick_label)
-
-	# 透明點擊層：整顆比例鈕都能按，按一下＝切回鎬子模式。
-	var pick_click := Button.new()
-	pick_click.flat = true
-	pick_click.focus_mode = Control.FOCUS_NONE
-	pick_click.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pick_click.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	pick_click.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
-	pick_click.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
-	pick_click.pressed.connect(func() -> void: _set_mode("dig"))
-	pick_wrap.add_child(pick_click)
-
-	_refill_btn = UIStyle.button("購買鎬子", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-	_refill_btn.custom_minimum_size = Vector2(250, 112)
-	_refill_btn.pressed.connect(_on_refill_pressed)
-	pick_row.add_child(_refill_btn)
-
-	# --- 第二列：炸彈（左）／鑽頭（右）並排，各自附購買鈕 ---
-	var tools_row := HBoxContainer.new()
-	tools_row.add_theme_constant_override("separation", 10)
-	box.add_child(tools_row)
-
-	for kind: String in ["bomb", "drill"]:
-		var col := HBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col.add_theme_constant_override("separation", 8)
-		tools_row.add_child(col)
-
-		var is_bomb := kind == "bomb"
-		# 道具大按鈕：亮橘／亮藍，點一下亮框＝進入施放模式（再點格子即施放），
-		# 同時保留原本「按住拖曳」的路徑。
-		var base_color := UIStyle.ORANGE if is_bomb else UIStyle.BLUE
-		var chip: PanelContainer = DragToolChipScript.new()
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.custom_minimum_size = Vector2(0, 112)
-		chip.add_theme_stylebox_override("panel", UIStyle.panel(base_color, 18))
-		col.add_child(chip)
-
-		# 文字直接置中，亮白字＋深色描邊，壓在亮橘／亮藍上也清楚。
-		var count_label := UIStyle.label("炸彈 ×0" if is_bomb else "鑽頭 ×0", 30, Color(1, 1, 1, 1))
-		count_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		count_label.add_theme_constant_override("outline_size", 5)
-		count_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.5))
-		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(count_label)
-
-		chip.drag_started.connect(_on_drag_started.bind(kind))
-		chip.drag_released.connect(_on_drag_released.bind(kind))
-		# 純點一下＝亮框並切到該道具模式，接著點礦坑格子就施放。
-		chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
-		_tool_chips[kind] = chip
-
-		# 購買鈕統一用亮金色，和橘／藍道具鈕明顯區隔。
-		var buy := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
-		buy.custom_minimum_size = Vector2(190, 112)
-		buy.pressed.connect(func() -> void: _buy(kind))
-		col.add_child(buy)
-
-		if is_bomb:
-			_bomb_label = count_label
-			_bomb_btn = buy
-		else:
-			_drill_label = count_label
-			_drill_btn = buy
+	for kind: String in ["dig", "bomb", "drill"]:
+		row.add_child(_build_tool_card(kind))
 
 	_restyle_tools()
 
 
-## 未選道具維持原色，選中的加一圈亮框＋提亮底色，玩家一眼知道現在會施放哪個。
+## 單一工具卡：上 75% 比例色塊（左亮色、右淡底）＋ 下 25% 貼合購買鈕。
+func _build_tool_card(kind: String) -> Control:
+	var base := _mode_color(kind)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_stretch_ratio = 1.0
+	col.custom_minimum_size = Vector2(0, 160)
+	col.add_theme_constant_override("separation", 0)
+
+	# --- 上：75% 使用區 ---
+	var wrap := Control.new()
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wrap.custom_minimum_size = Vector2(0, 120)
+	col.add_child(wrap)
+
+	# 底層：同色系淡底（右側要露出來的那一半）。
+	var faint := PanelContainer.new()
+	faint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	faint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	faint.add_theme_stylebox_override("panel", UIStyle.panel(base.lightened(0.72), 18))
+	wrap.add_child(faint)
+
+	var label: Label = null
+
+	if kind == "dig":
+		# 鎬子：ProgressBar 左右填充＝能量濃度（左亮綠、右淡綠底）。
+		_pick_fill = ProgressBar.new()
+		_pick_fill.show_percentage = false
+		_pick_fill.max_value = 1.0
+		_pick_fill.value = 1.0
+		_pick_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_pick_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pick_fill.add_theme_stylebox_override("background", UIStyle.panel(base.lightened(0.72), 18))
+		_pick_fill.add_theme_stylebox_override("fill", UIStyle.panel(base, 18))
+		wrap.add_child(_pick_fill)
+
+		label = _make_card_label("鎬子 0/0")
+		wrap.add_child(label)
+		_pick_label = label
+
+		var click := Button.new()
+		click.flat = true
+		click.focus_mode = Control.FOCUS_NONE
+		click.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		click.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		click.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+		click.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+		click.pressed.connect(func() -> void: _set_mode("dig"))
+		wrap.add_child(click)
+
+		# 鎬子購買鈕直接沿用既有的補充邏輯。
+		_refill_btn = UIStyle.button("購買鎬子", UIStyle.GOLD, UIStyle.TEXT_DARK, 20)
+		_refill_btn.custom_minimum_size = Vector2(0, 40)
+		_refill_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_refill_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		_refill_btn.pressed.connect(_on_refill_pressed)
+		col.add_child(_refill_btn)
+		return col
+
+	# 炸彈／鑽頭：底層淡色塊＋左半高濃度亮色，最上層鋪透明拖曳晶片承接手勢。
+	var hot := PanelContainer.new()
+	hot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hot.anchor_left = 0.0
+	hot.anchor_top = 0.0
+	hot.anchor_right = 0.5
+	hot.anchor_bottom = 1.0
+	hot.offset_left = 0.0
+	hot.offset_top = 0.0
+	hot.offset_right = 0.0
+	hot.offset_bottom = 0.0
+	hot.add_theme_stylebox_override("panel", _hot_half_style(base))
+	wrap.add_child(hot)
+
+	label = _make_card_label("炸彈 ×0" if kind == "bomb" else "鑽頭 ×0")
+	wrap.add_child(label)
+
+	var chip: PanelContainer = DragToolChipScript.new()
+	chip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var empty := StyleBoxEmpty.new()
+	chip.add_theme_stylebox_override("panel", empty)
+	wrap.add_child(chip)
+
+	chip.drag_started.connect(_on_drag_started.bind(kind))
+	chip.drag_released.connect(_on_drag_released.bind(kind))
+	chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
+	_tool_chips[kind] = chip
+	_tool_panels[kind] = {"bg": faint, "hot": hot}
+
+	var buy := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 20)
+	buy.custom_minimum_size = Vector2(0, 40)
+	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	buy.pressed.connect(func() -> void: _buy(kind))
+	col.add_child(buy)
+
+	if kind == "bomb":
+		_bomb_label = label
+		_bomb_btn = buy
+	else:
+		_drill_label = label
+		_drill_btn = buy
+
+	return col
+
+
+## 卡片文字：純白粗體＋黑字陰影，壓在亮色與淡底上都清楚。
+func _make_card_label(text: String) -> Label:
+	var label := UIStyle.title(text, 28, Color(1, 1, 1, 1))
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_constant_override("outline_size", 6)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+## 左半高濃度亮色塊（左側圓角，右側不圓角，與淡底接縫平整）。
+func _hot_half_style(base: Color) -> StyleBoxFlat:
+	var box := UIStyle.panel(base, 18)
+	box.corner_radius_top_right = 0
+	box.corner_radius_bottom_right = 0
+	return box
+
+
 func _restyle_tools() -> void:
-	for kind: Variant in _tool_chips.keys():
-		var chip: PanelContainer = _tool_chips[kind]
+	for kind: Variant in _tool_panels.keys():
+		var entry: Dictionary = _tool_panels[kind]
 		var base := UIStyle.ORANGE if str(kind) == "bomb" else UIStyle.BLUE
 		var active := _mode == str(kind)
-		var bg := base.lightened(0.18) if active else base.darkened(0.12)
-		var border := UIStyle.GOLD if active else Color(0, 0, 0, 0.25)
-		chip.add_theme_stylebox_override("panel", UIStyle.panel(bg, 18, border, 6 if active else 2))
+		var bg: PanelContainer = entry.get("bg")
+		var hot: PanelContainer = entry.get("hot")
+		if bg != null:
+			bg.add_theme_stylebox_override("panel",
+				UIStyle.panel(base.lightened(0.80), 18, UIStyle.GOLD if active else Color(0, 0, 0, 0.2), 6 if active else 2))
+		if hot != null:
+			hot.add_theme_stylebox_override("panel",
+				_hot_half_style(base.lightened(0.12) if active else base))
 
 
 func _buy(kind: String) -> void:
@@ -587,15 +637,11 @@ func _refresh_energy() -> void:
 	if _mining == null or _energy_bar == null:
 		return
 	var cur := int(_mining.call("get_energy"))
-	var mx := int(_mining.call("get_energy_max"))
+	var mx := _pick_max()
 	_energy_bar.max_value = float(mx)
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
-	if _pick_fill != null:
-		_pick_fill.max_value = float(mx)
-		_pick_fill.value = float(cur)
-	if _pick_label != null:
-		_pick_label.text = "鎬子 %d/%d" % [cur, mx]
+	_update_pick_card(cur, mx)
 	if _energy_title != null:
 		# 鎬子會隨最深深度換名字（木鎬→銅鎬→…），玩家看得出自己往下推進了。
 		# 數值只印一次：右邊那顆 label 已經是「150 / 150」，
@@ -609,6 +655,23 @@ func _refresh_energy() -> void:
 		# 明寫「距離全滿 HH:MM:SS」：長時間回復用分:秒看不出還有多久。
 		_energy_hint.text = "距離全滿 %s" % _hms(float(secs))
 	_refresh_refill()
+
+
+## 鎬子上限：直接綁 MiningSystem 的回復上限；系統尚未載入時退回 1 避免出現 0/0。
+func _pick_max() -> int:
+	var mx := int(_mining.call("get_energy_max")) if _mining != null else 0
+	if mx <= 0:
+		mx = maxi(1, int(_mining.call("get_energy")) if _mining != null else 1)
+	return mx
+
+
+## 鎬子比例卡：填充＝實際能量濃度，文字＝實際持有／回復上限。
+func _update_pick_card(cur: int, mx: int) -> void:
+	if _pick_fill != null:
+		_pick_fill.max_value = float(mx)
+		_pick_fill.value = float(clampi(cur, 0, mx))
+	if _pick_label != null:
+		_pick_label.text = "鎬子 %d/%d" % [cur, mx]
 
 
 ## 秒數 → HH:MM:SS（挖礦回滿動輒好幾小時，分:秒不夠用）。
@@ -808,7 +871,8 @@ func _process(_delta: float) -> void:
 			_energy_hint.text = "已滿"
 		return
 	_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
-	_energy_bar.value = float(int(_mining.call("get_energy")))
-	_energy_label.text = "%d / %d" % [
-		int(_mining.call("get_energy")), int(_mining.call("get_energy_max"))
-	]
+	var cur := int(_mining.call("get_energy"))
+	var mx := _pick_max()
+	_energy_bar.value = float(cur)
+	_energy_label.text = "%d / %d" % [cur, mx]
+	_update_pick_card(cur, mx)
