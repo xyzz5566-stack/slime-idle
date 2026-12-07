@@ -704,19 +704,11 @@ func _build_recipe_card(
 	var gm_node := gm()
 	if gm_node != null:
 		inv = gm_node.get("inventory") as Dictionary
-	var cost_parts: Array[String] = []
-	var short_keys: Array[String] = []
+	var cost_keys: Array[String] = []
 	for key: String in cost.keys():
-		var need := int(cost[key])
-		var have := int(inv.get(key, 0))
-		cost_parts.append("%s %d/%d" % [resource_name(key), have, need])
-		if have < need:
-			short_keys.append(key)
+		cost_keys.append(key)
 
-	var detail_text := "%s　·　%s" % [
-		UIStyle.fmt_clock(duration),
-		("　".join(cost_parts) if not cost_parts.is_empty() else "無需材料"),
-	]
+	var detail_text := "%s" % UIStyle.fmt_clock(duration)
 	var style := _cooking.call("get_recipe_style", recipe_id) as Dictionary
 	if bool(style.get("quick", false)):
 		detail_text = "%s　·　材料消耗高、CP 略低" % detail_text
@@ -725,11 +717,28 @@ func _build_recipe_card(
 		detail_text += "　·　已做 %d 份" % made
 	if unlocked:
 		detail_text += "　·　Lv.%d" % int(_cooking.call("get_recipe_level", recipe_id))
-	# 缺料整行紅字（含「現有/需求」），玩家不必逐項比對就知道缺什麼。
-	var detail_color := UIStyle.CORAL if unlocked and not short_keys.is_empty() else UIStyle.TEXT_MUTED
-	var detail_label := UIStyle.label(detail_text, 22, detail_color)
+	var detail_label := UIStyle.label(detail_text, 22, UIStyle.TEXT_MUTED)
 	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(detail_label)
+
+	# 材料只顯示「單次需求量」（肉 70）：名稱亮灰白，只有數字依庫存上色
+	# （足夠鮮綠、不足鮮紅）。顯示現有/需求會讓清單一整排數字難以掃讀。
+	if not cost_keys.is_empty():
+		var mat_row := HFlowContainer.new()
+		mat_row.add_theme_constant_override("h_separation", 18)
+		mat_row.add_theme_constant_override("v_separation", 4)
+		info.add_child(mat_row)
+		for key: String in cost_keys:
+			var need := int(cost[key])
+			var have := int(inv.get(key, 0))
+			var item := HBoxContainer.new()
+			item.add_theme_constant_override("separation", 6)
+			item.add_child(UIStyle.label(resource_name(key), 22, UIStyle.TEXT_LIGHT))
+			item.add_child(UIStyle.label(str(need), 22,
+				UIStyle.MINT if have >= need else UIStyle.CORAL))
+			mat_row.add_child(item)
+	else:
+		info.add_child(UIStyle.label("無需材料", 22, UIStyle.TEXT_MUTED))
 
 	# 戰力預估：玩家最想知道「這一鍋煮完我會不會打得過下一關」。
 	if unlocked:

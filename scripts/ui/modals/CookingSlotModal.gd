@@ -9,6 +9,11 @@ extends UIModal
 ## 空格 → 直接列配方；烹飪中 → 顯示進度與加速；完成 → 收取。
 ## ============================================================================
 
+## 菜名膠囊固定深灰藍底＋亮白字（owner 2026-12-07）：原本跟著風格換色，
+## 遇到暖橘底時深色字容易糊在一起，改成一種底色最穩。
+const CHIP_BG := Color("#22303f")
+const CHIP_TEXT := Color("#ffffff")
+
 var _cooking: Node = null
 var _slot_index: int = -1
 var _pending_recipe: String = ""
@@ -101,13 +106,20 @@ func _render_picker() -> void:
 		if recipe.is_empty():
 			continue
 		var is_unlocked := unlocked.has(id)
+		# 整列外框：材料足夠 → 鮮綠描邊；不足或未解鎖 → 深灰描邊。
+		var row_card := PanelContainer.new()
+		var row_box := UIStyle.panel(UIStyle.BG_PANEL, 16,
+			UIStyle.MINT if is_unlocked else UIStyle.LOCKED, 3)
+		row_box.set_content_margin_all(12.0)
+		row_card.add_theme_stylebox_override("panel", row_box)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
+		row_card.add_child(row)
 
 		var check: Dictionary = _cooking.call("can_start", id, _slot_index) as Dictionary
 		var can := is_unlocked and bool(check.get("ok", false))
 		# 缺料：菜名與時間轉紅字，按鈕禁用（玩家一眼看到是哪一道煮不了）。
-		var name_color := UIStyle.TEXT_DARK if can else (UIStyle.CORAL if is_unlocked else UIStyle.TEXT_MUTED)
+		var name_color := CHIP_TEXT
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 2)
@@ -120,7 +132,7 @@ func _render_picker() -> void:
 		name_row.add_child(_title_chip(id, "%s　%s" % [
 			str(recipe.get("name", id)),
 			UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))
-		], name_color))
+		], name_color, CHIP_BG))
 
 		# 材料「現有/需求」，缺料整行紅字（沿用廚房列表規範）。
 		var cost: Dictionary = recipe.get("cost", {})
@@ -142,6 +154,10 @@ func _render_picker() -> void:
 			cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			info.add_child(cost_label)
 
+		# 外框顏色跟著「現在是否能煮」變：可煮＝鮮綠，不可煮＝深灰。
+		row_box.border_color = UIStyle.MINT if can else UIStyle.LOCKED
+		row_box.set_border_width_all(3 if can else 2)
+
 		if is_unlocked:
 			var go := UIStyle.button("煮", UIStyle.MINT if can else UIStyle.LOCKED,
 				UIStyle.TEXT_DARK if can else UIStyle.TEXT_MUTED, 24)
@@ -153,15 +169,16 @@ func _render_picker() -> void:
 		else:
 			var req := int(recipe.get("unlock_stage", 0))
 			row.add_child(UIStyle.label("進度 %d" % req, 22, UIStyle.TEXT_MUTED))
-		list.add_child(row)
+		list.add_child(row_card)
 
 	add_secondary_button(_inner, "關閉", func() -> void: pass)
 
 
 ## 食譜標題底色：快炒暖橘／慢燉深青，色碼來自 data/recipes.json 的 title_bg。
-func _title_chip(recipe_id: String, text: String, text_color: Color) -> Control:
+func _title_chip(recipe_id: String, text: String, text_color: Color,
+		bg_override: Variant = null) -> Control:
 	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary
-	var bg := Color(str(style.get("title_bg", "#0f4c4c")))
+	var bg: Color = bg_override if bg_override != null else Color(str(style.get("title_bg", "#0f4c4c")))
 	var chip := PanelContainer.new()
 	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var box := UIStyle.panel(bg, 10)

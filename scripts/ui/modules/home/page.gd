@@ -39,7 +39,6 @@ func _build_body() -> void:
 	_guide_banner = _build_guide_banner()
 	column.add_child(_guide_banner)
 	column.add_child(_build_slime_area())
-	column.add_child(_build_battle_entry())
 	# 新手引導卡放最上面（在下一步推薦之前）：還在教學中的玩家
 	# 只需要讀「現在這一步」，不需要同時看到六條推薦規則。
 	column.add_child(_build_tutorial_card())
@@ -71,58 +70,8 @@ func _on_guide_action(step: Dictionary) -> void:
 		goto(page_id)
 
 
-## 任務 6-3：主頁戰鬥入口分流。
-## 為什麼要放在首頁：玩家最常做的兩件事是「打新關」與「掃蕩刷資源」，
-## 但不一定想先讀完整張關卡詳情。兩顆鍵直接分流：
-##   進入戰鬥 → 切到冒險頁並立刻打目前關卡
-##   掃蕩     → 切到掃蕩（沿用連續掃蕩 ×5，未通關則被 StageSystem 擋下）
-func _build_battle_entry() -> Control:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	card.add_child(box)
-
-	var title := UIStyle.label("戰鬥", 28, UIStyle.TEXT_MUTED)
-	box.add_child(title)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	box.add_child(row)
-
-	var fight_btn := UIStyle.button("進入手動戰鬥", UIStyle.MINT, UIStyle.TEXT_DARK, 32)
-	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fight_btn.custom_minimum_size = Vector2(0, 92)
-	fight_btn.pressed.connect(func() -> void: _enter_battle(false))
-	row.add_child(fight_btn)
-
-	var sweep_btn := UIStyle.button("掃蕩 ×5", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
-	sweep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sweep_btn.custom_minimum_size = Vector2(0, 92)
-	sweep_btn.pressed.connect(func() -> void: _enter_battle(true))
-	row.add_child(sweep_btn)
-	return card
-
-
-## 分流入口：都先切到冒險頁，再記「進來要做什麼」的意圖。
-## 用頁面方法而不是直接呼叫 BattleSystem，是因為體力擋門、結果彈窗、
-## 關卡選取都在 stage/page.gd，重寫一份會立刻不同步。
-##   進入戰鬥 → 手動戰鬥場地（BattleField，拖曳＋自動射擊）
-##   掃蕩     → 沿用連續掃蕩 ×5
-func _enter_battle(sweep: bool) -> void:
-	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
-	var target: Node = null
-	if shell != null and shell.get("pages") is Dictionary:
-		var pages: Dictionary = shell.get("pages") as Dictionary
-		if pages.has("stage"):
-			target = pages["stage"] as Node
-	# 先登記意圖再切頁：on_page_shown 是同步執行的，
-	# 反過來寫會變成「切過去 refresh 完才設定旗標」，意圖永遠不觸發。
-	if target != null:
-		if sweep and target.has_method("request_sweep_on_show"):
-			target.call("request_sweep_on_show")
-		elif not sweep and target.has_method("request_manual_battle_on_show"):
-			target.call("request_manual_battle_on_show")
-	goto("stage")
+## 主頁不再放戰鬥入口卡（owner 2026-12-07）：首頁中央只留史萊姆，
+## 下方直接接節點與推薦卡，戰鬥入口統一在冒險頁。
 
 
 ## 徽章展示槽：放在等級卡下面，點一下開成就清單。

@@ -7,7 +7,7 @@ extends Node
 ##   1. BattleView 底部虛擬搖桿：底座常駐、摸到才亮、放開歸位
 ##   2. 自動瞄準指示線：有目標才畫，清除後消失
 ##   3. 三選一技能彈窗：顯示 3 張候選、選擇後回傳 id、跳過可用
-##   4. 首頁戰鬥入口分流：進入戰鬥／掃蕩兩顆鍵存在且切到冒險頁
+##   4. 首頁不再有戰鬥入口卡（2026-12-07 owner 要求移除），改由冒險頁進入
 ##   5. 冒險頁 request_sweep_on_show 會在 on_page_shown 消費一次
 ## ============================================================================
 
@@ -186,12 +186,11 @@ func _test_home_battle_entry() -> void:
 	check("首頁存在", home != null)
 	if home == null:
 		return
-	var fight := _find_text(home, "進入手動戰鬥")
-	var sweep := _find_text(home, "掃蕩")
-	check("首頁有進入戰鬥鍵", fight != null)
-	check("首頁有掃蕩鍵", sweep != null)
-	check("兩顆鍵是不同按鈕", fight != null and sweep != null and fight != sweep)
-	check("戰鬥入口卡有標題", _find_text(home, "戰鬥") != null)
+	# owner 2026-12-07：首頁中央的「戰鬥／掃蕩×5」區塊整塊移除，
+	# 下方節點與推薦卡直接上移；戰鬥入口只留在冒險頁。
+	check("首頁沒有進入戰鬥鍵", _find_text(home, "進入手動戰鬥") == null)
+	check("首頁沒有掃蕩鍵", _find_text(home, "掃蕩") == null)
+	check("首頁沒有戰鬥入口卡標題", _find_text(home, "戰鬥") == null)
 
 
 func _test_stage_sweep_hook() -> void:
