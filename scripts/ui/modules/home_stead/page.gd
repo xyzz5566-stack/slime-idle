@@ -1,5 +1,7 @@
 extends UIPage
 
+const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
+
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
 const SeedShopModalScript = preload("res://scripts/ui/modals/SeedShopModal.gd")
 const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
@@ -52,12 +54,29 @@ func _build_body() -> void:
 ##   資訊列已開時，再點 0 庫存的種子鍵 → 開商店並定位到該作物
 ##   任何時候都能按資訊列右側「購買」進商店。
 func make_header_action() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var help := UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	help.custom_minimum_size = Vector2(56, 56)
+	help.pressed.connect(func() -> void:
+		var modal: Control = PageHelpModalScript.new()
+		modal.setup("homestead", "農場", [
+			"點農地選作物，再按種植。",
+			"成熟後點農地收成，會自動補種。",
+			"種子不足時點「種子」鍵購買。",
+		])
+		var root := get_node_or_null("/root/UIRoot")
+		if root != null and root.has_method("show_modal"):
+			root.call("show_modal", modal)
+	)
+	row.add_child(help)
 	_seed_btn = UIStyle.button("種子", UIStyle.ACTION_ON, UIStyle.TEXT_DARK, 20)
 	_seed_btn.custom_minimum_size = Vector2(108, 108)
 	_seed_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_seed_btn.pressed.connect(_on_seed_btn_pressed)
 	_refresh_seed_btn()
-	return _seed_btn
+	row.add_child(_seed_btn)
+	return row
 
 
 ## 庫存 > 0 亮薄荷、0 庫存轉深灰（圓形鍵自己上色，不走 apply_button_style）。

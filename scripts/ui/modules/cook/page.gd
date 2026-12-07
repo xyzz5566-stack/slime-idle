@@ -1,5 +1,7 @@
 extends UIPage
 
+const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
+
 ## ============================================================================
 ## cook/page.gd — 烹飪頁模組：欄位狀態 + 配方清單
 ##
@@ -157,10 +159,27 @@ func _build_collect_card() -> Control:
 
 ## 「配方等級」改成標題旁一顆按鈕：原本那張常駐卡片把食譜清單推到好幾屏。
 func make_header_action() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var help := UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	help.custom_minimum_size = Vector2(56, 64)
+	help.pressed.connect(func() -> void:
+		var modal: Control = PageHelpModalScript.new()
+		modal.setup("cook", "烹飪", [
+			"選一道配方放進空閒欄位開始烹飪。",
+			"倒數結束後點欄位收成。",
+			"料理可餵給史萊姆提升體型。",
+		])
+		var root := get_node_or_null("/root/UIRoot")
+		if root != null and root.has_method("show_modal"):
+			root.call("show_modal", modal)
+	)
+	row.add_child(help)
 	var btn := UIStyle.button("配方等級", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
 	btn.custom_minimum_size = Vector2(0, 64)
 	btn.pressed.connect(_on_recipe_levels_pressed)
-	return btn
+	row.add_child(btn)
+	return row
 
 
 func _on_recipe_levels_pressed() -> void:

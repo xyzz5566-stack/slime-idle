@@ -38,6 +38,13 @@ const GAMEPLAY_TABS: Dictionary = {
 	"cooking": "cook",
 	"mining": "mine",
 }
+const TAB_TITLES: Dictionary = {
+	"stage": "戰鬥",
+	"fish": "釣魚",
+	"homestead": "農場",
+	"cook": "烹飪",
+	"mine": "挖礦",
+}
 const HOME_TAB: String = "home"
 
 ## 跳過教程的起步禮包。
@@ -70,6 +77,8 @@ var _last_manual_today: int = 0
 var tutorial_mode: String = MODE_UNSET
 ## 已解鎖的分頁 id 集合（含 home）；跳過教程＝全部開放。
 var unlocked_tabs: Dictionary = {}
+## 最近一次新解鎖的分頁標題（給 UI 漸淡橫幅用，讀完即清）。
+var _just_unlocked: Array[String] = []
 
 var _gm: Node = null
 var _loaded: bool = false
@@ -186,7 +195,8 @@ func is_newbie_mode() -> bool:
 func is_tab_unlocked(page_id: String) -> bool:
 	if page_id == HOME_TAB:
 		return true
-	if tutorial_mode == MODE_SKIP:
+	# 還沒選教程（開場選擇框還在）時不鎖任何分頁，避免玩家被鎖在門外。
+	if tutorial_mode == MODE_UNSET or tutorial_mode == MODE_SKIP:
 		return true
 	return bool(unlocked_tabs.get(page_id, false))
 
@@ -197,6 +207,27 @@ func unlocked_tab_ids() -> Array[String]:
 		if is_tab_unlocked(str(GAMEPLAY_TABS[key])):
 			out.append(str(GAMEPLAY_TABS[key]))
 	return out
+
+
+## 分頁的解鎖條件文字（給導覽列鎖頭提示／toast 用）。
+func tab_unlock_hint(page_id: String) -> String:
+	match page_id:
+		"stage":
+			return "主頁永遠開放"
+		"fish":
+			return "先完成第一場戰鬥"
+		"homestead":
+			return "先釣到第一條魚"
+		"cook":
+			return "先完成第一次收成"
+		"mine":
+			return "先餵食史萊姆一次"
+	return "先完成新手引導"
+
+
+## 導覽列顯示文字：未解鎖時加鎖頭。
+func nav_label_of(page_id: String, title: String) -> String:
+	return title if is_tab_unlocked(page_id) else "🔒 " + title
 
 
 ## 選擇教程：skip=true 跳過（全解鎖＋起步禮包），false 新手（漸進解鎖）。
@@ -235,9 +266,19 @@ func refresh_tab_unlocks() -> Array[String]:
 			continue
 		unlocked_tabs[page] = true
 		unlocked_now.append(page)
+		_just_unlocked.append(str(TAB_TITLES.get(page, page)))
 	if not unlocked_now.is_empty():
 		_after_tabs_changed()
 	return unlocked_now
+
+
+## 讀取「剛解鎖」的頁面標題（讀完即清，避免橫幅重複彈）。
+func just_unlocked_titles() -> Array:
+	var out: Array = []
+	for title: String in _just_unlocked:
+		out.append(title)
+	_just_unlocked.clear()
+	return out
 
 
 func _unlock_all_tabs(mark_dirty: bool) -> void:

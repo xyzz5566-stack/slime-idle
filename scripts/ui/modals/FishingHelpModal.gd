@@ -1,6 +1,8 @@
 class_name FishingHelpModal
 extends UIModal
 
+const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
+
 ## ============================================================================
 ## FishingHelpModal.gd — 釣魚玩法說明（問號彈窗）
 ##
@@ -46,7 +48,9 @@ func _build_content(box: VBoxContainer) -> void:
 	if fishing != null:
 		_build_legend(inner, fishing)
 
-	add_primary_button(box, "知道了", UIStyle.MINT)
+	add_primary_button(box, "知道了", UIStyle.BG_PANEL_HI)
+	# 亮色「重播操作教學」：關閉彈窗後在釣魚頁播操作指引。
+	box.add_child(TutorialReplayScript.make_button("fish"))
 
 
 func _wrap(label: Label) -> Label:

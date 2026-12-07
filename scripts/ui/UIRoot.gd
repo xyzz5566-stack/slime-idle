@@ -25,6 +25,8 @@ const MODULES_DIR: String = "res://scripts/ui/modules"
 ## 新手教學開場彈窗。用 preload 而不是 class_name：新加的 class_name 要等
 ## 編輯器重建 global_script_class_cache 才認得，headless／Web 匯出會 parse error。
 const TutorialIntroModalScript := preload("res://scripts/ui/modals/TutorialIntroModal.gd")## 匯出後 DirAccess 無法列舉 res://，改由這份清單註冊頁面。
+const TutorialChoiceModalScript := preload("res://scripts/ui/modals/TutorialChoiceModal.gd")
+const PageTutorialPointersScript := preload("res://scripts/ui/shared/PageTutorialPointers.gd")
 const BattleViewScript := preload("res://scripts/ui/shared/BattleView.gd")
 const ManualBattleViewScript := preload("res://scripts/ui/shared/ManualBattleView.gd")
 const MODULE_MANIFEST_PATH: String = "res://data/ui_modules.json"
@@ -85,7 +87,37 @@ func _ready() -> void:
 	if _gm != null and _gm.has_method("settle_initial_offline"):
 		_gm.call("settle_initial_offline")
 	call_deferred("_maybe_show_offline_reward")
+	call_deferred("_maybe_show_tutorial_choice")
 	call_deferred("_maybe_show_tutorial_intro")
+
+
+## 教程分流：tutorial_mode 未選（全新帳號）時彈一次選擇框。
+## 舊存檔在 GuideSystem 遷移時已標成「跳過」，不會再被問一次。
+func _maybe_show_tutorial_choice() -> void:
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide == null or not guide.has_method("has_chosen_mode"):
+		return
+	if bool(guide.call("has_chosen_mode")):
+		return
+	if _modal_layer == null or _modal_layer.get_child_count() > 0:
+		return
+	var modal: Control = TutorialChoiceModalScript.new()
+	modal.connect("mode_chosen", func(skip: bool) -> void:
+		guide.call("choose_tutorial", skip)
+	)
+	_modal_layer.add_child(modal)
+
+
+## 分頁「重播操作教學」：在彈窗層最上面蓋一層指引卡。
+func replay_tutorial(page_id: String) -> void:
+	if _modal_layer == null:
+		return
+	for child: Node in _modal_layer.get_children():
+		if child is Control and child.get("_page_id") != null and str(child.get("_page_id")) == page_id:
+			return
+	var pointers: Control = PageTutorialPointersScript.new()
+	pointers.call("setup", page_id)
+	_modal_layer.add_child(pointers)
 
 
 ## 新手教學開場說明：只跳一次。等離線獎勵彈窗先處理完再跳，
@@ -657,12 +689,19 @@ func _show_page(page_id: String) -> void:
 
 
 func _refresh_nav() -> void:
+	var guide := get_node_or_null("/root/GuideSystem")
 	for page_id: String in nav_buttons.keys():
 		var btn: Button = nav_buttons[page_id]
 		var active := page_id == current_page
 		btn.add_theme_color_override("font_color",
 			UIStyle.MINT if active else UIStyle.TEXT_MUTED)
 		btn.modulate = Color(1, 1, 1, 1.0 if active else 0.75)
+		# 教程分流鎖：未解鎖顯示鎖頭並壓暗，點下去提示解鎖條件。
+		if guide != null and guide.has_method("is_tab_unlocked"):
+			var tab_open := bool(guide.call("is_tab_unlocked", page_id))
+			btn.text = _title_of(page_id) if tab_open else "🔒 " + _title_of(page_id)
+			if not tab_open and not active:
+				btn.add_theme_color_override("font_color", UIStyle.LOCKED)
 		# 教學鎖：未解鎖的入口直接改寫成「戰鬥 鎖」並壓暗，
 		# 玩家在按下去之前就知道這頁還不能玩，不用先被 toast 打斷。
 		var tutorial := get_node_or_null("/root/TutorialSystem")
@@ -677,6 +716,12 @@ func _refresh_nav() -> void:
 
 
 func _on_nav_pressed(page_id: String) -> void:
+	# 教程分流鎖：先看 GuideSystem 的分頁解鎖，提示條件。
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide != null and guide.has_method("is_tab_unlocked"):
+		if not bool(guide.call("is_tab_unlocked", page_id)):
+			show_toast(str(guide.call("tab_unlock_hint", page_id)))
+			return
 	# 還沒解鎖的頁面：只提示要先完成哪一步，不切頁。
 	# 讓玩家「進去看得到、但什麼都不能按」比直接擋住更挫折。
 	var tutorial := get_node_or_null("/root/TutorialSystem")
@@ -738,6 +783,47 @@ func _connect_signals() -> void:
 	var tutorial := get_node_or_null("/root/TutorialSystem")
 	if tutorial != null and tutorial.has_signal("tutorial_changed"):
 		tutorial.connect("tutorial_changed", _on_tutorial_changed)
+
+	# 教程分流／漸進解鎖：導覽列鎖頭與「解鎖」橫幅。
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide != null:
+		if guide.has_signal("tabs_changed"):
+			guide.connect("tabs_changed", _on_guide_tabs_changed)
+		_refresh_nav()
+
+
+func _on_guide_tabs_changed() -> void:
+	_refresh_nav()
+	_show_unlock_banner()
+
+
+## 解鎖瞬間的漸淡橫幅：列出剛開放的頁面，2.4 秒後淡出。
+func _show_unlock_banner() -> void:
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide == null or not guide.has_method("just_unlocked_titles"):
+		return
+	var titles: Array = guide.call("just_unlocked_titles") as Array
+	if titles.is_empty():
+		return
+	var text := "新分頁解鎖：" + "、".join(titles)
+	var banner := UIStyle.label(text, 30, UIStyle.TEXT_DARK)
+	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	banner.offset_top = 220.0
+	banner.offset_left = -420.0
+	banner.offset_right = 420.0
+	var card := UIStyle.card_container(UIStyle.MINT, 18)
+	card.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	card.offset_top = 200.0
+	card.offset_left = -460.0
+	card.offset_right = 460.0
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(banner)
+	add_child(card)
+	var tween := create_tween()
+	tween.tween_interval(1.8)
+	tween.tween_property(card, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(card.queue_free)
 
 
 func _on_tutorial_changed() -> void:

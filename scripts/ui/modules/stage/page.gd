@@ -1,5 +1,7 @@
 extends UIPage
 
+const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
+
 ## ============================================================================
 ## stage/page.gd — 冒險頁模組：關卡清單 + 戰力預覽 + 出戰
 ##
@@ -31,6 +33,24 @@ var _energy_hint: Label = null
 var _bonus_hint: Label = null
 var _wb_box: VBoxContainer = null
 var _wb_open: bool = false
+
+
+## 標題旁「?」：操作說明＋底部「重播操作教學」。
+func make_header_action() -> Control:
+	var btn := UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	btn.custom_minimum_size = Vector2(56, 56)
+	btn.pressed.connect(func() -> void:
+		var modal: Control = PageHelpModalScript.new()
+		modal.setup("stage", "戰鬥", [
+			"左邊虛擬搖桿拖曳移動，放開就停。",
+			"升級時從三張卡裡選一張。",
+			"打贏 1-1 後可用掃蕩重複通關。",
+		])
+		var root := get_node_or_null("/root/UIRoot")
+		if root != null and root.has_method("show_modal"):
+			root.call("show_modal", modal)
+	)
+	return btn
 
 
 func _build_body() -> void:

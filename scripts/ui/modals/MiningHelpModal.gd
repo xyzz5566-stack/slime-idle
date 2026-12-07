@@ -1,6 +1,8 @@
 class_name MiningHelpModal
 extends UIModal
 
+const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
+
 ## ============================================================================
 ## MiningHelpModal.gd — 挖礦規則與礦物機率（問號彈窗）
 ##
@@ -51,7 +53,8 @@ func _build_content(box: VBoxContainer) -> void:
 	inner.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 	_build_tier_table(inner)
 
-	add_primary_button(box, "知道了", UIStyle.MINT)
+	add_primary_button(box, "知道了", UIStyle.BG_PANEL_HI)
+	box.add_child(TutorialReplayScript.make_button("mine"))
 
 
 ## 保底規則一句話：直接從 ore_tiers.json 的 pity_depth 組出來，
