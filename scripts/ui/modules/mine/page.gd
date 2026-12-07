@@ -31,6 +31,9 @@ var _bomb_btn: Button = null
 var _drill_btn: Button = null
 var _bomb_label: Label = null
 var _drill_label: Label = null
+## 鎬子比例填充鈕（工具列最上方）。
+var _pick_fill: ProgressBar = null
+var _pick_label: Label = null
 var _tool_chips: Dictionary = {}     ## kind -> DragToolChip（點選亮框／拖曳兩用）
 
 var _stats_label: Label = null
@@ -185,13 +188,7 @@ func _build_energy_card() -> void:
 	_energy_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_energy_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tail.add_child(_energy_hint)
-
-	# 補充購買：以前只有「等它回」，現在可以直接買。
-	# 放在能量條右下角，因為玩家的動機正是看到條快空了。
-	_refill_btn = UIStyle.button("補充", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-	_refill_btn.custom_minimum_size = Vector2(210, 76)
-	_refill_btn.pressed.connect(_on_refill_pressed)
-	tail.add_child(_refill_btn)
+	# 購買鎬子已移到工具列的鎬子比例鈕右側，和炸彈／鑽頭的購買鈕排在一起。
 
 
 # ---------------------------------------------------------------------------
@@ -300,10 +297,62 @@ func _build_tool_row() -> void:
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tip)
 
+	# --- 第一列：鎬子比例填充鈕（左）＋ 購買鎬子（右） ---
+	# 淡綠＝尚未消耗的底，亮綠＝目前能量濃度；文字壓在上面置中。
+	var pick_row := HBoxContainer.new()
+	pick_row.add_theme_constant_override("separation", 10)
+	box.add_child(pick_row)
+
+	var pick_wrap := Control.new()
+	pick_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_wrap.custom_minimum_size = Vector2(0, 112)
+	pick_row.add_child(pick_wrap)
+
+	_pick_fill = ProgressBar.new()
+	_pick_fill.show_percentage = false
+	_pick_fill.max_value = 1.0
+	_pick_fill.value = 1.0
+	_pick_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pick_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pick_fill.add_theme_stylebox_override("background", UIStyle.panel(Color("#bbf7d0"), 18))
+	_pick_fill.add_theme_stylebox_override("fill", UIStyle.panel(Color("#22c55e"), 18))
+	pick_wrap.add_child(_pick_fill)
+
+	_pick_label = UIStyle.label("鎬子 0/0", 32, Color(1, 1, 1, 1))
+	_pick_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pick_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pick_label.add_theme_constant_override("outline_size", 6)
+	_pick_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	_pick_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pick_wrap.add_child(_pick_label)
+
+	# 透明點擊層：整顆比例鈕都能按，按一下＝切回鎬子模式。
+	var pick_click := Button.new()
+	pick_click.flat = true
+	pick_click.focus_mode = Control.FOCUS_NONE
+	pick_click.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pick_click.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	pick_click.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	pick_click.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	pick_click.pressed.connect(func() -> void: _set_mode("dig"))
+	pick_wrap.add_child(pick_click)
+
+	_refill_btn = UIStyle.button("購買鎬子", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	_refill_btn.custom_minimum_size = Vector2(250, 112)
+	_refill_btn.pressed.connect(_on_refill_pressed)
+	pick_row.add_child(_refill_btn)
+
+	# --- 第二列：炸彈（左）／鑽頭（右）並排，各自附購買鈕 ---
+	var tools_row := HBoxContainer.new()
+	tools_row.add_theme_constant_override("separation", 10)
+	box.add_child(tools_row)
+
 	for kind: String in ["bomb", "drill"]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		box.add_child(row)
+		var col := HBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 8)
+		tools_row.add_child(col)
 
 		var is_bomb := kind == "bomb"
 		# 道具大按鈕：亮橘／亮藍，點一下亮框＝進入施放模式（再點格子即施放），
@@ -311,43 +360,33 @@ func _build_tool_row() -> void:
 		var base_color := UIStyle.ORANGE if is_bomb else UIStyle.BLUE
 		var chip: PanelContainer = DragToolChipScript.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.custom_minimum_size = Vector2(0, 116)
+		chip.custom_minimum_size = Vector2(0, 112)
 		chip.add_theme_stylebox_override("panel", UIStyle.panel(base_color, 18))
+		col.add_child(chip)
 
-		var chip_row := HBoxContainer.new()
-		chip_row.add_theme_constant_override("separation", 12)
-		chip.add_child(chip_row)
-
-		var icon := UIStyle.label("炸彈" if is_bomb else "鑽頭", 34, UIStyle.TEXT_DARK)
-		icon.custom_minimum_size = Vector2(96, 0)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		chip_row.add_child(icon)
-
-		var count_label := UIStyle.label("×0", 36, UIStyle.TEXT_DARK)
-		count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		chip_row.add_child(count_label)
-
-		var hint := UIStyle.label("點選／拖曳", 20, UIStyle.TEXT_DARK)
-		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		hint.modulate = Color(1, 1, 1, 0.7)
-		chip_row.add_child(hint)
+		# 文字直接置中，亮白字＋深色描邊，壓在亮橘／亮藍上也清楚。
+		var count_label := UIStyle.label("炸彈 ×0" if is_bomb else "鑽頭 ×0", 30, Color(1, 1, 1, 1))
+		count_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		count_label.add_theme_constant_override("outline_size", 5)
+		count_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.5))
+		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(count_label)
 
 		chip.drag_started.connect(_on_drag_started.bind(kind))
 		chip.drag_released.connect(_on_drag_released.bind(kind))
 		# 純點一下＝亮框並切到該道具模式，接著點礦坑格子就施放。
 		chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
-		row.add_child(chip)
 		_tool_chips[kind] = chip
 
 		# 購買鈕統一用亮金色，和橘／藍道具鈕明顯區隔。
-		var buy := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-		buy.custom_minimum_size = Vector2(250, 116)
+		var buy := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+		buy.custom_minimum_size = Vector2(190, 112)
 		buy.pressed.connect(func() -> void: _buy(kind))
-		row.add_child(buy)
+		col.add_child(buy)
 
-		if kind == "bomb":
+		if is_bomb:
 			_bomb_label = count_label
 			_bomb_btn = buy
 		else:
@@ -552,6 +591,11 @@ func _refresh_energy() -> void:
 	_energy_bar.max_value = float(mx)
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
+	if _pick_fill != null:
+		_pick_fill.max_value = float(mx)
+		_pick_fill.value = float(cur)
+	if _pick_label != null:
+		_pick_label.text = "鎬子 %d/%d" % [cur, mx]
 	if _energy_title != null:
 		# 鎬子會隨最深深度換名字（木鎬→銅鎬→…），玩家看得出自己往下推進了。
 		# 數值只印一次：右邊那顆 label 已經是「150 / 150」，
@@ -583,11 +627,12 @@ func _refresh_refill() -> void:
 	var full := int(_mining.call("get_energy")) >= int(_mining.call("get_energy_max"))
 
 	if full:
-		_refill_btn.text = "能量已滿"
+		_refill_btn.text = "鎬子已滿"
 		_refill_btn.disabled = true
 		return
 
-	var label := "%s %d" % [RefillShop.currency_name(currency), amount]
+	# 這裡就是「購買鎬子」：付金幣／愛心幣把鎬子能量補滿一段。
+	var label := "鎬子 %s %d" % [RefillShop.currency_name(currency), amount]
 	_refill_btn.text = label
 	_refill_btn.disabled = not bool((_mining.call("can_buy_refill") as Dictionary).get("ok", false))
 	# 金幣次數用完就轉愛心幣色，玩家一眼知道「今天免費的用完了」。
@@ -605,7 +650,7 @@ func _on_refill_pressed() -> void:
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "購買失敗")))
 		return
-	toast("能量 +10（付 %s %d）" % [
+	toast("鎬子能量 +10（付 %s %d）" % [
 		RefillShop.currency_name(str(result.get("currency", "gold"))),
 		int(result.get("paid", 0)),
 	])
@@ -616,9 +661,9 @@ func _refresh_tools() -> void:
 	if _mining == null:
 		return
 	if _bomb_label != null:
-		_bomb_label.text = "×%d" % int(_mining.call("get_tool_count", "bomb"))
+		_bomb_label.text = "炸彈 ×%d" % int(_mining.call("get_tool_count", "bomb"))
 	if _drill_label != null:
-		_drill_label.text = "×%d" % int(_mining.call("get_tool_count", "drill"))
+		_drill_label.text = "鑽頭 ×%d" % int(_mining.call("get_tool_count", "drill"))
 	if _bomb_btn != null:
 		_bomb_btn.text = "購買 %d 金幣" % int(_mining.call("get_tool_price", "bomb"))
 	if _drill_btn != null:
