@@ -299,6 +299,7 @@ func _refresh_status() -> void:
 			"已滿" if net_full <= 0 else "下張 %s" % UIStyle.fmt_clock(float(next_net)),
 		]
 	_refresh_net_refill()
+	_update_net_toggle_text()
 	if _score_label != null:
 		_score_label.text = "得分 %d　·　累計魚獲 %d 條" % [
 			int(_fishing.get("score")),
@@ -310,20 +311,31 @@ func _refresh_net_button() -> void:
 	if _net_btn == null or _fishing == null:
 		return
 	var ok := int(_fishing.call("get_net_count")) >= 1
-	var caption: Label = _net_btn.get_meta("caption", null) as Label
+	_update_net_toggle_text()
 	if _field != null and _field.get("net_mode") == true:
-		if caption != null:
-			caption.text = "點水面丟網"
 		_net_btn.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 16))
 		return
+	var caption: Label = _net_btn.get_meta("caption", null) as Label
 	if caption != null:
-		caption.text = "撒網 Lv.%d　按住拖到水面" % int(_fishing.get("net_level"))
 		caption.add_theme_color_override(
 			"font_color", UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED
 		)
 	_net_btn.add_theme_stylebox_override(
 		"panel", UIStyle.panel(Color("#7ee0b0") if ok else UIStyle.LOCKED, 16)
 	)
+
+
+## 切換鈕文字：魚叉模式→「切換為漁網（剩 X 張）」；漁網模式→「切換為魚叉（剩 X 支）」。
+func _update_net_toggle_text() -> void:
+	if _net_btn == null or _fishing == null:
+		return
+	var caption: Label = _net_btn.get_meta("caption", null) as Label
+	if caption == null:
+		return
+	if _field != null and _field.get("net_mode") == true:
+		caption.text = "切換為魚叉（剩 %d 支）" % int(_fishing.call("get_spear_count"))
+	else:
+		caption.text = "切換為漁網（剩 %d 張）" % int(_fishing.call("get_net_count"))
 
 
 func _refresh_upgrades() -> void:
