@@ -18,9 +18,35 @@ extends Node
 signal guide_changed()
 signal step_completed(step: Dictionary)
 signal step_advanced(step: Dictionary)
+## 教程模式或分頁解鎖狀態改變（UI 用來重畫底部導覽列）。
+signal tabs_changed()
 
 const CONFIG_PATH: String = "res://data/guide.json"
 const SAVE_SECTION_ID: String = "guide"
+
+## 教程模式："" 尚未選擇 / "newbie" 新手引導 / "skip" 跳過教程。
+const MODE_UNSET: String = ""
+const MODE_NEWBIE: String = "newbie"
+const MODE_SKIP: String = "skip"
+
+## 五個玩法分頁（home 視為主頁，永遠開放，不計入這五個）。
+## key = 對外語意名稱，value = UIRoot 實際頁面 id。
+const GAMEPLAY_TABS: Dictionary = {
+	"battle": "stage",
+	"fishing": "fish",
+	"farm": "homestead",
+	"cooking": "cook",
+	"mining": "mine",
+}
+const HOME_TAB: String = "home"
+
+## 跳過教程的起步禮包。
+const STARTER_PACK: Dictionary = {
+	"gold": 300,
+	"seed_wheat": 5,
+}
+const STARTER_BOMBS: int = 2
+const STARTER_SPEARS: int = 5
 
 ## 目標分頁 ID 對照：步驟資料用語意名稱，UI 用實際頁面 id。
 const PAGE_IDS: Dictionary = {
@@ -39,6 +65,11 @@ var completed: Dictionary = {}
 var manual_battles: int = 0
 ## 上次看到的今日手動場數，用來偵測跨日與增量
 var _last_manual_today: int = 0
+
+## 教程模式（MODE_UNSET / MODE_NEWBIE / MODE_SKIP）。
+var tutorial_mode: String = MODE_UNSET
+## 已解鎖的分頁 id 集合（含 home）；跳過教程＝全部開放。
+var unlocked_tabs: Dictionary = {}
 
 var _gm: Node = null
 var _loaded: bool = false
@@ -88,6 +119,8 @@ func _on_game_saving() -> void:
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
 		"completed": completed.duplicate(),
 		"manual_battles": manual_battles,
+		"tutorial_mode": tutorial_mode,
+		"unlocked_tabs": unlocked_tabs.duplicate(),
 	})
 
 
@@ -100,17 +133,207 @@ func _restore_from_save() -> void:
 	if _gm == null:
 		return
 	var section: Dictionary = _gm.call("get_save_section", SAVE_SECTION_ID) as Dictionary
-	if section.is_empty():
-		return
-	var done: Variant = section.get("completed", {})
-	if typeof(done) == TYPE_DICTIONARY:
-		completed = (done as Dictionary).duplicate()
-	manual_battles = maxi(0, int(section.get("manual_battles", 0)))
+	if not section.is_empty():
+		var done: Variant = section.get("completed", {})
+		if typeof(done) == TYPE_DICTIONARY:
+			completed = (done as Dictionary).duplicate()
+		manual_battles = maxi(0, int(section.get("manual_battles", 0)))
+
+	var mode := str(section.get("tutorial_mode", ""))
+	var has_prior_progress := section.has("completed") or section.has("manual_battles") \
+		or FileAccess.file_exists("user://savegame.dat")
+	if mode != MODE_NEWBIE and mode != MODE_SKIP:
+		# 舊存檔（或已存在存檔但沒有分流欄位）：視為跳過教程，全分頁解鎖。
+		mode = MODE_SKIP if has_prior_progress else MODE_UNSET
+	tutorial_mode = mode
+
+	unlocked_tabs.clear()
+	var tabs: Variant = section.get("unlocked_tabs", {})
+	if typeof(tabs) == TYPE_DICTIONARY:
+		for key: Variant in (tabs as Dictionary).keys():
+			if bool((tabs as Dictionary)[key]):
+				unlocked_tabs[str(key)] = true
+
+	if tutorial_mode == MODE_SKIP:
+		_unlock_all_tabs(false)
+	elif tutorial_mode == MODE_NEWBIE:
+		if unlocked_tabs.is_empty():
+			unlocked_tabs[HOME_TAB] = true
+			unlocked_tabs[GAMEPLAY_TABS["battle"]] = true
+	else:
+		# 還沒選模式：先只開主頁，讓開場選擇窗決定。
+		unlocked_tabs[HOME_TAB] = true
 
 
 # ============================================================================
 # 查詢 API
 # ============================================================================
+
+# ============================================================================
+# 教程分流／分頁解鎖
+# ============================================================================
+
+## 是否已選過教程模式（開場選擇窗是否還需要彈）。
+func has_chosen_mode() -> bool:
+	return tutorial_mode == MODE_NEWBIE or tutorial_mode == MODE_SKIP
+
+
+func is_newbie_mode() -> bool:
+	return tutorial_mode == MODE_NEWBIE
+
+
+## 分頁是否開放。home 永遠開放；未選模式時只開 home。
+func is_tab_unlocked(page_id: String) -> bool:
+	if page_id == HOME_TAB:
+		return true
+	if tutorial_mode == MODE_SKIP:
+		return true
+	return bool(unlocked_tabs.get(page_id, false))
+
+
+func unlocked_tab_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in GAMEPLAY_TABS.keys():
+		if is_tab_unlocked(str(GAMEPLAY_TABS[key])):
+			out.append(str(GAMEPLAY_TABS[key]))
+	return out
+
+
+## 選擇教程：skip=true 跳過（全解鎖＋起步禮包），false 新手（漸進解鎖）。
+func choose_tutorial(skip: bool) -> Dictionary:
+	if skip:
+		tutorial_mode = MODE_SKIP
+		_unlock_all_tabs(true)
+		var gift := _grant_starter_pack()
+		_after_tabs_changed()
+		return {"ok": true, "mode": tutorial_mode, "unlocked": unlocked_tab_ids(), "gift": gift}
+
+	tutorial_mode = MODE_NEWBIE
+	unlocked_tabs.clear()
+	unlocked_tabs[HOME_TAB] = true
+	unlocked_tabs[GAMEPLAY_TABS["battle"]] = true
+	_after_tabs_changed()
+	return {"ok": true, "mode": tutorial_mode, "unlocked": unlocked_tab_ids(), "gift": {}}
+
+
+## 依主線里程碑自動解鎖：首戰→fishing、首釣→farm、首收成→cooking、首餵食→mining。
+## 回傳這次新解鎖的分頁 id 陣列。
+func refresh_tab_unlocks() -> Array[String]:
+	if tutorial_mode != MODE_NEWBIE:
+		return []
+	var unlocked_now: Array[String] = []
+	var gates: Array = [
+		["fishing", _first_battle_done()],
+		["farm", _first_fish_done()],
+		["cooking", _first_harvest_done()],
+		["mining", _first_feed_done()],
+	]
+	for gate: Array in gates:
+		var key := str(gate[0])
+		var page := str(GAMEPLAY_TABS[key])
+		if not bool(gate[1]) or bool(unlocked_tabs.get(page, false)):
+			continue
+		unlocked_tabs[page] = true
+		unlocked_now.append(page)
+	if not unlocked_now.is_empty():
+		_after_tabs_changed()
+	return unlocked_now
+
+
+func _unlock_all_tabs(mark_dirty: bool) -> void:
+	unlocked_tabs[HOME_TAB] = true
+	for key: Variant in GAMEPLAY_TABS.keys():
+		unlocked_tabs[str(GAMEPLAY_TABS[key])] = true
+	if mark_dirty and _gm != null:
+		_gm.call("mark_dirty")
+
+
+func _after_tabs_changed() -> void:
+	if _gm != null:
+		_gm.call("mark_dirty")
+	tabs_changed.emit()
+	guide_changed.emit()
+
+
+## 起步禮包：金幣300、小麥種子5、炸彈2、魚叉5。
+func _grant_starter_pack() -> Dictionary:
+	var granted: Dictionary = {}
+	for key: Variant in STARTER_PACK.keys():
+		var amount := int(STARTER_PACK[key])
+		if _grant_resource(str(key), amount):
+			granted[str(key)] = amount
+	if STARTER_BOMBS > 0:
+		var mining := get_node_or_null("/root/MiningSystem")
+		if mining != null:
+			mining.set("tool_counts", _dict_plus(mining.get("tool_counts"), "bomb", STARTER_BOMBS))
+			if mining.has_signal("tools_changed"):
+				mining.emit_signal("tools_changed", (mining.get("tool_counts") as Dictionary).duplicate())
+			granted["bomb"] = STARTER_BOMBS
+	if STARTER_SPEARS > 0:
+		var fishing := get_node_or_null("/root/FishingSystem")
+		if fishing != null:
+			var cap := 0
+			if fishing.has_method("get_spear_max"):
+				cap = int(fishing.call("get_spear_max"))
+			var cur := float(fishing.get("spear_count"))
+			var target := float(STARTER_SPEARS) if cap <= 0 else minf(float(cap), cur + float(STARTER_SPEARS))
+			fishing.set("spear_count", target)
+			if fishing.has_signal("spears_changed"):
+				fishing.emit_signal("spears_changed", int(floor(target)), cap)
+			granted["spear"] = STARTER_SPEARS
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return granted
+
+
+func _grant_resource(key: String, amount: int) -> bool:
+	if amount <= 0 or _gm == null:
+		return false
+	if not _gm.has_method("add_resource"):
+		return false
+	_gm.call("add_resource", key, amount)
+	return true
+
+
+func _dict_plus(source: Variant, key: String, amount: int) -> Dictionary:
+	var out: Dictionary = (source as Dictionary).duplicate(true) if typeof(source) == TYPE_DICTIONARY else {}
+	out[key] = int(out.get(key, 0)) + amount
+	if key == "bomb" or key == "drill":
+		if not out.has("drill"):
+			out["drill"] = 0
+		if not out.has("bomb"):
+			out["bomb"] = 0
+	return out
+
+
+# --- 里程碑判定（任一來源達標即算） -----------------------------------------
+
+func _first_battle_done() -> bool:
+	var stage := get_node_or_null("/root/StageSystem")
+	if stage != null:
+		if int(stage.get("total_clears")) > 0 or int(stage.get("highest_cleared")) >= 0:
+			return true
+	return manual_battles > 0
+
+
+func _first_fish_done() -> bool:
+	var fishing := get_node_or_null("/root/FishingSystem")
+	if fishing != null:
+		if fishing.has_method("get_total_fish_caught"):
+			return int(fishing.call("get_total_fish_caught")) > 0
+		return int(fishing.get("total_fish_caught")) > 0
+	return false
+
+
+func _first_harvest_done() -> bool:
+	var farm := get_node_or_null("/root/HomesteadSystem")
+	return farm != null and int(farm.get("harvest_total")) > 0
+
+
+func _first_feed_done() -> bool:
+	var slime := get_node_or_null("/root/SlimeLevelSystem")
+	return slime != null and float(slime.get("shape_exp")) > 0.0
+
 
 ## 當前步驟；全部領完回傳空字典。
 func current_step() -> Dictionary:
@@ -224,6 +447,7 @@ func refresh() -> void:
 	if steps.is_empty():
 		return
 	_sync_manual_battles()
+	refresh_tab_unlocks()
 
 	var changed := false
 	for step: Dictionary in steps:
