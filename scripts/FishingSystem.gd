@@ -538,7 +538,8 @@ func buy_refill() -> Dictionary:
 		return {"ok": false, "reason": "扣款失敗"}
 
 	# 保留小數：連續買 10 支時不會因為取整而少給。
-	spear_count = minf(float(get_spear_max()), spear_count + float(REFILL_AMOUNT))
+	# 購買不受上限截斷：18 支買 10 支就是 28/20，超出的部分照樣保留。
+	spear_count += float(REFILL_AMOUNT)
 	refill_bought_today += 1
 	_ref_ts = _now()
 	spears_changed.emit(get_spear_count(), get_spear_max())
@@ -1574,7 +1575,8 @@ func _restore_from_save() -> void:
 	refill_bought_today = maxi(0, int(_num(section, "refill_bought", 0.0)))
 	net_refill_bought = maxi(0, int(_num(section, "net_refill_bought", 0.0)))
 	refill_day_id = str(section.get("refill_day", ""))
-	spear_count = clampf(_num(section, "spear", cap_s), 0.0, cap_s)
+	# 上限只限制自動回充；超買的數量（例如 28/20）要原樣保留，不能讀檔時被截掉。
+	spear_count = maxf(0.0, _num(section, "spear", cap_s))
 	net_count = clampf(_num(section, "net", cap_n), 0.0, cap_n)
 
 	# 離線：魚叉／魚網照時間回充（上限就是滿池）。
@@ -1582,8 +1584,11 @@ func _restore_from_save() -> void:
 	var saved_ts := _num(section, "ts", now)
 	var offline := clampf(now - saved_ts, 0.0, 86400.0 * 30.0) if saved_ts > 0.0 else 0.0
 	if offline > 0.0:
-		spear_count = minf(cap_s, spear_count + offline * _spear_per_second())
-		net_count = minf(cap_n, net_count + offline * _net_per_second())
+		# 只在未滿時回充，避免離線結算把超買的魚叉壓回上限。
+		if spear_count < cap_s:
+			spear_count = minf(cap_s, spear_count + offline * _spear_per_second())
+		if net_count < cap_n:
+			net_count = minf(cap_n, net_count + offline * _net_per_second())
 	_ref_ts = now
 
 	auto_last_ts = _num(section, "auto_ts", now)
