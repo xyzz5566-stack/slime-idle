@@ -27,8 +27,8 @@ var _item_box: VBoxContainer = null
 var _help_btn: Button = null
 
 ## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
-const UPGRADE_BTN_WIDTH: float = 88.0
-const UPGRADE_BTN_HEIGHT: float = 36.0
+const UPGRADE_BTN_WIDTH: float = 96.0
+const UPGRADE_BTN_HEIGHT: float = 38.0
 
 
 func _build_body() -> void:
@@ -386,6 +386,7 @@ func _upgrade_row(title_text: String, stat_text: String, cost: Dictionary, maxed
 	# 兩列按鈕寬高完全一致：不管文字是「升級」還是「已滿級」，右緣都切齊。
 	btn.custom_minimum_size = Vector2(UPGRADE_BTN_WIDTH, UPGRADE_BTN_HEIGHT)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	btn.clip_text = true
 	# 垂直不隨列高拉伸：升級列有 3 行說明、已滿列只有 2 行，
 	# 按鈕若跟著列撐高就會「一高一扁」。固定尺寸＋垂直置中，兩列完全同寬同高。
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
