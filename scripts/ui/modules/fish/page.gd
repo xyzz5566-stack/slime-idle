@@ -135,7 +135,8 @@ func _build_action_row() -> void:
 	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chip.custom_minimum_size = Vector2(0, 76)
 	chip.add_theme_stylebox_override("panel", UIStyle.panel(Color("#7ee0b0"), 16))
-	var chip_label := UIStyle.label("撒網　按住拖到水面", 26, UIStyle.TEXT_DARK)
+	# 綠底切換鈕文字：純白粗體，綠底上比深字更醒目。
+	var chip_label := UIStyle.title("撒網　按住拖到水面", 26, Color(1, 1, 1, 1))
 	chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	chip_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.add_child(chip_label)
@@ -318,7 +319,7 @@ func _refresh_net_button() -> void:
 	var caption: Label = _net_btn.get_meta("caption", null) as Label
 	if caption != null:
 		caption.add_theme_color_override(
-			"font_color", UIStyle.TEXT_DARK if ok else UIStyle.TEXT_MUTED
+			"font_color", Color(1, 1, 1, 1) if ok else UIStyle.TEXT_MUTED
 		)
 	_net_btn.add_theme_stylebox_override(
 		"panel", UIStyle.panel(Color("#7ee0b0") if ok else UIStyle.LOCKED, 16)
