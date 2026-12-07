@@ -61,6 +61,10 @@ const LOCKED := Color("#42566b")
 ## 一鍵種滿、一鍵收成、可收成農地／灶台共用同一組，才不會有的亮有的暗。
 const ACTION_ON := Color("#6ee7b7")
 const ACTION_OFF := Color("#2c3742")
+## 烹飪「完成可領取」格：暖金橘。勿與 ACTION_ON 薄荷綠或循環天藍混用。
+const COOK_DONE := Color("#F59E0B")
+## 烹飪「循環 開」按鈕：天藍；未開啟沿用深灰底。
+const COOK_CYCLE_ON := Color("#38BDF8")
 
 static var _font: Font = null
 static var _font_loaded: bool = false

@@ -512,6 +512,7 @@ func _update_slot_timers() -> void:
 			time_label.text = "—"
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			UIStyle.apply_button_style(btn, UIStyle.BG_DEEP, UIStyle.TEXT_MUTED)
+			_set_slot_bold(widget, false)
 			continue
 
 		var recipe: Dictionary = _cooking.call("get_recipe", recipe_id) as Dictionary
@@ -522,16 +523,29 @@ func _update_slot_timers() -> void:
 			time_label.text = "完成"
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
-			UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
+			# 完成格：暖金橘底 + 深色粗體字，一眼看出可領取（2026-12-07）。
+			UIStyle.apply_button_style(btn, UIStyle.COOK_DONE, UIStyle.TEXT_DARK)
+			_set_slot_bold(widget, true)
 		else:
 			var remaining := float(slot.get("finish_at", 0.0)) - now
 			time_label.text = UIStyle.fmt_clock(remaining)
 			time_label.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 			recipe_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+			# 倒數中要還原成一般字重，避免上一輪「完成」的粗體殘留。
+			_set_slot_bold(widget, false)
 
 	_refresh_cycle_buttons()
 	_refresh_collect_button()
+
+
+## 完成格用粗體、其餘一般字重；集中一處避免樣式殘留。
+func _set_slot_bold(widget: Dictionary, bold: bool) -> void:
+	var font: Font = UIStyle.get_bold_font() if bold else UIStyle.get_font()
+	for key: String in ["btn", "time_label", "recipe_label"]:
+		var node: Variant = widget.get(key)
+		if node is Control and is_instance_valid(node):
+			(node as Control).add_theme_font_override("font", font)
 
 
 ## 循環開關：未解鎖 → 50 心確認解鎖；已解鎖 → 直接切換。
@@ -575,16 +589,20 @@ func _refresh_cycle_buttons() -> void:
 		if not bool(_cooking.call("is_cycle_unlocked", index)):
 			btn.text = "循環 🔒 %d" % int(_cooking.get("CYCLE_UNLOCK_COST"))
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+			btn.add_theme_font_override("font", UIStyle.get_font())
 			continue
 		if bool(_cooking.call("is_cycle_paused", index)):
 			btn.text = "缺料暫停"
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
+			btn.add_theme_font_override("font", UIStyle.get_font())
 		elif bool(_cooking.call("is_cycle_on", index)):
 			btn.text = "循環 開"
-			UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
+			UIStyle.apply_button_style(btn, UIStyle.COOK_CYCLE_ON, UIStyle.TEXT_DARK)
+			btn.add_theme_font_override("font", UIStyle.get_bold_font())
 		else:
 			btn.text = "循環 關"
 			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+			btn.add_theme_font_override("font", UIStyle.get_font())
 
 
 func _on_slot_action(slot_index: int) -> void:
