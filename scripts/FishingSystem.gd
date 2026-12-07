@@ -573,8 +573,7 @@ func get_net_refill_gold_left() -> int:
 
 func can_buy_net_refill() -> Dictionary:
 	_ensure_refill_day()
-	if net_count >= float(get_net_max()):
-		return {"ok": false, "reason": "漁網已滿"}
+	# 比照魚叉／鎬子：補充包不設上限，滿池甚至超買都允許繼續買，直接累加。
 	if _gm == null:
 		return {"ok": false, "reason": "系統未就緒"}
 	var price := get_net_refill_price()
@@ -601,7 +600,8 @@ func buy_net_refill() -> Dictionary:
 	if not bool(_gm.call("spend_resource", currency, amount)):
 		return {"ok": false, "reason": "扣款失敗"}
 
-	net_count = minf(float(get_net_max()), net_count + float(net_refill_amount))
+	# 購買不受上限截斷：6/8 買 6 張就是 12/8，超出的張數照樣保留。
+	net_count += float(net_refill_amount)
 	net_refill_bought += 1
 	_ref_ts = _now()
 	nets_changed.emit(get_net_count(), get_net_max())
@@ -1576,7 +1576,7 @@ func _restore_from_save() -> void:
 	refill_day_id = str(section.get("refill_day", ""))
 	# 上限只限制自動回充；超買的數量（例如 28/20）要原樣保留，不能讀檔時被截掉。
 	spear_count = maxf(0.0, _num(section, "spear", cap_s))
-	net_count = clampf(_num(section, "net", cap_n), 0.0, cap_n)
+	net_count = maxf(0.0, _num(section, "net", cap_n))
 
 	# 離線：魚叉／魚網照時間回充（上限就是滿池）。
 	var now := _now()

@@ -26,6 +26,10 @@ var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
 var _help_btn: Button = null
 
+## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
+const UPGRADE_BTN_WIDTH: float = 132.0
+const UPGRADE_BTN_HEIGHT: float = 76.0
+
 
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
@@ -379,7 +383,9 @@ func _upgrade_row(title_text: String, stat_text: String, cost: Dictionary, maxed
 	row.add_child(info)
 
 	var btn := UIStyle.button("已滿級" if maxed else "升級", UIStyle.MINT, UIStyle.TEXT_DARK, 26)
-	btn.custom_minimum_size = Vector2(120, 76)
+	# 兩列按鈕寬高完全一致：不管文字是「升級」還是「已滿級」，右緣都切齊。
+	btn.custom_minimum_size = Vector2(UPGRADE_BTN_WIDTH, UPGRADE_BTN_HEIGHT)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	if maxed:
 		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
 	else:

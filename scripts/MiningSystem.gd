@@ -770,6 +770,9 @@ func dig_cell(x: int, y: int) -> Dictionary:
 	energy = maxf(0.0, energy - float(dig_cost))
 	dug["%d,%d" % [x, y]] = true
 	max_depth_reached = maxi(max_depth_reached, y + 1)
+	# 立刻把新能量寫進存檔區塊：鏟下去的那一刻就是持久化的那一刻，
+	# 不會出現「重進頁面又回到 150/150」的假不消耗。
+	_push_save_section()
 
 	var gained: Dictionary = {}
 	var tier_id := ""
@@ -1417,7 +1420,9 @@ func _restore_from_save() -> void:
 	_digs_since_tool = maxi(0, int(_num(section, "digs_since_tool", 0.0)))
 	_rows_since_tool = maxi(0, int(_num(section, "rows_since_tool", 0.0)))
 
-	energy = clampf(_num(section, "energy", energy_max), 0.0, energy_max)
+	# 上限只約束自動回復；花金幣買來的能量（例如 185/150）要原樣保留。
+	var saved_energy := _num(section, "energy", -1.0)
+	energy = maxf(0.0, saved_energy) if saved_energy >= 0.0 else energy_max
 	_last_energy_ts = _num(section, "energy_ts", _now())
 
 	miner_level = clampi(int(_num(section, "miner_level", float(miner_level))), 1, miner_max_level)
@@ -1442,6 +1447,9 @@ func _restore_from_save() -> void:
 		day_id = _day_id()
 		for kind: String in tool_counts.keys():
 			tool_counts[kind] = maxi(int(tool_counts[kind]), int(tool_free.get(kind, 0)))
+		# 首次存檔／舊存檔沒有進度：鎬子直接給滿，否則玩家一點下去就 0/150 卡死。
+		if not section.has("energy"):
+			energy = energy_max
 
 	# 離線期間的能量補充
 	var now := _now()

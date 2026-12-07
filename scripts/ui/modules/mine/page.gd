@@ -317,60 +317,45 @@ func _build_tool_row() -> void:
 
 	# 購買區：獨立一張深色卡片，左文右鈕、按鈕等寬切齊。
 	box.add_child(_build_buy_card())
+	# 工具列卡片底部安全間距：購買區最後一顆按鈕不要被底部導覽列切掉一半。
+	box.add_child(UIStyle.spacer(24))
 
 
-## 已用完／消耗掉的右側底色：柔和淺橘（不是灰、也不是該工具本色），
-## 三顆色塊右半用同一個淡橘，才看得出「右邊＝已用掉」而不是三種顏色。
-const DEPLETED_PALE := Color("#FFEDD5")
-const DEPLETED_DEEP := Color("#FED7AA")
+## 工具列三顆按鈕的本色：亮綠（鎬子）、亮橘（炸彈）、亮藍（鑽頭）。
+## 整顆純色塗滿、不用比例雙色填充，玩家一眼看到就是「一顆可以按的按鈕」。
+const TOOL_GREEN := Color("#3DDC84")
+const TOOL_ORANGE := Color("#FF9D3D")
+const TOOL_BLUE := Color("#3DA5FF")
 ## 下方購買卡片區的深色底。
 const BUY_CARD_BG := Color("#1B2430")
 
 
-## 單一工具卡：只有上半比例色塊（左亮色、右淡橘），購買鈕全部移到下方獨立卡片。
+## 單一工具按鈕：整顆純色塗滿（不畫剩餘比例），購買鈕全部移到下方獨立卡片。
 func _build_tool_card(kind: String) -> Control:
-	var base := _mode_color(kind)
-
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_stretch_ratio = 1.0
 	col.custom_minimum_size = Vector2(0, 120)
 	col.add_theme_constant_override("separation", 0)
 
-	# --- 比例色塊（左：剩餘亮色；右：已用完淡橘） ---
-	var wrap := Control.new()
-	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	wrap.custom_minimum_size = Vector2(0, 120)
-	col.add_child(wrap)
-
-	# 底層：右側露出的「已用完」淡橘。
-	var faint := PanelContainer.new()
-	faint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	faint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	faint.add_theme_stylebox_override("panel", UIStyle.panel(DEPLETED_PALE, 18))
-	wrap.add_child(faint)
+	# --- 整顆純色按鈕 ---
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(0, 120)
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(_tool_solid_color(kind), 18))
+	col.add_child(panel)
 
 	var label: Label = null
 
 	if kind == "dig":
-		# 鎬子：ProgressBar 左右填充＝能量濃度（左亮綠、右淡橘底）。
-		_pick_fill = ProgressBar.new()
-		_pick_fill.show_percentage = false
-		_pick_fill.max_value = 1.0
-		_pick_fill.value = 1.0
-		_pick_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_pick_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_pick_fill.add_theme_stylebox_override("background", UIStyle.panel(DEPLETED_PALE, 18))
-		_pick_fill.add_theme_stylebox_override("fill", UIStyle.panel(base, 18))
-		wrap.add_child(_pick_fill)
-
 		# 先讀真實數量當初始值，避免任何刷新空窗期露出 0/0。
 		var cur := int(_mining.call("get_energy")) if _mining != null else 0
 		var mx := _pick_max()
 		label = _make_card_label("鎬子 %d/%d" % [cur, mx])
-		wrap.add_child(label)
+		panel.add_child(label)
 		_pick_label = label
+		_pick_fill = null
 
 		var click := Button.new()
 		click.flat = true
@@ -380,25 +365,12 @@ func _build_tool_card(kind: String) -> Control:
 		click.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
 		click.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 		click.pressed.connect(func() -> void: _set_mode("dig"))
-		wrap.add_child(click)
+		panel.add_child(click)
 		return col
 
-	# 炸彈／鑽頭：底層淡色塊＋左半高濃度亮色，最上層鋪透明拖曳晶片承接手勢。
-	var hot := PanelContainer.new()
-	hot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hot.anchor_left = 0.0
-	hot.anchor_top = 0.0
-	hot.anchor_right = 0.5
-	hot.anchor_bottom = 1.0
-	hot.offset_left = 0.0
-	hot.offset_top = 0.0
-	hot.offset_right = 0.0
-	hot.offset_bottom = 0.0
-	hot.add_theme_stylebox_override("panel", _hot_half_style(base))
-	wrap.add_child(hot)
-
+	# 炸彈／鑽頭：純色按鈕上鋪透明拖曳晶片，點一下選模式、按住可拖到礦坑。
 	label = _make_card_label("炸彈 ×0" if kind == "bomb" else "鑽頭 ×0")
-	wrap.add_child(label)
+	panel.add_child(label)
 	if kind == "bomb":
 		_bomb_label = label
 	else:
@@ -408,13 +380,13 @@ func _build_tool_card(kind: String) -> Control:
 	chip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var empty := StyleBoxEmpty.new()
 	chip.add_theme_stylebox_override("panel", empty)
-	wrap.add_child(chip)
+	panel.add_child(chip)
 
 	chip.drag_started.connect(_on_drag_started.bind(kind))
 	chip.drag_released.connect(_on_drag_released.bind(kind))
 	chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
 	_tool_chips[kind] = chip
-	_tool_panels[kind] = {"bg": faint, "hot": hot}
+	_tool_panels[kind] = {"panel": panel}
 
 	return col
 
@@ -434,27 +406,33 @@ func _make_card_label(text: String) -> Label:
 	return label
 
 
-## 左半高濃度亮色塊（左側圓角，右側不圓角，與淡底接縫平整）。
-func _hot_half_style(base: Color) -> StyleBoxFlat:
-	var box := UIStyle.panel(base, 18)
-	box.corner_radius_top_right = 0
-	box.corner_radius_bottom_right = 0
-	return box
+## 工具本色的最亮版本（整顆按鈕底色）。
+func _tool_solid_color(kind: String) -> Color:
+	match kind:
+		"bomb":
+			return TOOL_ORANGE
+		"drill":
+			return TOOL_BLUE
+		_:
+			return TOOL_GREEN
 
 
 func _restyle_tools() -> void:
 	for kind: Variant in _tool_panels.keys():
 		var entry: Dictionary = _tool_panels[kind]
-		var base := UIStyle.ORANGE if str(kind) == "bomb" else UIStyle.BLUE
+		var base := _tool_solid_color(str(kind))
 		var active := _mode == str(kind)
-		var bg: PanelContainer = entry.get("bg")
-		var hot: PanelContainer = entry.get("hot")
-		if bg != null:
-			bg.add_theme_stylebox_override("panel",
-				UIStyle.panel(DEPLETED_PALE, 18, UIStyle.GOLD if active else Color(0, 0, 0, 0.12), 6 if active else 2))
-		if hot != null:
-			hot.add_theme_stylebox_override("panel",
-				_hot_half_style(base.lightened(0.12) if active else base))
+		var panel: PanelContainer = entry.get("panel")
+		if panel == null:
+			continue
+		# 選中＝本色再提亮並加金色粗框；未選＝本色＋細暗框。整顆都是同一色。
+		panel.add_theme_stylebox_override("panel",
+			UIStyle.panel(
+				base.lightened(0.12) if active else base,
+				18,
+				UIStyle.GOLD if active else Color(0, 0, 0, 0.18),
+				6 if active else 2
+			))
 
 
 ## 購買區：獨立於比例色塊的深色卡片，三列都是「左說明＋右按鈕」。
