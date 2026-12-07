@@ -752,16 +752,19 @@ func dig_cell(x: int, y: int) -> Dictionary:
 		return {"ok": false, "reason": "資料未就緒"}
 	var cell: Dictionary = info.get("cell", {}) as Dictionary
 	var cell_id := str(cell.get("id", ""))
-	var dig_cost := int(cell.get("dig_cost", 1))
+	var raw_cost := int(cell.get("dig_cost", cost_per_dig))
 
 	# 黑曜石：鎬子挖不動，提示改用炸彈／鑽頭。
-	if dig_cost < 0:
+	if raw_cost < 0:
 		return {
 			"ok": false,
 			"reason": "黑曜石太硬，鎬子挖不動（用炸彈或鑽頭）",
 			"need_bomb": true,
 			"cell": cell_id,
 		}
+	# 每次挖開新格子至少扣 1 點鎬子：資料表若把 dig_cost 寫成 0（泥土／礦脈）
+	# 就會出現「挖了半天鎬子永遠 150/150」的假不消耗，這裡統一補回保底消耗。
+	var dig_cost := maxi(cost_per_dig, raw_cost)
 
 	_tick_energy()
 	if energy < float(dig_cost):
@@ -1303,6 +1306,9 @@ func buy_refill() -> Dictionary:
 	_last_energy_ts = _now()
 	energy_changed.emit(get_energy(), get_energy_max())
 	_gm.call("mark_dirty")
+	# 購買補充鎬子也要讓挖礦頁那顆「鎬子 數量/上限」立刻重畫，
+	# 不能只等下一次 mining_changed（否則買完數字會停在舊值）。
+	mining_changed.emit()
 	return {
 		"ok": true,
 		"energy": get_energy(),

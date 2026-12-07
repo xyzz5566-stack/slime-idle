@@ -332,8 +332,10 @@ func _build_tool_row() -> void:
 
 	# 購買區：同一個 stack 內，左右緣與上排工具列完全切齊。
 	stack.add_child(_build_buy_card())
-	# 底部安全間距：最後一列購買按鈕不要被底部導覽列切掉（再多留一格按鈕的高度）。
-	box.add_child(UIStyle.spacer(56))
+	# 底部安全間距：最後一列購買按鈕（鑽頭）不要被底部導覽列切掉一半。
+	# 導覽列約 100px 高，這裡留 112 讓三列購買項目完整露在導覽列上方；
+	# 捲動頁本身還會再加 SCROLL_BOTTOM_PAD，兩者相加絕對夠。
+	box.add_child(UIStyle.spacer(112))
 
 
 ## 工具列三顆按鈕的本色：亮綠（鎬子）、亮橘（炸彈）、亮藍（鑽頭）。
@@ -665,6 +667,8 @@ func _connect_signals() -> void:
 func _on_mining_changed() -> void:
 	if _grid != null:
 		_grid.queue_redraw()
+	# 挖開新格子只發 mining_changed 時，鎬子數量也要同步（不只是重畫礦坑）。
+	_refresh_energy()
 	_refresh_depth()
 	_refresh_stats_only()
 
@@ -926,13 +930,16 @@ func _process(_delta: float) -> void:
 	if _lock_scroll != null:
 		_lock_scroll.scroll_vertical = _lock_scroll_y
 	var secs := int(_mining.call("seconds_to_full"))
+	# 先同步鎬子數字再判斷是否已滿：買超過上限（185/150）時 secs 是 0，
+	# 以前會在下面提早 return，導致「鎬子 數量/上限」停在舊值不更新。
+	var cur := int(_mining.call("get_energy"))
+	var mx := _pick_max()
+	_energy_bar.value = float(cur)
+	_energy_bar.max_value = float(mx)
+	_energy_label.text = "%d / %d" % [cur, mx]
+	_update_pick_card(cur, mx)
 	if secs <= 0:
 		if _energy_hint.text != "已滿":
 			_energy_hint.text = "已滿"
 		return
 	_energy_hint.text = "回滿還需 %s" % UIStyle.fmt_clock(float(secs))
-	var cur := int(_mining.call("get_energy"))
-	var mx := _pick_max()
-	_energy_bar.value = float(cur)
-	_energy_label.text = "%d / %d" % [cur, mx]
-	_update_pick_card(cur, mx)
