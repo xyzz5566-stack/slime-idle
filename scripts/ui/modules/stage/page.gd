@@ -45,6 +45,8 @@ var _sweep_fallback: Dictionary = {}
 
 ## 掃蕩一次連打幾場（單次體力消耗 = 場數 × 每場費用）。
 const SWEEP_RUNS: int = 5
+## 這次掃蕩實際會打幾場（體力不足 5 場時自動降場，讓標示的體力消耗是真的）。
+var _sweep_runs: int = SWEEP_RUNS
 
 
 ## 標題旁「?」：操作說明＋底部「重播操作教學」。
@@ -622,8 +624,9 @@ func _chip_style(color: Color) -> StyleBoxFlat:
 	sb.border_color = color
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	# 上下只留 4：掉落列高度固定，8 會把 22px 中文字壓成一小點。
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
 	return sb
 
 
@@ -633,7 +636,7 @@ func _make_drop_chip(entry: Dictionary) -> Button:
 	var btn := Button.new()
 	btn.clip_text = false
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.custom_minimum_size = Vector2(0, 68)
+	btn.custom_minimum_size = Vector2(96, 44)
 	btn.text = "%s· %s" % ["首通 " if first else "常規 ", resource_name(id)]
 	btn.add_theme_font_size_override("font_size", 22)
 	btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
@@ -740,6 +743,34 @@ func _refresh() -> void:
 	_refresh_carousel()
 
 
+## 真實戰鬥體力：跟頁面上方「30 / 30 已回滿」那條體力條同一個來源。
+## 下方挑戰／掃蕩／手動戰鬥全部只認這一份，避免各按鈕自己算一套而不同步。
+func _fight_energy_cost() -> int:
+	if _battle == null:
+		return 1
+	return maxi(1, int(_battle.get("battle_fight_cost")))
+
+
+## 以目前真實體力最多能掃蕩幾場（至少 1，實際上限 SWEEP_RUNS）。
+func _sweep_runs_available() -> int:
+	var cost := _fight_energy_cost()
+	var cur := 0
+	if _battle != null:
+		cur = int(_battle.call("get_battle_energy"))
+	if cost <= 0:
+		return SWEEP_RUNS
+	return clampi(cur / cost, 1, SWEEP_RUNS)
+
+
+func _has_battle_stamina() -> bool:
+	if _battle == null:
+		return false
+	if _battle.has_method("has_battle_energy"):
+		return bool(_battle.call("has_battle_energy"))
+	var cur := int(_battle.call("get_battle_energy"))
+	return cur >= _fight_energy_cost()
+
+
 ## 挑戰閘門：關卡已解鎖且戰鬥體力足夠，才算「可挑戰」。
 ## 左上角狀態、挑戰鍵、手動戰鬥鍵共用同一份判斷，避免三處各算一套而不同步。
 func _challenge_gate(index: int) -> Dictionary:
@@ -753,8 +784,7 @@ func _challenge_gate(index: int) -> Dictionary:
 	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
 	gate["ok"] = bool(can.get("ok", false))
 	gate["reason"] = str(can.get("reason", "無法挑戰"))
-	if bool(gate["ok"]) and _battle != null \
-			and not bool(_battle.call("has_battle_energy")):
+	if bool(gate["ok"]) and not _has_battle_stamina():
 		gate["ok"] = false
 		gate["reason"] = "戰鬥體力不足"
 	return gate
@@ -777,8 +807,13 @@ func _refresh_hero() -> void:
 		_hero_status.text = "尚未解鎖"
 		_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	elif index <= cleared_through:
-		_hero_status.text = "已通關　·　可掃蕩"
-		_hero_status.add_theme_color_override("font_color", UIStyle.MINT)
+		# 已通關也要看真實體力：沒體力時掃蕩鍵是暗的，這裡不能寫「可掃蕩」。
+		if _has_battle_stamina():
+			_hero_status.text = "已通關　·　可掃蕩"
+			_hero_status.add_theme_color_override("font_color", UIStyle.MINT)
+		else:
+			_hero_status.text = "已通關　·　體力不足"
+			_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	elif bool(gate.get("ok", false)):
 		_hero_status.text = "可挑戰"
 		_hero_status.add_theme_color_override("font_color", UIStyle.GOLD)
@@ -1051,14 +1086,19 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	# 按鈕文字直接寫單次體力消耗，玩家不必先按了才知道要花幾點。
 	var grind_gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	var can_grind := bool(grind_gate.get("ok", false))
-	var fight_cost := 1
-	if _battle != null:
-		fight_cost = int(_battle.get("battle_fight_cost"))
-	var sweep_cost := maxi(1, SWEEP_RUNS * fight_cost)
+	# 掃蕩一次最多 SWEEP_RUNS 場，每場費用與上方體力條同一組常數；
+	# 體力不夠 5 場就照剩餘體力降場，標示的消耗才跟實際扣的一致。
+	var stamina := _has_battle_stamina()
+	_sweep_runs = _sweep_runs_available()
+	var sweep_cost := maxi(1, _sweep_runs * _fight_energy_cost())
 	var grind_btn: Button
-	if can_grind:
+	if can_grind and stamina:
 		grind_btn = UIStyle.button("掃蕩 (-%d 體)" % sweep_cost, UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
 		grind_btn.disabled = not can_go or _busy
+	elif can_grind:
+		# 已通關但體力不足：跟挑戰／手動戰鬥講同一句話。
+		grind_btn = UIStyle.button("體力不足", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 30)
+		grind_btn.disabled = true
 	else:
 		grind_btn = UIStyle.button("需先通關", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 30)
 		grind_btn.disabled = true
@@ -1283,13 +1323,12 @@ func _on_grind_pressed(stage_id: String) -> void:
 	# 先擋體力：不足時掃蕩會回「runs=0、wins=0」的空結果，
 	# 結算彈窗就變成「勝利 0 場」——那不是資訊，是雜訊。
 	# 這裡直接擋掉並在畫面中央飄紅字，玩家一眼就知道是體力問題。
-	if _battle != null and _battle.has_method("has_battle_energy") \
-			and not bool(_battle.call("has_battle_energy")):
+	if not _has_battle_stamina():
 		_dismiss_result_modal_and_warn("戰鬥體力不足")
 		return
 	_busy = true
 
-	var summary: Dictionary = _battle.call("grind_stage", stage_id, SWEEP_RUNS) as Dictionary
+	var summary: Dictionary = _battle.call("grind_stage", stage_id, _sweep_runs) as Dictionary
 	_busy = false
 
 	# 掃蕩中途把體力耗光：同樣不顯示「勝利 0 場」。
