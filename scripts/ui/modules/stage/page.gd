@@ -35,7 +35,7 @@ var _bonus_hint: Label = null
 var _wb_box: VBoxContainer = null
 var _wb_open: bool = false
 ## 第 3 批：常駐掉落預覽條（關卡名稱下方）與目前點選的掉落物。
-var _drop_row: HBoxContainer = null
+var _drop_row: HFlowContainer = null
 var _drop_hint: Label = null
 var _drop_selected_id: String = ""
 var _drop_stage_id: String = ""
@@ -160,13 +160,18 @@ func _build_energy_card() -> void:
 	_energy_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.MINT, 13))
 	box.add_child(_energy_bar)
 
-	_energy_hint = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	box.add_child(_energy_hint)
-
-	# 每日首勝加成：今天前 2 次手動通關 +50% 掉落與經驗。
-	# 這行跟體力放同一張卡，玩家進戰鬥頁第一眼就看得到還剩幾次。
-	_bonus_hint = UIStyle.label("", 22, UIStyle.GOLD)
-	box.add_child(_bonus_hint)
+	# 體力提示與首勝加成合併同一行，壓縮卡片高度，
+	# 讓下方「挑戰」「掃蕩」不必捲動就看得到。
+	var hint_row := HBoxContainer.new()
+	hint_row.add_theme_constant_override("separation", 12)
+	box.add_child(hint_row)
+	_energy_hint = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
+	_energy_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_row.add_child(_energy_hint)
+	_bonus_hint = UIStyle.label("", 20, UIStyle.GOLD)
+	_bonus_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bonus_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint_row.add_child(_bonus_hint)
 
 
 # ============================================================================
@@ -419,10 +424,10 @@ func _refresh_bonus_hint() -> void:
 		return
 	var left := int(_stage.call("daily_bonus_left"))
 	if left > 0:
-		_bonus_hint.text = "每日首勝加成：今日還剩 %d 次（+50%% 掉落與經驗）" % left
+		_bonus_hint.text = "首勝加成 +50%% 剩 %d 次" % left
 		_bonus_hint.add_theme_color_override("font_color", UIStyle.GOLD)
 	else:
-		_bonus_hint.text = "今日加成已用完　·　明天再來"
+		_bonus_hint.text = "今日加成已用完"
 		_bonus_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 
@@ -526,16 +531,12 @@ func _build_drop_preview() -> Control:
 	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tip)
 
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 92)
-	holder.add_child(scroll)
-
-	_drop_row = HBoxContainer.new()
-	_drop_row.add_theme_constant_override("separation", 10)
+	# 用 HFlowContainer 自動換行，不用 ScrollContainer（水平捲動會把標籤文字裁掉）。
+	_drop_row = HFlowContainer.new()
+	_drop_row.add_theme_constant_override("h_separation", 8)
+	_drop_row.add_theme_constant_override("v_separation", 8)
 	_drop_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	scroll.add_child(_drop_row)
+	holder.add_child(_drop_row)
 
 	_drop_hint = UIStyle.label("", 22, UIStyle.GOLD)
 	_drop_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -624,9 +625,8 @@ func _chip_style(color: Color) -> StyleBoxFlat:
 	sb.border_color = color
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
-	# 上下只留 4：掉落列高度固定，8 會把 22px 中文字壓成一小點。
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
 	return sb
 
 
@@ -636,9 +636,9 @@ func _make_drop_chip(entry: Dictionary) -> Button:
 	var btn := Button.new()
 	btn.clip_text = false
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.custom_minimum_size = Vector2(96, 44)
+	btn.custom_minimum_size = Vector2(116, 52)
 	btn.text = "%s· %s" % ["首通 " if first else "常規 ", resource_name(id)]
-	btn.add_theme_font_size_override("font_size", 22)
+	btn.add_theme_font_size_override("font_size", 20)
 	btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 	btn.add_theme_color_override("font_hover_color", UIStyle.TEXT_LIGHT)
 	btn.add_theme_color_override("font_pressed_color", UIStyle.TEXT_LIGHT)
@@ -649,13 +649,6 @@ func _make_drop_chip(entry: Dictionary) -> Button:
 	btn.add_theme_stylebox_override("hover", sb)
 	btn.add_theme_stylebox_override("pressed", sb)
 	btn.add_theme_stylebox_override("disabled", sb)
-
-	# 有圖示就帶圖，沒有就只留文字（素材是選配，不報錯）。
-	var db := get_node_or_null("/root/ResourceDB")
-	if db != null and db.has_method("icon_of"):
-		var icon_path := str(db.call("icon_of", id))
-		if not icon_path.is_empty() and ResourceLoader.exists(icon_path):
-			btn.icon = load(icon_path) as Texture2D
 
 	btn.pressed.connect(_on_drop_chip_pressed.bind(id))
 	return btn
@@ -781,6 +774,16 @@ func _challenge_gate(index: int) -> Dictionary:
 	var gate := {"ok": false, "reason": "無法挑戰", "stage_id": stage_id}
 	if stage_id.is_empty():
 		return gate
+
+	# 已通關關卡：只要解鎖且體力足夠，就能重新挑戰／進入手動戰鬥，
+	# 不受 can_challenge（僅針對首次挑戰）限制。
+	var cleared_through := int(_stage.get("highest_cleared"))
+	if index <= cleared_through and bool(_stage.call("is_stage_unlocked", index)) \
+			and _has_battle_stamina():
+		gate["ok"] = true
+		gate["reason"] = ""
+		return gate
+
 	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
 	gate["ok"] = bool(can.get("ok", false))
 	gate["reason"] = str(can.get("reason", "無法挑戰"))
@@ -1094,7 +1097,8 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	var grind_btn: Button
 	if can_grind and stamina:
 		grind_btn = UIStyle.button("掃蕩 (-%d 體)" % sweep_cost, UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
-		grind_btn.disabled = not can_go or _busy
+		# 已通關且有體力即可掃蕩，不受挑戰閘門（can_go）限制。
+		grind_btn.disabled = _busy
 	elif can_grind:
 		# 已通關但體力不足：跟挑戰／手動戰鬥講同一句話。
 		grind_btn = UIStyle.button("體力不足", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 30)
