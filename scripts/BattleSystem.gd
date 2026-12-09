@@ -885,7 +885,7 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	var preview := preview_battle(stage_id)
 	battle_started.emit(stage_id, preview)
 
-	if not bool(_stage.call("consume_entry_cost", stage_id)):
+	if not is_grind and not bool(_stage.call("consume_entry_cost", stage_id)):
 		return {"ok": false, "reason": "入場資源不足"}
 
 	if not consume_battle_energy():
