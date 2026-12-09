@@ -347,3 +347,8 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 | 測試 | `tests/Test*.gd` ＋ 對應 `tests/project_*.godot`／`tests/Main*.tscn` |
 | 全套測試入口 | `tools/run_all_tests.sh` |
 | 月度賽季（資料） | `scripts/SeasonSystem.gd`、`data/season.json` |
+
+## UI 按鈕防切字與對齊規範
+
+- 同排或同區塊要對齊的按鈕，一律以「字數最多那顆」為基準設定完全相同的 `custom_minimum_size`（中文字按鈕至少 `Vector2(148, 52)`，每多 1 個字再加 40px 寬度）。
+- 嚴禁設定 `clip_text = true`，一律保持 `clip_text = false`，確保任何狀態切換（如「升級」變「已滿級」）都完整留白不被裁切。
