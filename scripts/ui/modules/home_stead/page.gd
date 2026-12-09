@@ -30,6 +30,7 @@ var _seed_info_label: Label = null
 var _seed_info_visible: bool = false
 var _crop_buttons: Dictionary = {}      ## crop_id -> Button
 var _plant_all_btn: Button = null
+var _harvest_all_btn: Button = null
 
 
 func _build_body() -> void:
@@ -196,10 +197,24 @@ func _build_plots_card() -> void:
 	_seed_info_row.visible = _seed_info_visible
 	box.add_child(_seed_info_row)
 
-	_plant_all_btn = UIStyle.button("一鍵種滿", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 28)
-	_plant_all_btn.custom_minimum_size = Vector2(0, 82)
+	# 農場工具列：一鍵種滿／一鍵收成並列，兩顆寬高完全一致、文字不裁切。
+	var tool_row := HBoxContainer.new()
+	tool_row.add_theme_constant_override("separation", 12)
+	box.add_child(tool_row)
+
+	_plant_all_btn = UIStyle.button("一鍵種滿", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 26)
+	_plant_all_btn.custom_minimum_size = Vector2(148, 52)
+	_plant_all_btn.clip_text = false
+	_plant_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_plant_all_btn.pressed.connect(_on_plant_all)
-	box.add_child(_plant_all_btn)
+	tool_row.add_child(_plant_all_btn)
+
+	_harvest_all_btn = UIStyle.button("一鍵收成", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 26)
+	_harvest_all_btn.custom_minimum_size = Vector2(148, 52)
+	_harvest_all_btn.clip_text = false
+	_harvest_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_harvest_all_btn.pressed.connect(_on_harvest_all)
+	tool_row.add_child(_harvest_all_btn)
 
 	box.add_child(UIStyle.label("農地", 26, UIStyle.TEXT_MUTED))
 
@@ -255,19 +270,55 @@ func _refresh() -> void:
 
 ## 一鍵種滿：有空地＋種子足夠才亮亮色塊，否則維持深灰（冷卻／不可按）。
 func _refresh_action_buttons() -> void:
-	if _plant_all_btn == null or _homestead == null:
+	if _homestead == null:
 		return
 	var can_plant := false
+	var can_harvest := false
 	if not _selected_crop.is_empty() and _seed_stock() > 0:
 		for i in range(int(_homestead.call("get_plot_count"))):
 			if int(_homestead.call("get_plot_state", i)) == int(_homestead.get("PLOT_EMPTY")):
 				can_plant = true
 				break
-	_plant_all_btn.disabled = not can_plant
-	if can_plant:
-		UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK, true)
-	else:
-		UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
+	var ready_state := int(_homestead.get("PLOT_READY"))
+	for i in range(int(_homestead.call("get_plot_count"))):
+		if int(_homestead.call("get_plot_state", i)) == ready_state:
+			can_harvest = true
+			break
+	if _plant_all_btn != null:
+		_plant_all_btn.disabled = not can_plant
+		if can_plant:
+			UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK, true)
+		else:
+			UIStyle.apply_button_style(_plant_all_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
+	if _harvest_all_btn != null:
+		_harvest_all_btn.disabled = not can_harvest
+		if can_harvest:
+			UIStyle.apply_button_style(_harvest_all_btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
+		else:
+			UIStyle.apply_button_style(_harvest_all_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
+
+
+## 農地四態高對比色塊（深藍背景上仍看得清楚每一格狀態）。
+func _plot_state_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
+
+
+func _apply_plot_state_style(btn: Button, bg: Color, border: Color, fg: Color) -> void:
+	btn.add_theme_stylebox_override("normal", _plot_state_style(bg, border))
+	btn.add_theme_stylebox_override("hover", _plot_state_style(bg.lightened(0.08), border))
+	btn.add_theme_stylebox_override("pressed", _plot_state_style(bg.darkened(0.12), border))
+	btn.add_theme_stylebox_override("disabled", _plot_state_style(bg, border))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		btn.add_theme_color_override(key, fg)
 
 
 ## 種子資訊列：左邊寫成熟時間與產量，右側一顆「購買」直達種子商店。
@@ -356,6 +407,13 @@ func _build_locked_plot_cell(index: int) -> Control:
 	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
 	box.custom_minimum_size = Vector2(0, 150)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 未解鎖：暗霧灰底 + 淡灰框，和可種植的深青綠明顯區隔。
+	var locked_sb := StyleBoxFlat.new()
+	locked_sb.bg_color = Color("#1E242B")
+	locked_sb.border_color = Color("#475569")
+	locked_sb.set_border_width_all(3)
+	locked_sb.set_corner_radius_all(12)
+	box.add_theme_stylebox_override("panel", locked_sb)
 
 	var cost := int(_homestead.call("get_plot_upgrade_cost"))
 	var next_index := int(_homestead.call("get_plot_count"))
@@ -460,14 +518,14 @@ func _build_plot_cell(index: int) -> Dictionary:
 	if state == empty_state:
 		var sel := str((crops_by_id.get(_selected_crop, {}) as Dictionary).get("name", ""))
 		btn.text = "空地\n種「%s」" % sel if not sel.is_empty() else "空地\n播種"
-		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+		_apply_plot_state_style(btn, Color("#173B30"), Color("#34D399"), Color("#A7F3D0"))
 	elif state == int(_homestead.get("PLOT_GROWING")):
 		var secs := int(_homestead.call("seconds_to_ready", index))
 		btn.text = "%s %s\n%s" % [crop_name, output_text, UIStyle.fmt_clock(float(secs))]
-		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+		_apply_plot_state_style(btn, Color("#3D2A10"), Color("#FBBF24"), Color("#FDE68A"))
 	else:
 		btn.text = "%s\n收成" % crop_name
-		UIStyle.apply_button_style(btn, UIStyle.ACTION_ON, UIStyle.TEXT_DARK)
+		_apply_plot_state_style(btn, Color("#3B1D5E"), Color("#C084FC"), Color("#E9D5FF"))
 
 	# 循環播種開關：未解鎖顯示價錢，解鎖後可切換；缺種暫停顯示紅字。
 	var cycle := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 18)
@@ -561,6 +619,37 @@ func _on_plant_all() -> void:
 		_refresh()
 		return
 	toast("種下 %d 格「%s」" % [planted, str(result.get("crop", ""))])
+	_refresh()
+
+
+## 一鍵收成：把所有成熟農田一次收完並更新庫存。
+func _on_harvest_all() -> void:
+	if _homestead == null:
+		return
+	var ready_state := int(_homestead.get("PLOT_READY"))
+	var harvested := 0
+	var total: Dictionary = {}
+	for i in range(int(_homestead.call("get_plot_count"))):
+		if int(_homestead.call("get_plot_state", i)) != ready_state:
+			continue
+		var res: Dictionary = _homestead.call("harvest", i) as Dictionary
+		if not bool(res.get("ok", false)):
+			continue
+		harvested += 1
+		var gained: Dictionary = res.get("gained", {}) as Dictionary
+		for key: Variant in gained.keys():
+			total[key] = int(total.get(key, 0)) + int(gained[key])
+	if harvested <= 0:
+		toast("沒有成熟作物")
+		_refresh()
+		return
+	var parts: Array[String] = []
+	for key: Variant in total.keys():
+		parts.append("%s +%d" % [resource_name(str(key)), int(total[key])])
+	if parts.is_empty():
+		toast("一鍵收成 %d 格" % harvested)
+	else:
+		toast("一鍵收成 %d 格　%s" % [harvested, "　".join(parts)])
 	_refresh()
 
 
