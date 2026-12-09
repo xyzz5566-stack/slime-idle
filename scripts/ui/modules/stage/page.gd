@@ -29,10 +29,17 @@ var _pending_sweep: bool = false
 var _pending_manual: bool = false
 var _energy_bar: ProgressBar = null
 var _energy_label: Label = null
+var _energy_countdown: Label = null
 var _energy_hint: Label = null
 var _bonus_hint: Label = null
 var _wb_box: VBoxContainer = null
 var _wb_open: bool = false
+## 掃蕩失敗自動退回 N-1 關時顯示的提示橫幅資料；空字典 = 不顯示。
+## 手動切關或挑戰成功後清空。
+var _sweep_fallback: Dictionary = {}
+
+## 掃蕩一次連打幾場（單次體力消耗 = 場數 × 每場費用）。
+const SWEEP_RUNS: int = 5
 
 
 ## 標題旁「?」：操作說明＋底部「重播操作教學」。
@@ -133,6 +140,9 @@ func _build_energy_card() -> void:
 	row.add_child(spacer)
 	_energy_label = UIStyle.label("", 32, UIStyle.MINT)
 	row.add_child(_energy_label)
+	_energy_countdown = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
+	_energy_countdown.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_energy_countdown)
 
 	_energy_bar = ProgressBar.new()
 	_energy_bar.custom_minimum_size = Vector2(0, 22)
@@ -371,8 +381,30 @@ func _refresh_energy() -> void:
 	_energy_bar.max_value = float(mx)
 	_energy_bar.value = float(cur)
 	_energy_label.text = "%d / %d" % [cur, mx]
+	_refresh_energy_countdown()
 	_refresh_energy_hint()
 	_refresh_bonus_hint()
+
+
+## 體力數值旁：距回滿 HH:MM:SS（已滿顯示「已回滿」）。
+func _refresh_energy_countdown() -> void:
+	if _battle == null or _energy_countdown == null:
+		return
+	var cur := int(_battle.call("get_battle_energy"))
+	var mx := int(_battle.call("get_battle_energy_max"))
+	if cur >= mx:
+		_energy_countdown.text = "已回滿"
+		_energy_countdown.add_theme_color_override("font_color", UIStyle.MINT)
+		return
+	var secs := int(_battle.call("seconds_to_full_energy"))
+	_energy_countdown.text = "距回滿 %s" % _fmt_hms(secs)
+	_energy_countdown.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+
+
+## HH:MM:SS；UIStyle.fmt_clock 是 MM:SS，這裡要完整時分秒。
+func _fmt_hms(total: int) -> String:
+	var secs := maxi(0, total)
+	return "%02d:%02d:%02d" % [secs / 3600, (secs % 3600) / 60, secs % 60]
 
 
 func _refresh_bonus_hint() -> void:
@@ -400,6 +432,7 @@ func _refresh_energy_hint() -> void:
 
 func _process(_delta: float) -> void:
 	if _battle != null and _energy_hint != null:
+		_refresh_energy_countdown()
 		_refresh_energy_hint()
 
 
@@ -531,6 +564,7 @@ func _open_picker() -> void:
 
 func _on_picker_picked(index: int) -> void:
 	_selected_index = index
+	_sweep_fallback = {}
 	_refresh()
 
 
@@ -539,6 +573,7 @@ func _on_prev_stage_pressed() -> void:
 	if _busy or _selected_index <= 0:
 		return
 	_selected_index -= 1
+	_sweep_fallback = {}
 	_refresh()
 
 
@@ -551,6 +586,7 @@ func _on_next_stage_pressed() -> void:
 	if not bool(_stage.call("is_stage_unlocked", next_index)):
 		return
 	_selected_index = next_index
+	_sweep_fallback = {}
 	_refresh()
 
 
@@ -580,6 +616,10 @@ func _refresh_detail() -> void:
 
 	# 這張卡現在只有右半邊（430px），所以標題與結論各佔一行，
 	# 不再並排擠成一條看不到尾巴的長字串。
+	# 掃蕩失敗退關提示：放在關卡資訊區最上方，玩家一進這頁就看到。
+	if not _sweep_fallback.is_empty():
+		_detail_box.add_child(_build_sweep_fallback_banner())
+
 	var title := UIStyle.label("戰況", 24, UIStyle.TEXT_MUTED)
 	_detail_box.add_child(title)
 
@@ -628,6 +668,43 @@ func _refresh_detail() -> void:
 		UIStyle.MINT if hp_left > 0.0 else UIStyle.CORAL))
 
 	_refresh_actions(stage_id, preview, ok_preview)
+
+
+## 高對比琥珀色提示條：掃蕩未通過、已自動退回前一關。
+## 主文寫清楚「哪一關失敗 → 退到哪一關 → 建議戰力」，
+## 右側純文字小提示指向烹飪／強化，不額外放按鈕（避免誤觸出戰）。
+func _build_sweep_fallback_banner() -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 12))
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	panel.add_child(margin)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	margin.add_child(row)
+
+	var failed_index := int(_sweep_fallback.get("failed_index", 0))
+	var back_index := int(_sweep_fallback.get("back_index", 0))
+	var power := int(_sweep_fallback.get("power", 0))
+	var main_text := "第 %d 關掃蕩未通過，已自動退回第 %d 關" % [failed_index + 1, back_index + 1]
+	if power > 0:
+		main_text += "（建議戰力：%d）" % power
+
+	var main := UIStyle.label(main_text, 22, UIStyle.TEXT_DARK)
+	main.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(main)
+
+	var hint := UIStyle.label("可前往烹飪或強化提升戰力", 20, UIStyle.TEXT_DARK)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint.custom_minimum_size = Vector2(150, 0)
+	row.add_child(hint)
+	return panel
 
 
 ## 出戰／掃蕩按鈕：放在頁面下方獨立卡，不塞進右上角的戰況卡。
@@ -704,7 +781,8 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 		fight_text = "仍要挑戰"
 
 	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 30)
-	fight_btn.custom_minimum_size = Vector2(180, 54)
+	# 挑戰／掃蕩尺寸必須完全一致（至少 196×54）且不裁切文字。
+	fight_btn.custom_minimum_size = Vector2(196, 54)
 	fight_btn.clip_text = false
 	fight_btn.disabled = not can_go or _busy
 	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -712,16 +790,21 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	row.add_child(fight_btn)
 
 	# 掃蕩：已通關永久可用（亮琥珀金）；未通關轉暗霧灰並寫明原因。
+	# 按鈕文字直接寫單次體力消耗，玩家不必先按了才知道要花幾點。
 	var grind_gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	var can_grind := bool(grind_gate.get("ok", false))
+	var fight_cost := 1
+	if _battle != null:
+		fight_cost = int(_battle.get("battle_fight_cost"))
+	var sweep_cost := maxi(1, SWEEP_RUNS * fight_cost)
 	var grind_btn: Button
 	if can_grind:
-		grind_btn = UIStyle.button("掃蕩", UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
+		grind_btn = UIStyle.button("掃蕩 (-%d 體)" % sweep_cost, UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
 		grind_btn.disabled = not can_go or _busy
 	else:
 		grind_btn = UIStyle.button("需先通關", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 30)
 		grind_btn.disabled = true
-	grind_btn.custom_minimum_size = Vector2(180, 54)
+	grind_btn.custom_minimum_size = Vector2(196, 54)
 	grind_btn.clip_text = false
 	grind_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
@@ -936,7 +1019,7 @@ func _on_grind_pressed(stage_id: String) -> void:
 		return
 	_busy = true
 
-	var summary: Dictionary = _battle.call("grind_stage", stage_id, 5) as Dictionary
+	var summary: Dictionary = _battle.call("grind_stage", stage_id, SWEEP_RUNS) as Dictionary
 	_busy = false
 
 	# 掃蕩中途把體力耗光：同樣不顯示「勝利 0 場」。
@@ -979,7 +1062,11 @@ func _on_grind_pressed(stage_id: String) -> void:
 	# 掃蕩是重複刷同一個關卡的手段，自動跳關會讓玩家下次點掃蕩時
 	# 莫名其妙打到另一關（而且剛跳過去通常還打不動）。
 	if bool(summary.get("lost", false)):
-		toast("掃蕩第 %d 場戰敗，已停止（勝 %d 場）" % [runs, wins])
+		# 掃蕩未通過：自動退回前一關（N-1），並在關卡資訊區留下提示橫幅，
+		# 告訴玩家「是哪一關打不動、建議戰力多少、下一步去哪變強」。
+		_apply_sweep_fallback(stage_id, runs, wins)
+		toast("掃蕩第 %d 場戰敗，已退回第 %d 關（勝 %d 場）" % [
+			runs, _selected_index + 1, wins])
 		_refresh()
 		return
 
@@ -1003,6 +1090,42 @@ func _on_grind_pressed(stage_id: String) -> void:
 		"繼續掃蕩", Callable(self, "_on_grind_pressed").bind(stage_id)
 	)
 	_refresh()
+
+
+## 關掉目前的結算彈窗，並在畫面中央飄一行紅字。
+## 掃蕩戰敗 → 退回 N-1 關並記下提示資料。
+## 只在還有前一關時退；第 1 關戰敗就原地留提示（沒有 N-1 可退）。
+func _apply_sweep_fallback(stage_id: String, runs: int, wins: int) -> void:
+	var failed_index := int(_stage.call("get_stage_index", stage_id))
+	if failed_index < 0:
+		failed_index = _selected_index
+	var back_index := maxi(0, failed_index - 1)
+	_sweep_fallback = {
+		"failed_index": failed_index,
+		"back_index": back_index,
+		"power": _recommended_power(stage_id),
+		"runs": runs,
+		"wins": wins,
+	}
+	_selected_index = back_index
+
+
+## 該關卡的建議戰力：以「時間內打完全部血量」所需 DPS 回推。
+## 用關卡自己的 clear_seconds，而不是玩家目前 DPS，否則建議值會隨玩家變動。
+func _recommended_power(stage_id: String) -> int:
+	if _battle == null or _stage == null:
+		return 0
+	var stage_data: Dictionary = _stage.call("get_stage_by_id", stage_id) as Dictionary
+	if stage_data.is_empty():
+		return 0
+	var clear_seconds := maxf(1.0, float(stage_data.get("clear_seconds", 60)))
+	var preview: Dictionary = _battle.call("preview_battle", stage_id) as Dictionary
+	var total_hp := float(preview.get("total_enemy_hp", 0.0))
+	if total_hp <= 0.0:
+		return 0
+	var required_dps := total_hp / clear_seconds
+	var player_hp := float(preview.get("player_max_hp", 0.0))
+	return int(ceil(required_dps * 1.15 + player_hp / 10.0))
 
 
 ## 關掉目前的結算彈窗，並在畫面中央飄一行紅字。
@@ -1052,6 +1175,8 @@ func _show_result(result: Dictionary) -> void:
 		return
 
 	var drops: Dictionary = result.get("drops", {})
+	# 挑戰成功：掃蕩退關提示已完成任務，自動隱藏。
+	_sweep_fallback = {}
 	var prefix := "首次通關！" if bool(result.get("first_clear", false)) else "勝利！"
 	var win_lines: Array = [
 		"耗時：%.1f 秒" % elapsed,

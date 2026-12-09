@@ -258,6 +258,15 @@ func seconds_to_energy_point() -> int:
 	return int(ceil(need / battle_energy_per_second))
 
 
+## 距離「體力回滿」還要幾秒；已滿回 0。
+## 戰鬥頁體力數值旁的「距回滿 HH:MM:SS」用這個，語意與下一點不同。
+func seconds_to_full_energy() -> int:
+	_tick_battle_energy()
+	if battle_energy >= battle_energy_max or battle_energy_per_second <= 0.0:
+		return 0
+	return int(ceil((battle_energy_max - battle_energy) / battle_energy_per_second))
+
+
 func has_battle_energy() -> bool:
 	_tick_battle_energy()
 	return int(floor(battle_energy)) >= battle_fight_cost
