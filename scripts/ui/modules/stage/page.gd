@@ -821,8 +821,9 @@ func _refresh_hero() -> void:
 		_hero_status.text = "可挑戰"
 		_hero_status.add_theme_color_override("font_color", UIStyle.GOLD)
 	else:
-		# 已解鎖、未通關，但體力不足——必須跟下方按鈕講同一句話。
-		_hero_status.text = "體力不足"
+		# 已解鎖、未通關，但閘門沒過：照實顯示原因（可能是體力不足，
+		# 也可能是其他阻擋條件），不要把別的原因誤寫成「體力不足」。
+		_hero_status.text = str(gate.get("reason", "無法挑戰"))
 		_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 	# 關卡圖走 assets/stages/<id>.png，沒有就留編號佔位（正常情況，不是錯誤）。
@@ -1062,27 +1063,32 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	row.add_theme_constant_override("separation", 12)
 	_action_box.add_child(row)
 
-	# 挑戰：亮翠綠底。預覽說會被擊倒時仍維持翠綠，但文字明講風險，
+	# 出戰：唯一的主行動鍵，直接進入手動戰鬥（走位技術決定勝負）。
+	# 預覽說會被擊倒時仍維持翠綠，但文字明講風險，
 	# 不把主要行動鍵改成警示色（規格要求固定高對比狀態色）。
 	var risky := ok_preview and not bool(preview.get("will_survive", true))
-	var fight_text := "挑戰"
-	# 規格指定亮翠綠 #10B981；不可挑戰才退回暗霧灰。
+	var fight_text := "出戰"
+	# 規格指定亮翠綠 #10B981；不可出戰才退回暗霧灰。
 	var fight_bg := Color("#10B981")
 	var fight_fg := UIStyle.TEXT_DARK
-	if not can_go:
-		fight_text = "無法挑戰"
+	if not _has_battle_stamina():
+		fight_text = "體力不足"
+		fight_bg = UIStyle.LOCKED
+		fight_fg = UIStyle.TEXT_MUTED
+	elif not can_go:
+		fight_text = "無法出戰"
 		fight_bg = UIStyle.LOCKED
 		fight_fg = UIStyle.TEXT_MUTED
 	elif risky:
-		fight_text = "仍要挑戰"
+		fight_text = "仍要出戰"
 
 	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 30)
-	# 挑戰／掃蕩尺寸必須完全一致（至少 196×54）且不裁切文字。
+	# 出戰／掃蕩尺寸必須完全一致（至少 196×54）且不裁切文字。
 	fight_btn.custom_minimum_size = Vector2(196, 54)
 	fight_btn.clip_text = false
 	fight_btn.disabled = not can_go or _busy
 	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fight_btn.pressed.connect(_on_fight_pressed.bind(stage_id))
+	fight_btn.pressed.connect(_on_manual_battle_pressed.bind(stage_id))
 	row.add_child(fight_btn)
 
 	# 掃蕩：已通關永久可用（亮琥珀金）；未通關轉暗霧灰並寫明原因。
@@ -1111,21 +1117,6 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	grind_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
 	row.add_child(grind_btn)
-
-	# 任務 6-3：手動戰鬥（類弓箭傳說）。獨立一列、不與出戰／掃蕩並排，
-	# 因為它是「另一種玩法」而不是同一個決策的第三個選項。
-	var manual_btn := UIStyle.button("進入手動戰鬥（拖曳移動·自動射擊）",
-		UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
-	manual_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	manual_btn.custom_minimum_size = Vector2(0, 96)
-	manual_btn.disabled = not can_go or _busy
-	if not can_go:
-		manual_btn.text = "無法進入手動戰鬥"
-		UIStyle.apply_button_style(manual_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
-	else:
-		UIStyle.apply_button_style(manual_btn, UIStyle.GOLD, UIStyle.TEXT_DARK, false)
-	manual_btn.pressed.connect(_on_manual_battle_pressed.bind(stage_id))
-	_action_box.add_child(manual_btn)
 
 
 ## 戰況卡的數字一律壓成 K/M：
@@ -1156,8 +1147,8 @@ func _stat_cell(title_text: String, value_text: String, value_color: Color = UIS
 # ============================================================================
 
 ## 任務 6-3：進入手動戰鬥場地（BattleField）。
-## 體力／進度一樣在進場時就結算（fight_stage），場地只是把這一場「玩出來」；
-## 打完（擊倒全部或按離開）才跳戰報，所以數值完全不會被手動操作影響。
+## 進場只扣 1 點戰鬥體力，不做數值模擬預判輸贏；
+## 勝負完全由玩家走位決定，打完才結算掉落與解鎖。
 func _on_manual_battle_pressed(stage_id: String) -> void:
 	if _busy:
 		return
@@ -1166,27 +1157,71 @@ func _on_manual_battle_pressed(stage_id: String) -> void:
 	if not bool(gate.get("ok", false)):
 		_dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
 		return
-	_busy = true
-	var result: Dictionary = _battle.call(
-		"fight_stage", stage_id, {"record_events": true}) as Dictionary
-	_busy = false
-	if not bool(result.get("ok", false)):
-		_show_result(result)
-		_refresh()
-		return
 
 	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if shell == null or not shell.has_method("show_manual_battle"):
-		# 單頁測試／沒有外殼：退回原本的動畫重播，不讓玩家卡住。
-		_play_battle(result)
+		# 單頁測試／沒有外殼：沒有場地可玩，不扣體力也不讓玩家卡住。
+		toast("無法進入手動戰鬥")
+		_refresh()
 		return
 
+	# 進場只扣體力，嚴禁先跑 fight_stage 用數值預判輸贏。
+	_busy = true
+	var paid := bool(_battle.call("consume_battle_energy"))
+	_busy = false
+	if not paid:
+		_dismiss_result_modal_and_warn("戰鬥體力不足")
+		return
+
+	# 進場即計入「今天手動出戰」，每日首勝加成才會正確遞減。
+	_stage.call("mark_manual_fight")
+
 	var level_before := _slime_level()
-	shell.call("show_manual_battle", _stage_name(result), stage_id,
-		func(_cleared: bool) -> void:
+	var stage_name := _stage_name({"stage_id": stage_id})
+	shell.call("show_manual_battle", stage_name, stage_id,
+		func(cleared: bool) -> void:
 			if _slime_level() > level_before:
 				_show_run_level_up(shell, _slime_level() - level_before)
-			_show_result(result)
+			if cleared:
+				# 勝利：每日首勝加成（手動才吃）＋職業素材掉落加成。
+				var bonus_mult := 1.0
+				if bool(_stage.call("consume_daily_bonus")):
+					bonus_mult = float(_stage.get("daily_bonus_multiplier"))
+				var loot_mult := 1.0
+				var stats: Variant = _battle.call("get_combat_stats")
+				if stats is Dictionary:
+					loot_mult = float((stats as Dictionary).get("loot_multiplier", 1.0))
+				var cleared_info: Dictionary = _stage.call(
+					"complete_stage", stage_id, 1.0, bonus_mult, loot_mult) as Dictionary
+				if not bool(cleared_info.get("ok", false)):
+					toast(str(cleared_info.get("reason", "結算失敗")))
+					_refresh()
+					return
+				# 勝利戰報：走位通關，不報數值模擬的耗時／殘血。
+				_sweep_fallback = {}
+				var drops: Dictionary = cleared_info.get("drops", {}) as Dictionary
+				var prefix := "首次通關！" if bool(cleared_info.get("first_clear", false)) else "勝利！"
+				var win_lines: Array = [
+					"獲得：%s" % _drops_summary(drops),
+				]
+				if bonus_mult > 1.0:
+					win_lines.append("★ 每日首勝加成")
+				var next_index := _selected_index + 1
+				var has_next := bool(cleared_info.get("first_clear", false)) \
+					and _stage != null and next_index < int(_stage.call("get_stage_count")) \
+					and bool(_stage.call("is_stage_unlocked", next_index))
+				var next_label := ""
+				var next_action := Callable()
+				if has_next:
+					next_label = "前往第 %02d 關" % (next_index + 1)
+					next_action = func() -> void:
+						_selected_index = next_index
+						_refresh()
+				battle_result("%s %s" % [stage_name, prefix], win_lines, "win",
+					next_label, next_action)
+			else:
+				# 走位沒過關：才跳挑戰失敗彈窗，掉落與進度都不推進。
+				toast("挑戰失敗")
 			_refresh()
 	)
 

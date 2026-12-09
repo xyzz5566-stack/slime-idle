@@ -326,33 +326,17 @@ func can_challenge(stage_id: String) -> Dictionary:
 	if not is_stage_unlocked(index):
 		return {"ok": false, "reason": "尚未解鎖，請先通關前一關"}
 
-	var stage: Dictionary = stages[stage_id]
-	var costs := _dictionary(stage, "enter_cost")
-	if not costs.is_empty() and not bool(_gm.call("has_resources", costs)):
-		return {"ok": false, "reason": "入場資源不足", "costs": costs}
-
+	# 統一出場規則：所有關卡（含未來新增）只看「已解鎖」與「戰鬥體力」，
+	# 不再檢查 enter_cost 資源（體力由 BattleSystem 統一扣除）。
 	return {"ok": true, "reason": ""}
 
 
 ## 扣除入場成本；成功回傳 true。
+## 關卡統一只消耗戰鬥體力，這裡不再扣任何入場資源。
 func consume_entry_cost(stage_id: String) -> bool:
 	var stage := get_stage_by_id(stage_id)
 	if stage.is_empty():
 		return false
-
-	var costs := _dictionary(stage, "enter_cost")
-	if costs.is_empty():
-		return true
-
-	if not bool(_gm.call("has_resources", costs)):
-		return false
-
-	for key: Variant in costs.keys():
-		var amount := int(_number(costs, key, 0.0))
-		if amount <= 0:
-			continue
-		if not bool(_gm.call("spend_resource", str(key), amount)):
-			return false
 
 	return true
 
