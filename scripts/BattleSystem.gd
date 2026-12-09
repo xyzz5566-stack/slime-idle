@@ -951,7 +951,24 @@ func grind_stage(stage_id: String, runs: int, options: Dictionary = {}) -> Dicti
 			"results": [],
 		}
 
-	var max_runs := clampi(runs, 0, 100)
+	# 體力判斷一律跟 UI 體力條同源：get_battle_energy()／battle_fight_cost。
+	# 先補算回復再算「這份體力實際能打幾場」，避免 UI 算 5 場、這裡卻
+	# 因體力不足只跑 0 場（或反過來多扣），造成兩邊顯示不同步。
+	_tick_battle_energy()
+	var per_fight := maxi(1, battle_fight_cost)
+	var affordable := int(floor(battle_energy)) / per_fight
+	if affordable <= 0:
+		return {
+			"ok": false,
+			"reason": "戰鬥體力不足，等它回復",
+			"runs": 0,
+			"wins": 0,
+			"total_drops": {},
+			"results": [],
+		}
+	# runs <= 0 時視為「有幾點體力就打幾場」，不因呼叫端沒帶次數而誤判成 0 場。
+	var requested := runs if runs > 0 else affordable
+	var max_runs := clampi(mini(requested, affordable), 0, 100)
 	var results: Array = []
 	var wins := 0
 	var total_drops: Dictionary = {}
