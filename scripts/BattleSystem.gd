@@ -865,7 +865,10 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 	if _stage == null:
 		return {"ok": false, "reason": "StageSystem 未就緒"}
 
-	var check: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
+	# 掃蕩只驗「是否曾首通」（can_grind），不驗當日挑戰資格；
+	# 手動挑戰才走 can_challenge，否則已通關關卡會被入場條件卡住。
+	var is_grind := bool(options.get("is_grind", false))
+	var check: Dictionary = _stage.call("can_grind" if is_grind else "can_challenge", stage_id) as Dictionary
 	if not bool(check.get("ok", false)):
 		return {"ok": false, "reason": str(check.get("reason", "無法挑戰"))}
 
@@ -875,7 +878,7 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 
 	# 每日出戰鎖：掃蕩要先手動打過一場，這裡記錄「今天真的進場了」。
 	# 放在扣費之前——只要進場就算，成績好壞不影響掃蕩資格。
-	if not bool(options.get("is_grind", false)):
+	if not is_grind:
 		_stage.call("mark_manual_fight")
 
 	# 先模擬再扣費：避免「付了錢卻因參數錯誤沒打成」。

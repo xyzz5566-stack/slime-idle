@@ -1337,7 +1337,10 @@ func _on_grind_pressed(stage_id: String) -> void:
 
 	# 掃蕩中途把體力耗光：同樣不顯示「勝利 0 場」。
 	if int(summary.get("runs", 0)) == 0:
-		_dismiss_result_modal_and_warn("戰鬥體力不足")
+		# 0 場的原因不只「體力不足」（也可能是入場資源不足）：
+		# 有 stopped_reason 就照實顯示，沒有才退回體力提示。
+		var stopped := str(summary.get("stopped_reason", ""))
+		_dismiss_result_modal_and_warn(stopped if stopped != "" else "戰鬥體力不足")
 		return
 
 	if not bool(summary.get("ok", true)):
