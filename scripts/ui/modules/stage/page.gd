@@ -311,13 +311,20 @@ func _build_top_block() -> Control:
 	return row
 
 
-## 下方出戰／掃蕩。結果摘要仍在彈窗，這裡只放按鈕。
+## 下方操作區：上排切關、下排挑戰／掃蕩。結果摘要仍在彈窗，這裡只放按鈕。
 func _build_actions() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
 	content().add_child(card)
 	_action_box = VBoxContainer.new()
-	_action_box.add_theme_constant_override("separation", 10)
+	_action_box.add_theme_constant_override("separation", 14)
 	card.add_child(_action_box)
+
+	# 底部留白：六大分頁導覽列固定在畫面最底部，這裡至少留 112px，
+	# 最後一排按鈕才不會被導覽列蓋住（規格要求 >= 96px）。
+	var bottom_gap := Control.new()
+	bottom_gap.custom_minimum_size = Vector2(0, 112)
+	bottom_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content().add_child(bottom_gap)
 
 
 func _build_carousel_card() -> Control:
@@ -527,6 +534,26 @@ func _on_picker_picked(index: int) -> void:
 	_refresh()
 
 
+## 上排切關列：只換選取關卡，絕不出戰（防誤觸核心）。
+func _on_prev_stage_pressed() -> void:
+	if _busy or _selected_index <= 0:
+		return
+	_selected_index -= 1
+	_refresh()
+
+
+func _on_next_stage_pressed() -> void:
+	if _busy or _stage == null:
+		return
+	var next_index := _selected_index + 1
+	if next_index >= int(_stage.call("get_stage_count")):
+		return
+	if not bool(_stage.call("is_stage_unlocked", next_index)):
+		return
+	_selected_index = next_index
+	_refresh()
+
+
 # ============================================================================
 # 詳情
 # ============================================================================
@@ -612,11 +639,6 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	for child in _action_box.get_children():
 		child.queue_free()
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	_action_box.add_child(row)
-
-	# 出戰按鈕
 	var can := _stage.call("can_challenge", stage_id) as Dictionary
 	var can_go := bool(can.get("ok", false))
 	# 體力不足也是在「不能打」的一種：按鈕直接寫出來，玩家不必先按了才知道。
@@ -624,41 +646,85 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 		can_go = false
 		can = {"ok": false, "reason": "戰鬥體力不足"}
 
-	# 預覽說「會被擊倒」時不要用一樣自信的綠色出戰鍵，
-	# 改成警示色＋「仍要出戰」，讓玩家知道這是一場硬仗。
-	var risky := ok_preview and not bool(preview.get("will_survive", true))
-	var fight_text := "無法挑戰"
-	var fight_bg := UIStyle.LOCKED
-	var fight_fg := UIStyle.TEXT_MUTED
-	if can_go:
-		fight_text = "仍要出戰" if risky else "出戰"
-		fight_bg = UIStyle.CORAL if risky else UIStyle.MINT
-		fight_fg = UIStyle.TEXT_DARK
-	else:
-		fight_text = str(can.get("reason", "無法挑戰"))
+	# ------------------------------------------------------------------
+	# 上排：純切關列（不觸發戰鬥，避免想換關卻誤打）。
+	# ------------------------------------------------------------------
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 12)
+	_action_box.add_child(nav)
 
-	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 36)
+	var stage_count := int(_stage.call("get_stage_count"))
+	var next_unlocked := _selected_index + 1 < stage_count \
+		and bool(_stage.call("is_stage_unlocked", _selected_index + 1))
+
+	var prev_btn := UIStyle.button("上一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	prev_btn.custom_minimum_size = Vector2(0, 54)
+	prev_btn.clip_text = false
+	prev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prev_btn.disabled = _selected_index <= 0 or _busy
+	prev_btn.pressed.connect(_on_prev_stage_pressed)
+	nav.add_child(prev_btn)
+
+	# 中間就是關卡總覽入口：點開左右滑動選關。
+	var overview_btn := UIStyle.button("第 %02d 關 總覽" % (_selected_index + 1),
+		UIStyle.GOLD, UIStyle.TEXT_DARK, 26)
+	overview_btn.custom_minimum_size = Vector2(0, 54)
+	overview_btn.clip_text = false
+	overview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overview_btn.disabled = _busy
+	overview_btn.pressed.connect(_open_picker)
+	nav.add_child(overview_btn)
+
+	var next_btn := UIStyle.button("下一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	next_btn.custom_minimum_size = Vector2(0, 54)
+	next_btn.clip_text = false
+	next_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	next_btn.disabled = not next_unlocked or _busy
+	next_btn.pressed.connect(_on_next_stage_pressed)
+	nav.add_child(next_btn)
+
+	# ------------------------------------------------------------------
+	# 下排：主要行動列，挑戰／掃蕩左右並排、尺寸完全一致。
+	# ------------------------------------------------------------------
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_action_box.add_child(row)
+
+	# 挑戰：亮翠綠底。預覽說會被擊倒時仍維持翠綠，但文字明講風險，
+	# 不把主要行動鍵改成警示色（規格要求固定高對比狀態色）。
+	var risky := ok_preview and not bool(preview.get("will_survive", true))
+	var fight_text := "挑戰"
+	var fight_bg := UIStyle.MINT
+	var fight_fg := UIStyle.TEXT_DARK
+	if not can_go:
+		fight_text = "無法挑戰"
+		fight_bg = UIStyle.LOCKED
+		fight_fg = UIStyle.TEXT_MUTED
+	elif risky:
+		fight_text = "仍要挑戰"
+
+	var fight_btn := UIStyle.button(fight_text, fight_bg, fight_fg, 30)
+	fight_btn.custom_minimum_size = Vector2(180, 54)
+	fight_btn.clip_text = false
 	fight_btn.disabled = not can_go or _busy
 	fight_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fight_btn.pressed.connect(_on_fight_pressed.bind(stage_id))
 	row.add_child(fight_btn)
 
-	var grind_btn := UIStyle.button("連續掃蕩 ×5", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 30)
-	# 掃蕩解鎖：歷史曾首通就永久可掃蕩。
+	# 掃蕩：已通關永久可用（亮琥珀金）；未通關轉暗霧灰並寫明原因。
 	var grind_gate: Dictionary = _stage.call("can_grind", stage_id) as Dictionary
 	var can_grind := bool(grind_gate.get("ok", false))
-	if not can_grind:
-		# 兩顆鍵並排後每顆只有一半寬，「掃蕩鎖定 · 尚未通關任何關卡」
-		# 這種完整句子會撐破按鈕（實測截圖）。按鈕只留兩個詞，
-		# 完整原因交給下方的說明行與選關彈窗。
-		grind_btn.text = "掃蕩 鎖定"
-		grind_btn.disabled = true
-		# 保留底色：灰底配灰字在深色背景上幾乎看不見，玩家會以為按鈕壞了。
-		UIStyle.apply_button_style(grind_btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, true)
-	else:
+	var grind_btn: Button
+	if can_grind:
+		grind_btn = UIStyle.button("掃蕩", UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
 		grind_btn.disabled = not can_go or _busy
-	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
+	else:
+		grind_btn = UIStyle.button("需先通關", UIStyle.LOCKED, UIStyle.TEXT_MUTED, 30)
+		grind_btn.disabled = true
+	grind_btn.custom_minimum_size = Vector2(180, 54)
+	grind_btn.clip_text = false
 	grind_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grind_btn.pressed.connect(_on_grind_pressed.bind(stage_id))
 	row.add_child(grind_btn)
 
 	# 任務 6-3：手動戰鬥（類弓箭傳說）。獨立一列、不與出戰／掃蕩並排，
