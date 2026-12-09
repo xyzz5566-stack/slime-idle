@@ -908,7 +908,7 @@ func fight_stage(stage_id: String, options: Dictionary = {}) -> Dictionary:
 		_record_job_progress()
 		# 每日首勝加成：今天前 2 次「手動」通關，掉落與經驗 +50%。
 		# 掃蕩不吃（它已經用 rolls_multiplier 打折，再乘上去會比手動還肥）。
-		var is_grind := bool(options.get("is_grind", false))
+		# 注意：is_grind 已在函式開頭宣告，這裡不可再宣告一次（會遮蔽同名變數而解析失敗）。
 		var bonus_mult := 1.0
 		if not is_grind and bool(_stage.call("consume_daily_bonus")):
 			bonus_mult = float(_stage.get("daily_bonus_multiplier"))
