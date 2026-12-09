@@ -505,6 +505,26 @@ func _refresh() -> void:
 	_refresh_carousel()
 
 
+## 挑戰閘門：關卡已解鎖且戰鬥體力足夠，才算「可挑戰」。
+## 左上角狀態、挑戰鍵、手動戰鬥鍵共用同一份判斷，避免三處各算一套而不同步。
+func _challenge_gate(index: int) -> Dictionary:
+	var stage_id := ""
+	if _stage != null:
+		var data: Dictionary = _stage.call("get_stage_by_index", index) as Dictionary
+		stage_id = str(data.get("id", ""))
+	var gate := {"ok": false, "reason": "無法挑戰", "stage_id": stage_id}
+	if stage_id.is_empty():
+		return gate
+	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
+	gate["ok"] = bool(can.get("ok", false))
+	gate["reason"] = str(can.get("reason", "無法挑戰"))
+	if bool(gate["ok"]) and _battle != null \
+			and not bool(_battle.call("has_battle_energy")):
+		gate["ok"] = false
+		gate["reason"] = "戰鬥體力不足"
+	return gate
+
+
 func _refresh_hero() -> void:
 	if _stage == null or _hero_name == null:
 		return
@@ -517,15 +537,20 @@ func _refresh_hero() -> void:
 	_hero_name.text = str(stage_data.get("name", "未命名"))
 	_hero_placeholder.text = "%02d" % (index + 1)
 
+	var gate := _challenge_gate(index)
 	if not unlocked:
 		_hero_status.text = "尚未解鎖"
 		_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	elif index <= cleared_through:
 		_hero_status.text = "已通關　·　可掃蕩"
 		_hero_status.add_theme_color_override("font_color", UIStyle.MINT)
-	else:
+	elif bool(gate.get("ok", false)):
 		_hero_status.text = "可挑戰"
 		_hero_status.add_theme_color_override("font_color", UIStyle.GOLD)
+	else:
+		# 已解鎖、未通關，但體力不足——必須跟下方按鈕講同一句話。
+		_hero_status.text = "體力不足"
+		_hero_status.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 	# 關卡圖走 assets/stages/<id>.png，沒有就留編號佔位（正常情況，不是錯誤）。
 	var tex := _stage_texture(str(stage_data.get("id", "")))
@@ -716,12 +741,9 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	for child in _action_box.get_children():
 		child.queue_free()
 
-	var can := _stage.call("can_challenge", stage_id) as Dictionary
-	var can_go := bool(can.get("ok", false))
-	# 體力不足也是在「不能打」的一種：按鈕直接寫出來，玩家不必先按了才知道。
-	if can_go and _battle != null and not bool(_battle.call("has_battle_energy")):
-		can_go = false
-		can = {"ok": false, "reason": "戰鬥體力不足"}
+	# 跟左上角狀態、手動戰鬥鍵共用同一份判斷（解鎖且體力足夠）。
+	var gate := _challenge_gate(_selected_index)
+	var can_go := bool(gate.get("ok", false))
 
 	# ------------------------------------------------------------------
 	# 上排：純切關列（不觸發戰鬥，避免想換關卻誤打）。
@@ -771,7 +793,8 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	# 不把主要行動鍵改成警示色（規格要求固定高對比狀態色）。
 	var risky := ok_preview and not bool(preview.get("will_survive", true))
 	var fight_text := "挑戰"
-	var fight_bg := UIStyle.MINT
+	# 規格指定亮翠綠 #10B981；不可挑戰才退回暗霧灰。
+	var fight_bg := Color("#10B981")
 	var fight_fg := UIStyle.TEXT_DARK
 	if not can_go:
 		fight_text = "無法挑戰"
@@ -817,8 +840,11 @@ func _refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) -
 	manual_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	manual_btn.custom_minimum_size = Vector2(0, 96)
 	manual_btn.disabled = not can_go or _busy
-	if manual_btn.disabled:
+	if not can_go:
+		manual_btn.text = "無法進入手動戰鬥"
 		UIStyle.apply_button_style(manual_btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
+	else:
+		UIStyle.apply_button_style(manual_btn, UIStyle.GOLD, UIStyle.TEXT_DARK, false)
 	manual_btn.pressed.connect(_on_manual_battle_pressed.bind(stage_id))
 	_action_box.add_child(manual_btn)
 
@@ -856,6 +882,11 @@ func _stat_cell(title_text: String, value_text: String, value_color: Color = UIS
 func _on_manual_battle_pressed(stage_id: String) -> void:
 	if _busy:
 		return
+	# 禁用狀態（體力不足／未解鎖）下絕不切換頁面，開頭就擋。
+	var gate := _challenge_gate(_selected_index)
+	if not bool(gate.get("ok", false)):
+		_dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
+		return
 	_busy = true
 	var result: Dictionary = _battle.call(
 		"fight_stage", stage_id, {"record_events": true}) as Dictionary
@@ -883,6 +914,10 @@ func _on_manual_battle_pressed(stage_id: String) -> void:
 
 func _on_fight_pressed(stage_id: String) -> void:
 	if _busy:
+		return
+	var gate := _challenge_gate(_selected_index)
+	if not bool(gate.get("ok", false)):
+		_dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
 		return
 	_busy = true
 
