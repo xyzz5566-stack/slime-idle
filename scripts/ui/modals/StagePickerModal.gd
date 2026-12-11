@@ -21,6 +21,8 @@ var _selected: int = 0
 ## 目前主畫面選取的關卡（1-based）。左右箭頭從這裡開始走。
 var _current_index: int = 1
 var _cards: Array[Dictionary] = []
+## 清單中實際顯示的 stage_order 索引（僅主線）。
+var _indices: Array = []
 var _scroll: ScrollContainer = null
 
 
@@ -44,7 +46,8 @@ func _build_content(box: VBoxContainer) -> void:
 		add_primary_button(box, "關閉", UIStyle.MINT)
 		return
 
-	var count := int(_stage.call("get_stage_count"))
+	# 只列主線關卡：深淵測試關從一般清單排除，改由戰鬥頁標題列泡泡進入。
+	_indices = _stage.call("get_main_stage_indices") as Array
 
 	# 左右箭頭＋卡片列：直屏一張卡 400px，光靠手勢滑很容易被當成頁面捲動。
 	# 加兩顆鍵，「上一關／下一關」就變成一次點擊。
@@ -73,7 +76,7 @@ func _build_content(box: VBoxContainer) -> void:
 	row.add_theme_constant_override("separation", 16)
 	_scroll.add_child(row)
 
-	for i in range(count):
+	for i: int in _indices:
 		var card := _build_card(i)
 		row.add_child(card["root"])
 		_cards.append(card)
@@ -91,13 +94,15 @@ func _build_content(box: VBoxContainer) -> void:
 func _step(delta: int) -> void:
 	if _stage == null:
 		return
-	var count := int(_stage.call("get_stage_count"))
-	if count <= 0 or _cards.is_empty():
+	if _indices.is_empty() or _cards.is_empty():
 		return
-	var base := _current_index - 1
-	if _selected >= 0 and _selected != base:
-		base = _selected
-	var target := clampi(base + delta, 0, count - 1)
+	var base_index := _selected
+	if base_index < 0:
+		base_index = _current_index - 1
+	var pos := _indices.find(base_index)
+	if pos < 0:
+		pos = clampi(base_index, 0, _indices.size() - 1)
+	var target := int(_indices[clampi(pos + delta, 0, _indices.size() - 1)])
 	if target == _selected:
 		return
 	_selected = target
@@ -179,30 +184,31 @@ func _build_card(index: int) -> Dictionary:
 
 func _select(index: int) -> void:
 	_selected = index
-	for i in range(_cards.size()):
-		var btn: Button = _cards[i]["btn"] as Button
-		var active := i == index
+	for pos in range(_cards.size()):
+		var stage_index := int(_indices[pos]) if pos < _indices.size() else pos
+		var btn: Button = _cards[pos]["btn"] as Button
+		var active := stage_index == index
 		UIStyle.apply_button_style(
 			btn,
-			UIStyle.MINT if active else (UIStyle.BG_PANEL_HI if _is_unlocked(i) else UIStyle.LOCKED),
+			UIStyle.MINT if active else (UIStyle.BG_PANEL_HI if _is_unlocked(stage_index) else UIStyle.LOCKED),
 			UIStyle.TEXT_DARK if active else UIStyle.TEXT_LIGHT,
 			true
 		)
 		# 卡片上的編號／名稱／狀態是獨立的 Label，不會跟著按鈕前景色變。
 		# 選中時底色轉亮薄荷，Label 若還是淺色字就幾乎看不見（實測截圖確認）。
-		for raw_label: Variant in _cards[i].get("labels", []):
+		for raw_label: Variant in _cards[pos].get("labels", []):
 			var label := raw_label as Label
 			if label != null:
 				label.add_theme_color_override(
 					"font_color", UIStyle.TEXT_DARK if active else
-					(UIStyle.TEXT_LIGHT if _is_unlocked(i) else UIStyle.TEXT_MUTED))
-		var status_label := _cards[i].get("status", null) as Label
+					(UIStyle.TEXT_LIGHT if _is_unlocked(stage_index) else UIStyle.TEXT_MUTED))
+		var status_label := _cards[pos].get("status", null) as Label
 		if status_label != null:
 			var status_color := UIStyle.TEXT_MUTED
 			if active:
 				status_color = UIStyle.TEXT_DARK
-			elif _is_unlocked(i):
-				status_color = UIStyle.GOLD if i > int(_cleared_through()) else UIStyle.MINT
+			elif _is_unlocked(stage_index):
+				status_color = UIStyle.GOLD if stage_index > int(_cleared_through()) else UIStyle.MINT
 			status_label.add_theme_color_override("font_color", status_color)
 
 
@@ -233,12 +239,16 @@ func _is_unlocked(index: int) -> bool:
 func _center_selected() -> void:
 	if _scroll == null or _cards.is_empty():
 		return
-	var clamped := clampi(_selected, 0, _cards.size() - 1)
+	var pos := _indices.find(_selected)
+	if pos < 0:
+		pos = 0
+	var clamped := clampi(pos, 0, _cards.size() - 1)
+	var stage_index := int(_indices[clamped]) if clamped < _indices.size() else clamped
 	var target := (CARD_W + 16) * clamped
 	_scroll.scroll_horizontal = maxi(0, target - 40)
 	# 未解鎖的關卡不要亮成「已選中」：那會讓玩家以為已經選好、按了卻只跳提示。
-	if _is_unlocked(clamped):
-		_select(clamped)
+	if _is_unlocked(stage_index):
+		_select(stage_index)
 	else:
 		_select(-1)
 

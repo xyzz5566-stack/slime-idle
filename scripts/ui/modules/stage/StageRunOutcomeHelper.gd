@@ -9,6 +9,15 @@ func setup(host) -> void:
 	page = host
 
 
+## 目前選取（主線）關卡的 id；深淵等非清單關卡不顯示「下一關」。
+func selected_stage_id() -> String:
+	var host = page
+	if host._stage == null:
+		return ""
+	var data: Dictionary = host._stage.call("get_stage_by_index", host._selected_index) as Dictionary
+	return str(data.get("id", ""))
+
+
 func slime_level() -> int:
 	var slime := page.get_node_or_null("/root/SlimeLevelSystem")
 	if slime == null:
@@ -20,7 +29,8 @@ func manual_battle(stage_id: String) -> void:
 	var host = page
 	if host._busy:
 		return
-	var gate: Dictionary = host._challenge_gate(host._selected_index)
+	# 以關卡 id 檢查（深淵泡泡不改變目前選取的主線關卡）。
+	var gate: Dictionary = host._gate_for_stage(stage_id)
 	if not bool(gate.get("ok", false)):
 		host._dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
 		return
@@ -69,9 +79,11 @@ func manual_battle(stage_id: String) -> void:
 				]
 				if bonus_mult > 1.0:
 					win_lines.append("★ 每日首勝加成")
-				var next_index := host._selected_index + 1
+				var next_index := host._stage.call(
+					"get_adjacent_main_stage_index", host._selected_index, 1) if host._stage != null else -1
 				var has_next := bool(cleared_info.get("first_clear", false)) \
-					and host._stage != null and next_index < int(host._stage.call("get_stage_count")) \
+					and stage_id == selected_stage_id() \
+					and host._stage != null and next_index >= 0 \
 					and bool(host._stage.call("is_stage_unlocked", next_index))
 				var next_label := ""
 				var next_action := Callable()
@@ -223,9 +235,11 @@ func show_result(result: Dictionary) -> void:
 		"剩餘生命：%d / %d" % [int(hp_left), int(max_hp)],
 		"獲得：%s" % host._drops_summary(drops),
 	]
-	var next_index := host._selected_index + 1
+	var next_index := host._stage.call(
+		"get_adjacent_main_stage_index", host._selected_index, 1) if host._stage != null else -1
 	var has_next := bool(result.get("first_clear", false)) \
-		and host._stage != null and next_index < int(host._stage.call("get_stage_count")) \
+		and str(result.get("stage_id", "")) == selected_stage_id() \
+		and host._stage != null and next_index >= 0 \
 		and bool(host._stage.call("is_stage_unlocked", next_index))
 
 	var next_label := ""

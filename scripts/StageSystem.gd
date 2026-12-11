@@ -19,6 +19,9 @@ signal stage_cleared(stage_id: String, drops: Dictionary)
 const STAGES_PATH: String = "res://data/stages.json"
 const SAVE_SECTION_ID: String = "stage"
 
+## 清單分組標記：只有 main 會出現在一般關卡左右切換與預設清單。
+const LIST_SCOPE_MAIN: String = "main"
+
 var stages: Dictionary = {}       ## stage_id -> stage Dictionary
 var stage_order: Array[String] = []
 
@@ -159,6 +162,13 @@ func _restore_from_save() -> void:
 		0,
 		maxi(0, stage_order.size() - 1)
 	)
+	# 舊存檔若停在測試關，回到最近的上一關主線關卡。
+	if not is_main_stage_index(current_stage_index):
+		var back := get_closest_main_stage_index(current_stage_index)
+		if back < 0:
+			var list := get_main_stage_indices()
+			back = int(list[list.size() - 1]) if not list.is_empty() else 0
+		current_stage_index = back
 
 	# 舊存檔或資料更新後，補正進度不超出實際關卡數。
 	highest_cleared = clampi(highest_cleared, -1, maxi(-1, stage_order.size() - 1))
@@ -213,6 +223,74 @@ func get_next_repeat_gain() -> float:
 
 func get_stage_count() -> int:
 	return stage_order.size()
+
+
+## 一般（主線）關卡數量。測試／活動關卡標記 list_scope=test 或 always_unlocked 排除。
+func get_main_stage_count() -> int:
+	var out := 0
+	for id: Variant in stage_order:
+		if _is_main_stage(str(id)):
+			out += 1
+	return out
+
+
+## 一般（主線）關卡的 stage_order 索引清單，供左右切換與選關清單使用。
+func get_main_stage_indices() -> Array:
+	var out: Array = []
+	for i in range(stage_order.size()):
+		if _is_main_stage(str(stage_order[i])):
+			out.append(i)
+	return out
+
+
+## 指定的主線索引前／後一個主線索引；找不到回 -1。
+func get_adjacent_main_stage_index(index: int, delta: int) -> int:
+	var list := get_main_stage_indices()
+	var pos := list.find(index)
+	if pos < 0:
+		return -1
+	var target := pos + delta
+	if target < 0 or target >= list.size():
+		return -1
+	return int(list[target])
+
+
+## 最近的（規定方向內）主線索引；用於把非主線索引夾回主線。
+func get_closest_main_stage_index(index: int) -> int:
+	var list := get_main_stage_indices()
+	if list.is_empty():
+		return -1
+	for raw: Variant in list:
+		if int(raw) >= index:
+			return int(raw)
+	return int(list[list.size() - 1])
+
+
+## 只保留 / 檢查主線：always_unlocked 或標記 list_scope=test 的測試關不列入清單。
+func is_main_stage_index(index: int) -> bool:
+	if index < 0 or index >= stage_order.size():
+		return false
+	return _is_main_stage(str(stage_order[index]))
+
+
+## 指定索引之後的下一個主線索引；沒有則 -1。
+func _next_main_index_after(index: int) -> int:
+	for i in range(index + 1, stage_order.size()):
+		if _is_main_stage(str(stage_order[i])):
+			return i
+	return -1
+
+
+func _is_main_stage(stage_id: String) -> bool:
+	var stage: Variant = stages.get(stage_id, {})
+	if typeof(stage) != TYPE_DICTIONARY:
+		return false
+	var d: Dictionary = stage
+	if str(d.get("list_scope", LIST_SCOPE_MAIN)) != LIST_SCOPE_MAIN:
+		return false
+	if bool(d.get("always_unlocked", false)):
+		return false
+	return true
 
 
 # ============================================================================
@@ -409,12 +487,14 @@ func complete_stage(
 		_gm.call("add_resource_from", "battle", "war_token", tokens)
 		drops["war_token"] = int(drops.get("war_token", 0)) + tokens
 
-	# 推進進度。
-	if first_clear:
+	# 推進進度。測試關（always_unlocked／非主線）不推進主線進度。
+	var is_main := _is_main_stage(stage_id)
+	if first_clear and is_main:
 		highest_cleared = index
-		if index + 1 < stage_order.size():
-			current_stage_index = index + 1
-			stage_unlocked.emit(stage_order[index + 1])
+		var next_main := _next_main_index_after(index)
+		if next_main >= 0:
+			current_stage_index = next_main
+			stage_unlocked.emit(stage_order[next_main])
 		else:
 			current_stage_index = index
 
@@ -427,7 +507,7 @@ func complete_stage(
 				_gm.call("add_resource_from", _reward_source(str(key)), str(key), amount)
 				drops[str(key)] = int(drops.get(str(key), 0)) + amount
 
-	if not first_clear:
+	if not first_clear and is_main:
 		# 重複通關：以遞減方式累積進度。
 		repeat_progress += get_next_repeat_gain()
 

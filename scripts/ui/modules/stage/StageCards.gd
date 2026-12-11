@@ -520,15 +520,17 @@ func refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) ->
 	nav.add_theme_constant_override("separation", 12)
 	host._action_box.add_child(nav)
 
-	var stage_count := int(host._stage.call("get_stage_count"))
-	var next_unlocked := host._selected_index + 1 < stage_count \
-		and bool(host._stage.call("is_stage_unlocked", host._selected_index + 1))
+	# 左右切換只在主線關卡之間移動（深淵測試關不在清單內）。
+	var next_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, 1))
+	var prev_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, -1))
+	var next_unlocked := next_index >= 0 \
+		and bool(host._stage.call("is_stage_unlocked", next_index))
 
 	var prev_btn := UIStyle.button("上一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
 	prev_btn.custom_minimum_size = Vector2(0, 54)
 	prev_btn.clip_text = false
 	prev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prev_btn.disabled = host._selected_index <= 0 or host._busy
+	prev_btn.disabled = prev_index < 0 or host._busy
 	prev_btn.pressed.connect(host._on_prev_stage_pressed)
 	nav.add_child(prev_btn)
 

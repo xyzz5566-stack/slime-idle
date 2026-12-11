@@ -637,6 +637,7 @@
     {
       "id": "stage_abyss_test",
       "name": "深淵測試關",
+      "list_scope": "test",
       "_comment": "測試用高難度關卡：永遠可挑戰、不需前置通關；數值為 stage_10_throne 的 4.5 倍，預期第 2～4 小關即陣亡。",
       "background": "res://assets/bg/stage_10_throne.png",
       "enemy_pool": [

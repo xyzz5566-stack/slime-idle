@@ -38,6 +38,9 @@ var _sweep_fallback: Dictionary = {}
 const SWEEP_RUNS: int = 5
 var _sweep_runs: int = SWEEP_RUNS
 
+## 深淵測試關：只透過標題列右上角的浮動泡泡進入，不列入一般關卡清單。
+const ABYSS_STAGE_ID: String = "stage_abyss_test"
+
 
 func make_header_action() -> Control:
 	var btn := UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
@@ -54,6 +57,85 @@ func make_header_action() -> Control:
 			root.call("show_modal", modal)
 	)
 	return btn
+
+
+## 深淵泡泡放在標題列最右（一般關卡清單不含它）。
+func build_header() -> HBoxContainer:
+	var header := super() as HBoxContainer
+	# 標題列本身已有彈性空白，泡泡直接附加就是最右（避開 UIRoot 右上圓形鍵保留區）。
+	header.add_child(_make_abyss_bubble())
+	return header
+
+
+## 暗紫色圓形浮動泡泡：標示「深淵」，點擊直接以手動出戰進入測試關。
+func _make_abyss_bubble() -> Control:
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(104, 104)
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var btn := Button.new()
+	btn.text = "深淵"
+	btn.add_theme_font_override("font", UIStyle.get_bold_font())
+	btn.add_theme_font_size_override("font_size", UIStyle.fs(24))
+	btn.add_theme_color_override("font_color", Color("#e9d5ff"))
+	btn.add_theme_color_override("font_hover_color", Color("#f5edff"))
+	btn.add_theme_color_override("font_pressed_color", Color("#d8b4fe"))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var base := Color("#3b1d63")
+	var normal := UIStyle.panel(base, 52, Color("#a78bfa"), 4)
+	normal.shadow_color = Color(0.42, 0.16, 0.75, 0.55)
+	normal.shadow_size = 10
+	var hover := UIStyle.panel(base.lightened(0.15), 52, Color("#c4b5fd"), 5)
+	hover.shadow_color = Color(0.42, 0.16, 0.75, 0.65)
+	hover.shadow_size = 12
+	var pressed := UIStyle.panel(base.darkened(0.15), 52, Color("#8b5cf6"), 4)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.custom_minimum_size = Vector2(104, 104)
+	btn.pressed.connect(_on_abyss_pressed)
+	slot.add_child(btn)
+	# 進樹後才建立 tween（未進樹的節點拿不到 SceneTree）。
+	slot.tree_entered.connect(_start_abyss_float.bind(slot, btn))
+	return slot
+
+
+## 上下浮動：只動按鈕位置，容器版面不受影響。
+func _start_abyss_float(slot: Control, btn: Button) -> void:
+	if not is_instance_valid(slot) or not is_instance_valid(btn):
+		return
+	var tween := slot.create_tween()
+	tween.set_loops()
+	tween.tween_property(btn, "position:y", -6.0, 1.1).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(btn, "position:y", 4.0, 1.1).set_trans(Tween.TRANS_SINE)
+
+
+func _on_abyss_pressed() -> void:
+	_on_abyss_manual_battle()
+
+
+func _on_abyss_manual_battle() -> void:
+	if _busy:
+		return
+	var gate: Dictionary = _gate_for_stage(ABYSS_STAGE_ID)
+	if not bool(gate.get("ok", false)):
+		_dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
+		return
+	_outcome.manual_battle(ABYSS_STAGE_ID)
+
+
+## 以關卡 id 檢查能否出戰（不依賴目前選取索引，深淵不進清單）。
+func _gate_for_stage(stage_id: String) -> Dictionary:
+	var gate := {"ok": false, "reason": "無法挑戰", "stage_id": stage_id}
+	if _stage == null or stage_id.is_empty():
+		return gate
+	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
+	gate["ok"] = bool(can.get("ok", false))
+	gate["reason"] = str(can.get("reason", "無法挑戰"))
+	if bool(gate["ok"]) and not _has_battle_stamina():
+		gate["ok"] = false
+		gate["reason"] = "戰鬥體力不足"
+	return gate
 
 
 func _build_body() -> void:
@@ -175,9 +257,12 @@ func _on_picker_picked(index: int) -> void:
 
 
 func _on_prev_stage_pressed() -> void:
-	if _busy or _selected_index <= 0:
+	if _busy or _stage == null:
 		return
-	_selected_index -= 1
+	var prev_index := int(_stage.call("get_adjacent_main_stage_index", _selected_index, -1))
+	if prev_index < 0:
+		return
+	_selected_index = prev_index
 	_sweep_fallback = {}
 	_refresh()
 
@@ -185,8 +270,8 @@ func _on_prev_stage_pressed() -> void:
 func _on_next_stage_pressed() -> void:
 	if _busy or _stage == null:
 		return
-	var next_index := _selected_index + 1
-	if next_index >= int(_stage.call("get_stage_count")):
+	var next_index := int(_stage.call("get_adjacent_main_stage_index", _selected_index, 1))
+	if next_index < 0:
 		return
 	if not bool(_stage.call("is_stage_unlocked", next_index)):
 		return
@@ -273,6 +358,12 @@ func _sync_selection_to_progress() -> void:
 	var current := int(_stage.get("current_stage_index"))
 	if current > _selected_index:
 		_selected_index = current
+	if not bool(_stage.call("is_main_stage_index", _selected_index)):
+		var fallback := int(_stage.call("get_closest_main_stage_index", _selected_index))
+		if fallback < 0:
+			fallback = int(_stage.call("get_adjacent_main_stage_index", _selected_index, -1))
+		if fallback >= 0:
+			_selected_index = fallback
 
 
 func _dismiss_result_modal_and_warn(text: String) -> void:
