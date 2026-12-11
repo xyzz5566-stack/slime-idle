@@ -12,6 +12,11 @@ var floaters: Array[Dictionary] = []
 ## 受擊閃白：enemy_id -> 剩餘秒數。
 var hit_flash: Dictionary = {}
 
+## 地面預警：{kind:"slam"|"dash"|"burst", ...}；不受 enabled 影響，屬戰鬥必需提示。
+var telegraphs: Array[Dictionary] = []
+## 治癒薩滿的治療連線：{from, to, life, max}。
+var heal_links: Array[Dictionary] = []
+
 const FLOATER_LIFE: float = 0.7
 
 
@@ -22,6 +27,31 @@ func _init(owner_field: Variant) -> void:
 func reset() -> void:
 	floaters.clear()
 	hit_flash.clear()
+	telegraphs.clear()
+	heal_links.clear()
+
+
+## 紅圈蓄力重錘：半徑 radius、蓄力 cast 秒。
+func add_slam_telegraph(pos: Vector2, radius: float, cast: float) -> void:
+	telegraphs.append({"kind": "slam", "pos": pos, "radius": radius, "life": cast, "max": cast})
+
+
+## 紅色長條衝鋒：origin 起點、dir 方向、length 長度、width 寬度、cast 蓄力秒。
+func add_dash_telegraph(origin: Vector2, dir: Vector2, length: float, width: float, cast: float) -> void:
+	telegraphs.append({
+		"kind": "dash", "origin": origin, "dir": dir, "length": length,
+		"width": width, "life": cast, "max": cast,
+	})
+
+
+## 引爆／命中爆閃。
+func add_burst(pos: Vector2, radius: float) -> void:
+	telegraphs.append({"kind": "burst", "pos": pos, "radius": radius, "life": 0.35, "max": 0.35})
+
+
+## 治療連線。
+func add_heal_link(from: Vector2, to: Vector2, life: float = 0.4) -> void:
+	heal_links.append({"from": from, "to": to, "life": life, "max": life})
 
 
 ## 敵方受傷時呼叫（由 BattleField 的 enemy_damaged 轉發）。
@@ -40,6 +70,7 @@ func on_enemy_damaged(enemy_id: String, damage: float, pos: Vector2) -> void:
 
 
 func tick(delta: float) -> void:
+	_tick_telegraphs(delta)
 	if not enabled:
 		return
 	if not floaters.is_empty():
@@ -63,6 +94,72 @@ func flash_amount(enemy_id: String) -> float:
 	if not enabled:
 		return 0.0
 	return clampf(float(hit_flash.get(enemy_id, 0.0)) / 0.12, 0.0, 1.0)
+
+
+func _tick_telegraphs(delta: float) -> void:
+	if not telegraphs.is_empty():
+		var keep_t: Array[Dictionary] = []
+		for tg: Dictionary in telegraphs:
+			tg["life"] = float(tg.get("life", 0.0)) - delta
+			if float(tg["life"]) > 0.0:
+				keep_t.append(tg)
+		telegraphs = keep_t
+	if not heal_links.is_empty():
+		var keep_h: Array[Dictionary] = []
+		for hl: Dictionary in heal_links:
+			hl["life"] = float(hl.get("life", 0.0)) - delta
+			if float(hl["life"]) > 0.0:
+				keep_h.append(hl)
+		heal_links = keep_h
+
+
+## 地面預警繪製（紅圈蓄力／紅色長條／爆閃）。不依 enabled 開關。
+func draw_telegraphs(ci: CanvasItem) -> void:
+	for tg: Dictionary in telegraphs:
+		var life: float = float(tg.get("life", 0.0))
+		var mx: float = maxf(0.001, float(tg.get("max", 1.0)))
+		var progress: float = clampf(1.0 - life / mx, 0.0, 1.0)
+		var kind: String = str(tg.get("kind", ""))
+		if kind == "slam":
+			var center: Vector2 = tg.get("pos", Vector2.ZERO)
+			var radius: float = float(tg.get("radius", 140.0))
+			ci.draw_circle(center, radius, Color(0.95, 0.2, 0.2, 0.16 + 0.10 * progress))
+			ci.draw_circle(center, radius * progress, Color(0.95, 0.25, 0.2, 0.30))
+			ci.draw_arc(center, radius, 0.0, TAU, 48, Color(1.0, 0.25, 0.25, 0.85), 5.0, true)
+		elif kind == "dash":
+			var origin: Vector2 = tg.get("origin", Vector2.ZERO)
+			var dir: Vector2 = tg.get("dir", Vector2.RIGHT)
+			var length: float = float(tg.get("length", 1400.0))
+			var width: float = float(tg.get("width", 150.0))
+			var normal: Vector2 = Vector2(-dir.y, dir.x) * (width * 0.5)
+			var endp: Vector2 = origin + dir * length
+			var poly := PackedVector2Array([
+				origin + normal, endp + normal, endp - normal, origin - normal,
+			])
+			ci.draw_colored_polygon(poly, Color(0.95, 0.2, 0.2, 0.14 + 0.12 * progress))
+			var loop := PackedVector2Array([
+				origin + normal, endp + normal, endp - normal, origin - normal, origin + normal,
+			])
+			ci.draw_polyline(loop, Color(1.0, 0.28, 0.28, 0.85), 5.0, true)
+		elif kind == "burst":
+			var bpos: Vector2 = tg.get("pos", Vector2.ZERO)
+			var brad: float = float(tg.get("radius", 140.0))
+			var fade: float = 1.0 - progress
+			ci.draw_circle(bpos, brad * (0.6 + 0.4 * progress), Color(1.0, 0.45, 0.25, 0.35 * fade))
+			ci.draw_arc(bpos, brad * (0.8 + 0.2 * progress), 0.0, TAU, 48,
+				Color(1.0, 0.55, 0.3, 0.7 * fade), 6.0, true)
+
+
+## 綠色治療連線繪製。
+func draw_heal_links(ci: CanvasItem) -> void:
+	for hl: Dictionary in heal_links:
+		var life: float = float(hl.get("life", 0.0))
+		var mx: float = maxf(0.001, float(hl.get("max", 1.0)))
+		var alpha: float = clampf(life / mx, 0.0, 1.0)
+		var from: Vector2 = hl.get("from", Vector2.ZERO)
+		var to: Vector2 = hl.get("to", Vector2.ZERO)
+		ci.draw_line(from, to, Color(0.3, 0.95, 0.5, 0.85 * alpha), 6.0, true)
+		ci.draw_circle(to, 10.0 + 8.0 * (1.0 - alpha), Color(0.35, 1.0, 0.55, 0.45 * alpha))
 
 
 ## 技能彈道光效。

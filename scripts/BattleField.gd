@@ -273,6 +273,7 @@ func tick(delta: float) -> void:
 		_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	_move_player(delta)
 	_combat.tick_enemies(delta)
+	_waves.tick_mechanics(delta, enemies)
 	_portal.tick_portal(delta)
 	if player_hp <= 0.0:
 		queue_redraw()
@@ -321,10 +322,12 @@ func _draw() -> void:
 		return
 	draw_rect(arena, Color("#12222f"), true)
 	draw_rect(arena, Color("#1b3446"), false, 2.0)
+	_vfx.draw_telegraphs(self)
 	var target := get_nearest_enemy()
 	if not target.is_empty() and not is_moving():
 		draw_dashed_line(player_pos, target.get("pos", Vector2.ZERO), Color("#ffd166"), 3.0, 12.0)
 	_vfx.draw_projectiles(self, projectiles, _proj_radius)
+	_vfx.draw_heal_links(self)
 	for e: Dictionary in enemies:
 		_draw_enemy(e)
 	var p_col := Color("#fca5a5") if _invuln_timer > 0.0 else Color("#6ee7b7")
@@ -341,8 +344,15 @@ func _draw_enemy(e: Dictionary) -> void:
 	var erad := float(e.get("radius", _enemy_radius))
 	var is_boss := bool(e.get("is_boss", false))
 	var base_col := Color("#f59e0b") if is_boss else Color("#7fd18d")
+	if str(e.get("role", "")) == "healer":
+		base_col = Color("#4ade80")
 	var col := base_col if hp > 0.0 else Color("#42566b")
 	draw_circle(e.get("pos", Vector2.ZERO), erad, col)
+	if str(e.get("role", "")) == "healer" and hp > 0.0:
+		# 治療薩滿：外圈光環提示優先集火。
+		var pulse: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006)
+		draw_arc(e.get("pos", Vector2.ZERO), erad + 10.0 + 6.0 * pulse, 0.0, TAU, 32,
+			Color(0.35, 1.0, 0.55, 0.45 + 0.35 * pulse), 3.0, true)
 	if hp > 0.0 and float(e.get("max_hp", 1.0)) > 0.0:
 		var ratio := clampf(hp / float(e["max_hp"]), 0.0, 1.0)
 		var bar := Rect2((e.get("pos", Vector2.ZERO) as Vector2) + Vector2(-erad, -erad - 22.0),
