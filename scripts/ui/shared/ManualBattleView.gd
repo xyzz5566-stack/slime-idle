@@ -21,6 +21,7 @@ var _ended: bool = false
 var _draft_open: bool = false
 var _waves_cleared: int = 0
 var _max_waves: int = 7
+var _draft_modal: Control = null
 
 
 func setup(new_stage_name: String, stage_id: String) -> void:
@@ -38,7 +39,7 @@ func _ready() -> void:
 	add_child(bg)
 
 	_run_mgr = RunManagerScript.new()
-	_run_mgr.call("start_run", _max_waves)
+	_run_mgr.call("start_run")
 	_waves_cleared = 0
 
 	_field = BattleFieldScript.new()
@@ -203,7 +204,7 @@ func _on_wave_cleared() -> void:
 		_finish(true)
 		return
 
-	var mods: Dictionary = _run_mgr.call("get_aggregated_mods") as Dictionary
+	var mods: Dictionary = _run_mgr.call("get_aggregate_stats") as Dictionary
 	var wave_heal := float(mods.get("wave_heal", 0.0))
 	if wave_heal > 0.0 and _field.has_method("heal_player_ratio"):
 		_field.call("heal_player_ratio", wave_heal)
@@ -217,16 +218,17 @@ func _on_wave_cleared() -> void:
 		_on_card_picked("")
 		return
 
-	var modal: Control = DraftModalScript.new()
-	modal.call("setup", cleared_wave, _max_waves, cards, _run_mgr)
-	modal.connect("card_selected", _on_card_picked)
-	add_child(modal)
+	if _draft_modal == null or not is_instance_valid(_draft_modal):
+		_draft_modal = DraftModalScript.new()
+		add_child(_draft_modal)
+		_draft_modal.connect("card_selected", _on_card_picked)
+	_draft_modal.call("show_draft", cleared_wave, cards)
 
 
 func _on_card_picked(card_id: String) -> void:
 	if not card_id.is_empty():
 		_run_mgr.call("apply_card", card_id)
-		var mods: Dictionary = _run_mgr.call("get_aggregated_mods") as Dictionary
+		var mods: Dictionary = _run_mgr.call("get_aggregate_stats") as Dictionary
 		if _field != null and _field.has_method("apply_run_skills"):
 			_field.call("apply_run_skills", mods)
 	_draft_open = false
