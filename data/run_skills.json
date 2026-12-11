@@ -1,58 +1,129 @@
 {
-  "_comment": "任務 6-2：局內升級三選一通用技能池（弓箭傳說式）。data-only，數值全在這，腳本不寫死。",
-  "rules": { "draft_choices": 3, "max_level": 5, "weight": 1.0 },
+  "rarity_weights": {
+    "N": 1.0,
+    "R": 0.55,
+    "SR": 0.25
+  },
   "skills": [
     {
-      "id": "multi_shot",
-      "name": "多重射擊",
-      "tag": "彈幕",
-      "desc": "每次射擊多發射 1 支箭（扇形散開）",
-      "levels": [
-        { "extra_projectiles": 1, "spread_deg": 9 },
-        { "extra_projectiles": 2, "spread_deg": 12 },
-        { "extra_projectiles": 3, "spread_deg": 15 },
-        { "extra_projectiles": 4, "spread_deg": 18 },
-        { "extra_projectiles": 5, "spread_deg": 21 }
-      ]
+      "id": "atk_up",
+      "name": "攻擊提升",
+      "desc": "攻擊力提升 15%。",
+      "rarity": "N",
+      "type": "stat",
+      "key": "atk_percent",
+      "value": 0.15,
+      "max_stack": 5
     },
     {
-      "id": "attack_speed",
-      "name": "疾風攻速",
-      "tag": "攻速",
-      "desc": "自動射擊間隔縮短 12%／級",
-      "levels": [
-        { "atk_speed_percent": 0.12 },
-        { "atk_speed_percent": 0.24 },
-        { "atk_speed_percent": 0.36 },
-        { "atk_speed_percent": 0.48 },
-        { "atk_speed_percent": 0.60 }
-      ]
+      "id": "atk_speed",
+      "name": "疾風連射",
+      "desc": "攻擊速度提升 15%。",
+      "rarity": "N",
+      "type": "stat",
+      "key": "atk_speed_percent",
+      "value": 0.15,
+      "max_stack": 5
+    },
+    {
+      "id": "max_hp",
+      "name": "生命上限",
+      "desc": "生命上限提升 20%。",
+      "rarity": "N",
+      "type": "stat",
+      "key": "max_hp_percent",
+      "value": 0.2,
+      "max_stack": 5
+    },
+    {
+      "id": "crit_rate",
+      "name": "致命一擊",
+      "desc": "暴擊率提升 12%。",
+      "rarity": "R",
+      "type": "stat",
+      "key": "crit_rate",
+      "value": 0.12,
+      "max_stack": 3
+    },
+    {
+      "id": "crit_dmg",
+      "name": "爆傷增幅",
+      "desc": "暴擊傷害提升 35%。",
+      "rarity": "R",
+      "type": "stat",
+      "key": "crit_dmg",
+      "value": 0.35,
+      "max_stack": 3
+    },
+    {
+      "id": "damage_reduction",
+      "name": "鋼鐵外殼",
+      "desc": "受到傷害減少 10%。",
+      "rarity": "R",
+      "type": "stat",
+      "key": "damage_reduction",
+      "value": 0.1,
+      "max_stack": 3
+    },
+    {
+      "id": "wave_heal",
+      "name": "戰意回復",
+      "desc": "每通過一小關回復 15% 生命。",
+      "rarity": "R",
+      "type": "stat",
+      "key": "wave_heal",
+      "value": 0.15,
+      "max_stack": 3
+    },
+    {
+      "id": "front_arrows",
+      "name": "前方箭矢 +1",
+      "desc": "正前方額外射出 1 支箭。",
+      "rarity": "SR",
+      "type": "combat",
+      "key": "front_arrows",
+      "value": 1,
+      "max_stack": 2
+    },
+    {
+      "id": "diagonal_arrows",
+      "name": "斜向箭矢 +2",
+      "desc": "左右斜向各額外射出 1 支箭。",
+      "rarity": "SR",
+      "type": "combat",
+      "key": "diagonal_arrows",
+      "value": 2,
+      "max_stack": 2
+    },
+    {
+      "id": "ricochet",
+      "name": "彈射反彈",
+      "desc": "箭矢命中後可反彈至鄰近敵人。",
+      "rarity": "SR",
+      "type": "combat",
+      "key": "ricochet",
+      "value": 1,
+      "max_stack": 1
     },
     {
       "id": "pierce",
-      "name": "穿透箭",
-      "tag": "穿透",
-      "desc": "投射物可額外貫穿 1 個敵人／級",
-      "levels": [
-        { "pierce": 1 },
-        { "pierce": 2 },
-        { "pierce": 3 },
-        { "pierce": 4 },
-        { "pierce": 5 }
-      ]
+      "name": "穿透射擊",
+      "desc": "箭矢可穿透敵人繼續飛行。",
+      "rarity": "SR",
+      "type": "combat",
+      "key": "pierce",
+      "value": 1,
+      "max_stack": 1
     },
     {
-      "id": "crit",
-      "name": "致命瞄準",
-      "tag": "暴擊",
-      "desc": "暴擊率 +6%、暴擊傷害 +10%／級",
-      "levels": [
-        { "crit_rate": 0.06, "crit_dmg_percent": 0.10 },
-        { "crit_rate": 0.12, "crit_dmg_percent": 0.20 },
-        { "crit_rate": 0.18, "crit_dmg_percent": 0.30 },
-        { "crit_rate": 0.24, "crit_dmg_percent": 0.40 },
-        { "crit_rate": 0.30, "crit_dmg_percent": 0.50 }
-      ]
+      "id": "lifesteal",
+      "name": "嗜血吸收",
+      "desc": "造成傷害時吸取 8% 轉為生命。",
+      "rarity": "SR",
+      "type": "combat",
+      "key": "lifesteal",
+      "value": 0.08,
+      "max_stack": 3
     }
   ]
 }
