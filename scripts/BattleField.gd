@@ -255,11 +255,19 @@ func heal_player_ratio(ratio: float) -> void:
 	queue_redraw()
 
 
+## run_skills.json 用 long 名稱（atk_percent…），舊呼叫端用短名（atk_pct…）。
+## 兩種都吃，長名優先。
+func _mod_num(mods: Dictionary, long_key: String, short_key: String) -> float:
+	if mods.has(long_key):
+		return float(mods.get(long_key, 0.0))
+	return float(mods.get(short_key, 0.0))
+
+
 func apply_run_skills(mods: Dictionary) -> void:
-	_atk_pct = maxf(0.0, float(mods.get("atk_pct", 0.0)))
-	_atk_spd_pct = maxf(0.0, float(mods.get("atk_spd_pct", 0.0)))
-	_max_hp_pct = maxf(0.0, float(mods.get("max_hp_pct", 0.0)))
-	_dmg_red = clampf(float(mods.get("dmg_red", 0.0)), 0.0, 0.75)
+	_atk_pct = maxf(0.0, _mod_num(mods, "atk_percent", "atk_pct"))
+	_atk_spd_pct = maxf(0.0, _mod_num(mods, "atk_speed_percent", "atk_spd_pct"))
+	_max_hp_pct = maxf(0.0, _mod_num(mods, "max_hp_percent", "max_hp_pct"))
+	_dmg_red = clampf(_mod_num(mods, "damage_reduction", "dmg_red"), 0.0, 0.75)
 	_lifesteal = maxf(0.0, float(mods.get("lifesteal", 0.0)))
 	_front_arrows = maxi(0, int(mods.get("front_arrows", 0)))
 	_diagonal_arrows = maxi(0, int(mods.get("diagonal_arrows", 0)))
@@ -270,7 +278,8 @@ func apply_run_skills(mods: Dictionary) -> void:
 	_skill_crit_rate = maxf(0.0, float(mods.get("crit_rate", 0.0)))
 	var cdmg := float(mods.get("crit_dmg", mods.get("crit_dmg_percent", 0.0)))
 	_skill_crit_dmg = maxf(0.0, cdmg)
-	_skill_cooldown_mult = 1.0 / (1.0 + maxf(0.0, float(mods.get("atk_speed_percent", 0.0))))
+	# 攻速只透過 _atk_spd_pct 生效；這裡保持中性，避免重複套用。
+	_skill_cooldown_mult = 1.0
 	_recalc_derived_stats(false)
 
 
