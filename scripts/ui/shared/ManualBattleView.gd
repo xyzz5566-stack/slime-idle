@@ -22,6 +22,16 @@ var _draft_open: bool = false
 var _waves_cleared: int = 0
 var _max_waves: int = 7
 var _draft_modal: Control = null
+## 場中央提示（傳送門讀條／寶箱倒數）。
+var _center_hint: Label = null
+## 開箱跳字期間不讓 _update_center_hint 把提示關掉。
+var _hint_locked: bool = false
+## 剛清空的小關編號（傳送門階段 HUD 用，避免顯示下一關編號）。
+var _last_cleared_wave: int = 1
+## 第 1～6 小關清怪後：等待玩家站進傳送門讀條。
+var _awaiting_portal: bool = false
+## 第 7 小關首領擊破後：等待寶箱自動開啟。
+var _awaiting_chest: bool = false
 
 
 func setup(new_stage_name: String, stage_id: String) -> void:
@@ -47,6 +57,8 @@ func _ready() -> void:
 	_field.call("setup_wave", _stage_id, 1, false, {})
 	_field.connect("field_cleared", _on_wave_cleared)
 	_field.connect("player_died", _on_player_died)
+	_field.connect("portal_charged", _on_portal_charged)
+	_field.connect("chest_opened", _on_chest_opened)
 
 	_build_hud()
 	set_process(true)
@@ -81,6 +93,18 @@ func _build_hud() -> void:
 	_exit_btn.offset_bottom = 116
 	_exit_btn.pressed.connect(_finish.bind(false))
 	add_child(_exit_btn)
+
+	_center_hint = UIStyle.label("", 30, UIStyle.GOLD)
+	_center_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_center_hint.set_anchors_preset(Control.PRESET_CENTER)
+	_center_hint.offset_left = -320
+	_center_hint.offset_right = 320
+	_center_hint.offset_top = 60
+	_center_hint.offset_bottom = 200
+	_center_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_center_hint.visible = false
+	add_child(_center_hint)
 
 
 func get_field() -> Node2D:
@@ -161,18 +185,42 @@ func _process(_delta: float) -> void:
 	if _hud != null and not _draft_open:
 		var wave := int(_run_mgr.get("current_wave"))
 		var alive := int(_field.call("get_alive_count"))
-		if bool(_run_mgr.call("is_boss_wave")):
+		if _awaiting_portal:
+			_hud.text = "第 %d / %d 關已清空 · 前往傳送門" % [_last_cleared_wave, _max_waves]
+			_hud.add_theme_color_override("font_color", UIStyle.MINT)
+		elif _awaiting_chest:
+			_hud.text = "首領擊破 · 寶箱自動開啟中"
+			_hud.add_theme_color_override("font_color", UIStyle.GOLD)
+		elif bool(_run_mgr.call("is_boss_wave")):
 			_hud.text = "BOSS 決戰（第 %d / %d 關）· 剩餘 %d 隻" % [wave, _max_waves, alive]
 			_hud.add_theme_color_override("font_color", UIStyle.CORAL)
 		else:
 			_hud.text = "第 %d / %d 關 · 剩餘 %d 隻" % [wave, _max_waves, alive]
 			_hud.add_theme_color_override("font_color", UIStyle.GOLD)
+	_update_center_hint()
 	_update_aim()
 	queue_redraw()
 
 
+func _update_center_hint() -> void:
+	if _center_hint == null:
+		return
+	if _hint_locked:
+		return
+	if _awaiting_portal and _field != null:
+		var pct := int(round(float(_field.call("get_portal_progress")) * 100.0))
+		_center_hint.text = "站進傳送門前往下一關\n蓄力 %d%%" % pct
+		_center_hint.visible = true
+	elif _awaiting_chest and _field != null:
+		var remain := float(_field.call("get_chest_remaining"))
+		_center_hint.text = "寶箱自動開啟…%.1f 秒" % remain
+		_center_hint.visible = true
+	else:
+		_center_hint.visible = false
+
+
 func _update_aim() -> void:
-	if _field == null or _dragging or _draft_open:
+	if _field == null or _dragging or _draft_open or _awaiting_portal or _awaiting_chest:
 		_aim_visible = false
 		return
 	var target: Dictionary = _field.call("get_nearest_enemy")
@@ -192,17 +240,24 @@ func _draw() -> void:
 
 
 func _on_wave_cleared() -> void:
-	if _ended or _draft_open:
+	if _ended or _draft_open or _awaiting_portal or _awaiting_chest:
 		return
 	var cleared_wave := int(_run_mgr.get("current_wave"))
 	_waves_cleared = maxi(_waves_cleared, cleared_wave)
-	_run_mgr.call("advance_wave")
+	_hint_locked = false
+	_last_cleared_wave = cleared_wave
 
-	if bool(_run_mgr.call("is_run_complete")):
-		if _hud != null:
-			_hud.text = "7 關全通 · 首領擊破！"
-		_finish(true)
+	# 第 7 小關：首領倒下 → 原地掉寶箱，倒數 2 秒後自動開啟再結算。
+	if cleared_wave >= _max_waves:
+		_awaiting_chest = true
+		var boss_pos: Vector2 = _field.get("last_boss_death_pos")
+		if boss_pos == Vector2.ZERO:
+			boss_pos = _field.call("portal_center")
+		_field.call("spawn_chest", boss_pos)
+		_field.set_process(true)
 		return
+
+	_run_mgr.call("advance_wave")
 
 	var mods: Dictionary = _run_mgr.call("get_aggregate_stats") as Dictionary
 	var wave_heal := float(mods.get("wave_heal", 0.0))
@@ -233,10 +288,46 @@ func _on_card_picked(card_id: String) -> void:
 			_field.call("apply_run_skills", mods)
 	_draft_open = false
 	if _field != null and not _ended:
-		var next_wave := int(_run_mgr.get("current_wave"))
-		var is_boss := bool(_run_mgr.call("is_boss_wave"))
-		_field.call("setup_wave", _stage_id, next_wave, is_boss, {})
+		# 三選一完成後不直接跳關：先在場中央開傳送門，站滿 1.5 秒才進下一關。
+		_awaiting_portal = true
+		_field.call("open_portal")
 		_field.set_process(true)
+
+
+## 傳送門讀條滿 → 真正切換到下一小關。
+func _on_portal_charged() -> void:
+	if _ended or not _awaiting_portal or _field == null:
+		return
+	_awaiting_portal = false
+	_field.call("close_portal")
+	if _center_hint != null:
+		_center_hint.visible = false
+	var next_wave := int(_run_mgr.get("current_wave"))
+	var is_boss := bool(_run_mgr.call("is_boss_wave"))
+	# 第 2～7 小關：血量沿用上一關結束時的 player_hp，不重置回滿。
+	# 只有三選一拿到最大生命／治療類技能時，BattleField 才會依差額補血。
+	_field.call("setup_wave", _stage_id, next_wave, is_boss, {"preserve_hp": true})
+	_field.set_process(true)
+
+
+## 首領寶箱自動開啟 → 跳字、結算勝利。
+func _on_chest_opened() -> void:
+	if _ended or not _awaiting_chest:
+		return
+	_awaiting_chest = false
+	if _center_hint != null:
+		_hint_locked = true
+		_center_hint.text = "寶箱開啟！獲得通關獎勵！"
+		_center_hint.add_theme_color_override("font_color", UIStyle.MINT)
+		_center_hint.visible = true
+	_run_mgr.call("advance_wave")
+	# 讓開箱跳字與光效演完（0.8 秒）再結算，避免玩家只看到視窗。
+	var tween := create_tween()
+	tween.tween_interval(0.8)
+	tween.tween_callback(func() -> void:
+		if not is_instance_valid(self):
+			return
+		_finish(true))
 
 
 func _on_player_died() -> void:

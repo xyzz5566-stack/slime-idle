@@ -34,7 +34,7 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(900, 1220)
+	panel.custom_minimum_size = Vector2(940, 1420)
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.07, 0.09, 0.13, 0.98)
 	panel_style.set_corner_radius_all(30)
@@ -59,14 +59,17 @@ func _build_ui() -> void:
 	_title_label.text = ""
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_title_label.add_theme_font_size_override("font_size", 42)
+	# 中文一定要用 UIStyle 的 CJK 字型，否則 Web 版會退回內建字型而顯示方框。
+	_title_label.add_theme_font_override("font", UIStyle.get_bold_font())
+	_title_label.add_theme_font_size_override("font_size", 36)
 	_title_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	root_box.add_child(_title_label)
 
 	_hint_label = Label.new()
 	_hint_label.text = "點擊一張卡片以獲得強化"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.add_theme_font_size_override("font_size", 28)
+	_hint_label.add_theme_font_override("font", UIStyle.get_font())
+	_hint_label.add_theme_font_size_override("font_size", 24)
 	_hint_label.add_theme_color_override("font_color", Color(0.62, 0.72, 0.86))
 	root_box.add_child(_hint_label)
 
@@ -102,12 +105,16 @@ func _create_card_button(card: Dictionary) -> Button:
 	var max_stack := int(card.get("max_stack", 1))
 
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0, 296)
+	# 加大可點擊區域：整張卡片（含空白處）都算點擊範圍。
+	btn.custom_minimum_size = Vector2(0, 340)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_override("font", UIStyle.get_font())
 	btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.13, 0.16, 0.23, 0.98), accent))
 	btn.add_theme_stylebox_override("hover", _make_card_style(Color(0.18, 0.23, 0.32, 1.0), accent))
 	btn.add_theme_stylebox_override("pressed", _make_card_style(Color(0.10, 0.12, 0.18, 1.0), accent))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var content := VBoxContainer.new()
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -122,21 +129,24 @@ func _create_card_button(card: Dictionary) -> Button:
 
 	var tag := Label.new()
 	tag.text = "【%s・%s】" % [rarity, _type_label(card_type)]
-	tag.add_theme_font_size_override("font_size", 26)
+	tag.add_theme_font_override("font", UIStyle.get_bold_font())
+	tag.add_theme_font_size_override("font_size", 24)
 	tag.add_theme_color_override("font_color", accent)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(tag)
 
 	var name_label := Label.new()
 	name_label.text = card_name
-	name_label.add_theme_font_size_override("font_size", 44)
+	name_label.add_theme_font_override("font", UIStyle.get_bold_font())
+	name_label.add_theme_font_size_override("font_size", 30)
 	name_label.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(name_label)
 
 	var stack_label := Label.new()
 	stack_label.text = "目前層數：%d / %d" % [current_stack, max_stack]
-	stack_label.add_theme_font_size_override("font_size", 28)
+	stack_label.add_theme_font_override("font", UIStyle.get_font())
+	stack_label.add_theme_font_size_override("font_size", 24)
 	stack_label.add_theme_color_override("font_color", Color(0.75, 0.84, 0.95))
 	stack_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(stack_label)
@@ -144,7 +154,8 @@ func _create_card_button(card: Dictionary) -> Button:
 	var desc_label := Label.new()
 	desc_label.text = desc
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_label.add_theme_font_size_override("font_size", 28)
+	desc_label.add_theme_font_override("font", UIStyle.get_font())
+	desc_label.add_theme_font_size_override("font_size", 24)
 	desc_label.add_theme_color_override("font_color", Color(0.68, 0.76, 0.88))
 	desc_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(desc_label)

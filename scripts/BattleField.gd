@@ -5,6 +5,10 @@ signal enemy_damaged(enemy_id: String, damage: float, remaining: float)
 signal enemy_killed(enemy_id: String)
 signal field_cleared
 signal player_died
+## 玩家在場中央傳送門內站滿 1.5 秒（讀條完成）時發出。
+signal portal_charged
+## 首領寶箱倒數結束、自動開啟時發出。
+signal chest_opened
 
 const FALLBACK_ARENA := Rect2(72.0, 520.0, 936.0, 1040.0)
 const FALLBACK_PLAYER_SPEED := 260.0
@@ -15,6 +19,12 @@ const FALLBACK_PROJECTILE_RADIUS := 18.0
 const FALLBACK_COOLDOWN := 0.45
 const FALLBACK_LIFE := 2.5
 const FALLBACK_MAX_ALIVE := 32
+
+## 場中央傳送門：半徑與需停留時間（秒）。
+const PORTAL_RADIUS := 110.0
+const PORTAL_HOLD := 1.5
+## 首領寶箱自動開啟倒數（秒）。
+const CHEST_COUNTDOWN := 2.0
 
 var stage_id: String = ""
 var arena: Rect2 = FALLBACK_ARENA
@@ -29,6 +39,16 @@ var player_hp: float = 100.0
 
 var enemies: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
+
+var _portal_active: bool = false
+var _portal_progress: float = 0.0
+var _chest_active: bool = false
+var _chest_pos: Vector2 = Vector2.ZERO
+var _chest_timer: float = 0.0
+## 開箱光效殘留時間（秒），只影響繪製。
+var _chest_flash: float = 0.0
+## 首領死亡位置，供 ManualBattleView 在該處掉寶箱。
+var last_boss_death_pos: Vector2 = Vector2.ZERO
 
 var _joystick: Vector2 = Vector2.ZERO
 var _dragging: bool = false
@@ -130,6 +150,12 @@ func setup(new_stage_id: String, options: Dictionary = {}) -> void:
 
 
 func setup_wave(new_stage_id: String, wave: int, is_boss: bool, options: Dictionary = {}) -> void:
+	# 跨小關血量繼承：先把目前血量／上限記下來。
+	# 第 2～7 小關開戰時絕對不能重置回滿，只能沿用上一關結束時的 player_hp；
+	# 若三選一拿到「增加最大生命」或治療類效果（已由 apply_run_skills 先算完），
+	# 才依最大生命的差額補血。
+	var carried_hp := player_hp
+	var carried_max := player_max_hp
 	stage_id = new_stage_id
 	if wave <= 1:
 		_load_config()
@@ -139,11 +165,24 @@ func setup_wave(new_stage_id: String, wave: int, is_boss: bool, options: Diction
 	opts["wave"] = wave
 	opts["is_boss"] = is_boss
 	_spawn_wave_internal(opts)
+	# 第 2 關以後（或呼叫端明確要求 preserve_hp）繼承血量。
+	if wave > 1 or bool(options.get("preserve_hp", false)):
+		if player_max_hp > carried_max:
+			# 最大生命變高：補上差額（等同治療），但不得超過新上限。
+			player_hp = minf(player_max_hp, carried_hp + (player_max_hp - carried_max))
+		else:
+			player_hp = clampf(carried_hp, 0.0, player_max_hp)
+	queue_redraw()
 
 
 func _spawn_wave_internal(options: Dictionary) -> void:
 	enemies.clear()
 	projectiles.clear()
+	_portal_active = false
+	_portal_progress = 0.0
+	_chest_active = false
+	_chest_timer = 0.0
+	_chest_flash = 0.0
 	_joystick = Vector2.ZERO
 	_dragging = false
 	_cooldown = 0.12
@@ -255,6 +294,83 @@ func heal_player_ratio(ratio: float) -> void:
 	queue_redraw()
 
 
+# --- 場中央傳送門 ---------------------------------------------------------
+
+## 清完一波並完成三選一後呼叫：在戰場正中央開啟傳送門。
+func open_portal() -> void:
+	_portal_active = true
+	_portal_progress = 0.0
+	queue_redraw()
+
+
+func close_portal() -> void:
+	_portal_active = false
+	_portal_progress = 0.0
+	queue_redraw()
+
+
+func is_portal_active() -> bool:
+	return _portal_active
+
+
+func portal_center() -> Vector2:
+	return arena.get_center()
+
+
+## 0.0～1.0 的蓄力進度（供 HUD 顯示）。
+func get_portal_progress() -> float:
+	return clampf(_portal_progress / PORTAL_HOLD, 0.0, 1.0)
+
+
+func _tick_portal(delta: float) -> void:
+	if not _portal_active:
+		return
+	var inside := player_pos.distance_to(portal_center()) <= PORTAL_RADIUS
+	if not inside:
+		# 離開範圍立刻歸零（不是慢慢消退）。
+		_portal_progress = 0.0
+		return
+	_portal_progress += delta
+	if _portal_progress >= PORTAL_HOLD:
+		_portal_progress = PORTAL_HOLD
+		_portal_active = false
+		portal_charged.emit()
+
+
+# --- 首領寶箱 -------------------------------------------------------------
+
+## 在指定位置掉落寶箱並開始自動開啟倒數。
+func spawn_chest(pos: Vector2) -> void:
+	_chest_pos = pos
+	_chest_active = true
+	_chest_timer = CHEST_COUNTDOWN
+	_chest_flash = 0.0
+	queue_redraw()
+
+
+func is_chest_active() -> bool:
+	return _chest_active or _chest_flash > 0.0
+
+
+## 剩餘倒數秒數（供 HUD 顯示）。
+func get_chest_remaining() -> float:
+	return maxf(0.0, _chest_timer)
+
+
+func _tick_chest(delta: float) -> void:
+	if _chest_flash > 0.0:
+		_chest_flash = maxf(0.0, _chest_flash - delta)
+	if not _chest_active:
+		return
+	_chest_timer -= delta
+	if _chest_timer <= 0.0:
+		_chest_timer = 0.0
+		_chest_active = false
+		_chest_flash = 0.6
+		chest_opened.emit()
+	queue_redraw()
+
+
 ## run_skills.json 用 long 名稱（atk_percent…），舊呼叫端用短名（atk_pct…）。
 ## 兩種都吃，長名優先。
 func _mod_num(mods: Dictionary, long_key: String, short_key: String) -> float:
@@ -341,12 +457,21 @@ func is_sweep_mode() -> bool:
 
 
 func tick(delta: float) -> void:
-	if delta <= 0.0 or player_hp <= 0.0:
+	if delta <= 0.0:
+		return
+	# 寶箱倒數不受死亡影響：首領已死、結算要照跑。
+	_tick_chest(delta)
+	if player_hp <= 0.0:
+		queue_redraw()
 		return
 	if _invuln_timer > 0.0:
 		_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	_move_player(delta)
 	_tick_enemies(delta)
+	_tick_portal(delta)
+	if player_hp <= 0.0:
+		queue_redraw()
+		return
 	_tick_cooldown(delta)
 	_tick_projectiles(delta)
 	queue_redraw()
@@ -563,6 +688,8 @@ func _apply_damage(enemy: Dictionary, damage: float) -> void:
 	enemy["hp"] = hp
 	enemy_damaged.emit(str(enemy.get("id", "")), damage, hp)
 	if hp <= 0.0:
+		if bool(enemy.get("is_boss", false)):
+			last_boss_death_pos = enemy.get("pos", arena.get_center())
 		if _lifesteal > 0.0:
 			heal_player_ratio(_lifesteal)
 		enemy_killed.emit(str(enemy.get("id", "")))
@@ -621,6 +748,54 @@ func _draw() -> void:
 	if is_moving():
 		draw_circle(player_pos, joystick_radius, Color(1, 1, 1, 0.10))
 		draw_circle(player_pos + _joystick * joystick_radius, 44.0, Color(1, 1, 1, 0.35))
+	_draw_portal()
+	_draw_chest()
+
+
+func _draw_portal() -> void:
+	if not _portal_active:
+		return
+	var c := portal_center()
+	var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006)
+	# 外圈光暈
+	draw_circle(c, PORTAL_RADIUS * 1.16, Color(0.42, 0.72, 1.0, 0.10 + 0.08 * pulse))
+	draw_circle(c, PORTAL_RADIUS, Color(0.16, 0.30, 0.52, 0.55))
+	# 圓環蓄力進度：以順時針扇段畫出。
+	var ratio := get_portal_progress()
+	if ratio > 0.001:
+		var points := PackedVector2Array()
+		var steps := maxi(6, int(48.0 * ratio))
+		points.append(c)
+		for i in range(steps + 1):
+			var ang := -PI * 0.5 + TAU * ratio * (float(i) / float(steps))
+			points.append(c + Vector2(cos(ang), sin(ang)) * PORTAL_RADIUS)
+		if points.size() >= 3:
+			draw_colored_polygon(points, Color(0.46, 0.94, 0.78, 0.62))
+	draw_arc(c, PORTAL_RADIUS, 0.0, TAU, 64, Color(0.55, 0.85, 1.0, 0.95), 6.0, true)
+	draw_arc(c, PORTAL_RADIUS * 0.86, 0.0, TAU, 64, Color(0.42, 0.72, 1.0, 0.45), 3.0, true)
+
+
+func _draw_chest() -> void:
+	if _chest_flash <= 0.0 and not _chest_active:
+		return
+	var c := _chest_pos
+	var size := Vector2(96.0, 72.0)
+	if _chest_flash > 0.0:
+		# 開箱光效：一圈擴散光環。
+		var t := 1.0 - (_chest_flash / 0.6)
+		for i in range(3):
+			var r := 60.0 + 150.0 * t + float(i) * 40.0
+			draw_arc(c, r, 0.0, TAU, 48, Color(1.0, 0.85, 0.35, 0.55 * (1.0 - t)), 8.0, true)
+		draw_circle(c, 40.0 + 60.0 * t, Color(1.0, 0.92, 0.55, 0.35 * (1.0 - t)))
+		return
+	var pulse2 := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.008)
+	draw_circle(c, 86.0, Color(1.0, 0.82, 0.28, 0.16 + 0.12 * pulse2))
+	var rect := Rect2(c - size * 0.5, size)
+	draw_rect(rect, Color("#8a5a1e"), true)
+	draw_rect(rect, Color("#ffd166"), false, 4.0)
+	draw_rect(Rect2(rect.position, Vector2(size.x, size.y * 0.34)), Color("#a8702a"), true)
+	draw_rect(Rect2(rect.position + Vector2(size.x * 0.44, size.y * 0.30), Vector2(size.x * 0.12, size.y * 0.28)),
+		Color("#ffd166"), true)
 
 
 func _dict(source: Dictionary, key: String) -> Dictionary:
