@@ -19,7 +19,7 @@ func selected_stage_id() -> String:
 
 
 func slime_level() -> int:
-	var slime := page.get_node_or_null("/root/SlimeLevelSystem")
+	var slime = page.get_node_or_null("/root/SlimeLevelSystem")
 	if slime == null:
 		return 1
 	return int(slime.get("level"))
@@ -55,7 +55,7 @@ func manual_battle(stage_id: String) -> void:
 	host._stage.call("mark_manual_fight")
 
 	var level_before := slime_level()
-	var stage_name := host._stage_name({"stage_id": stage_id})
+	var stage_name: String = host._stage_name({"stage_id": stage_id})
 	var view_ref: Array = [null]
 	var view_ctrl: Variant = shell.call("show_manual_battle", stage_name, stage_id,
 		func(cleared: bool) -> void:

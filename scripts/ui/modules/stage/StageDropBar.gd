@@ -128,7 +128,7 @@ func _make_drop_chip(entry: Dictionary) -> Button:
 	btn.clip_text = false
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.custom_minimum_size = Vector2(116, 52)
-	btn.text = "%s· %s" % ["首通 " if first else "常規 ", resource_name(id)]
+	btn.text = "%s· %s" % ["首通 " if first else "常規 ", page.resource_name(id)]
 	btn.add_theme_font_size_override("font_size", 20)
 	btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 	btn.add_theme_color_override("font_hover_color", UIStyle.TEXT_LIGHT)
@@ -199,13 +199,13 @@ func _refresh_drop_hint(entries: Array) -> void:
 		return
 	var tag := "首通掉落" if bool(chosen.get("first_clear", false)) else "常規掉落"
 	_drop_hint.text = "【%s】目前持有：%d 個 · %s" % [
-		resource_name(_drop_selected_id), inventory_of(_drop_selected_id), tag]
+		page.resource_name(_drop_selected_id), inventory_of(_drop_selected_id), tag]
 	var color := _drop_border_color(_drop_selected_id, chosen)
 	_drop_hint.add_theme_color_override("font_color", color if color.a > 0.5 else UIStyle.TEXT_LIGHT)
 
 
 func inventory_of(id: String) -> int:
-	var gm_node := page.get_node_or_null("/root/GameManager")
+	var gm_node = page.get_node_or_null("/root/GameManager")
 	if gm_node == null:
 		return 0
 	for method_name: String in ["get_resource", "resource_amount", "get_amount"]:

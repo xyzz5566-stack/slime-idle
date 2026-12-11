@@ -123,7 +123,7 @@ func run_grind(stage_id: String) -> void:
 	if not bool(summary.get("ok", true)):
 		var reason := str(summary.get("reason", "掃蕩失敗"))
 		if reason.contains("體力"):
-			var shell := host.get_tree().get_first_node_in_group(UIBridge.GROUP)
+			var shell = host.get_tree().get_first_node_in_group(UIBridge.GROUP)
 			if shell != null and shell.has_method("show_battle_result"):
 				var modal_lines: Array = [
 					"目前體力 %d / %d，打一場需要 1 點。" % [
