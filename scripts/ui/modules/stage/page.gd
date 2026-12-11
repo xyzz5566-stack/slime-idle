@@ -132,10 +132,20 @@ func _gate_for_stage(stage_id: String) -> Dictionary:
 	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
 	gate["ok"] = bool(can.get("ok", false))
 	gate["reason"] = str(can.get("reason", "無法挑戰"))
-	if bool(gate["ok"]) and not _has_battle_stamina():
+	if bool(gate["ok"]) and not stage_ignores_stamina(stage_id) and not _has_battle_stamina():
 		gate["ok"] = false
 		gate["reason"] = "戰鬥體力不足"
 	return gate
+
+
+## 關卡是否免體力（stamina_cost <= 0）；缺少欄位時預設 1，維持一般關卡扣體力。
+func stage_ignores_stamina(stage_id: String) -> bool:
+	if stage_id.is_empty() or _stage == null:
+		return false
+	var data: Dictionary = _stage.call("get_stage_by_id", stage_id) as Dictionary
+	if data.is_empty():
+		return false
+	return int(data.get("stamina_cost", 1)) <= 0
 
 
 func _build_body() -> void:
@@ -219,9 +229,10 @@ func _challenge_gate(index: int) -> Dictionary:
 	if stage_id.is_empty():
 		return gate
 
+	var free_stage := stage_ignores_stamina(stage_id)
 	var cleared_through := int(_stage.get("highest_cleared"))
 	if index <= cleared_through and bool(_stage.call("is_stage_unlocked", index)) \
-			and _has_battle_stamina():
+			and (free_stage or _has_battle_stamina()):
 		gate["ok"] = true
 		gate["reason"] = ""
 		return gate
@@ -229,7 +240,7 @@ func _challenge_gate(index: int) -> Dictionary:
 	var can: Dictionary = _stage.call("can_challenge", stage_id) as Dictionary
 	gate["ok"] = bool(can.get("ok", false))
 	gate["reason"] = str(can.get("reason", "無法挑戰"))
-	if bool(gate["ok"]) and not _has_battle_stamina():
+	if bool(gate["ok"]) and not free_stage and not _has_battle_stamina():
 		gate["ok"] = false
 		gate["reason"] = "戰鬥體力不足"
 	return gate

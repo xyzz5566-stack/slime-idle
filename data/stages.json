@@ -649,6 +649,7 @@
       "enemy_atk_scale": 18.9,
       "clear_seconds": 200,
       "enter_cost": {},
+      "stamina_cost": 0,
       "drop_table": [
         {
           "id": "gold",

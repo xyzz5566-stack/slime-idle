@@ -172,7 +172,7 @@ func on_weekly_boss_try() -> void:
 	if not bool(result.get("ok", false)):
 		host.toast(str(result.get("reason", "無法試打")))
 		return
-	var shell := host.shell_for_float()
+	var shell: Node = host.shell_for_float()
 	if shell != null:
 		FloatingText.spawn_center_top(shell,
 			"木樁傷害 %s（最高 %s）" % [
@@ -193,7 +193,7 @@ func on_weekly_boss_claim(tier_id: String) -> void:
 	var granted: Dictionary = result.get("rewards", {})
 	var parts: Array[String] = []
 	for key: Variant in granted.keys():
-		parts.append("%s +%d" % [resource_name(str(key)), int(granted[key])])
+		parts.append("%s +%d" % [host.resource_name(str(key)), int(granted[key])])
 	host.toast("已領取：" + "、".join(parts))
 	refresh_weekly_boss()
 
@@ -391,7 +391,7 @@ func refresh_hero() -> void:
 	var host = page
 	if host._stage == null or host._hero_name == null:
 		return
-	var index := host._selected_index
+	var index: int = int(host._selected_index)
 	var stage_data: Dictionary = host._stage.call("get_stage_by_index", index) as Dictionary
 	var unlocked := bool(host._stage.call("is_stage_unlocked", index))
 	var cleared_through: int = int(host._stage.get("highest_cleared"))
@@ -515,6 +515,7 @@ func refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) ->
 
 	var gate: Dictionary = host._challenge_gate(host._selected_index)
 	var can_go := bool(gate.get("ok", false))
+	var free_stage: bool = host.stage_ignores_stamina(stage_id)
 
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 12)
@@ -559,7 +560,7 @@ func refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) ->
 	var fight_text := "出戰"
 	var fight_bg := Color("#10B981")
 	var fight_fg := UIStyle.TEXT_DARK
-	if not host._has_battle_stamina():
+	if not free_stage and not host._has_battle_stamina():
 		fight_text = "體力不足"
 		fight_bg = UIStyle.LOCKED
 		fight_fg = UIStyle.TEXT_MUTED

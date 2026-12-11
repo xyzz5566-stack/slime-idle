@@ -35,14 +35,18 @@ func manual_battle(stage_id: String) -> void:
 		host._dismiss_result_modal_and_warn(str(gate.get("reason", "無法挑戰")))
 		return
 
-	var shell := host.get_tree().get_first_node_in_group(UIBridge.GROUP)
+	var shell: Node = host.get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if shell == null or not shell.has_method("show_manual_battle"):
 		host.toast("無法進入手動戰鬥")
 		host._refresh()
 		return
 
 	host._busy = true
-	var paid := bool(host._battle.call("consume_battle_energy"))
+	# 免體力關卡（stamina_cost <= 0，如深淵測試關）不檢查也不扣除體力。
+	var free_stage: bool = host.stage_ignores_stamina(stage_id)
+	var paid: bool = true
+	if not free_stage:
+		paid = bool(host._battle.call("consume_battle_energy"))
 	host._busy = false
 	if not paid:
 		host._dismiss_result_modal_and_warn("戰鬥體力不足")
@@ -79,9 +83,9 @@ func manual_battle(stage_id: String) -> void:
 				]
 				if bonus_mult > 1.0:
 					win_lines.append("★ 每日首勝加成")
-				var next_index := host._stage.call(
-					"get_adjacent_main_stage_index", host._selected_index, 1) if host._stage != null else -1
-				var has_next := bool(cleared_info.get("first_clear", false)) \
+				var next_index: int = int(host._stage.call(
+					"get_adjacent_main_stage_index", host._selected_index, 1)) if host._stage != null else -1
+				var has_next: bool = bool(cleared_info.get("first_clear", false)) \
 					and stage_id == selected_stage_id() \
 					and host._stage != null and next_index >= 0 \
 					and bool(host._stage.call("is_stage_unlocked", next_index))
@@ -131,7 +135,7 @@ func grant_partial_wave_loot(stage_id: String, waves_cleared: int, max_waves: in
 	if stage_data.is_empty():
 		return granted
 	var ratio := clampf(float(waves_cleared) / float(max_waves), 0.1, 0.9)
-	var gm_node := host.get_node_or_null("/root/GameManager")
+	var gm_node: Node = host.get_node_or_null("/root/GameManager")
 	if gm_node == null or not gm_node.has_method("add_resource"):
 		return granted
 	var table: Variant = stage_data.get("drop_table", [])
@@ -178,11 +182,11 @@ func show_run_level_up(shell: Node, gained: int) -> void:
 
 
 func _active_field() -> Node:
-	var shell := page.get_tree().get_first_node_in_group(UIBridge.GROUP)
+	var shell: Node = page.get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if shell == null:
 		return null
 	for child: Node in shell.get_children():
-		var found := _find_field(child)
+		var found: Node = _find_field(child)
 		if found != null:
 			return found
 	return null
@@ -192,7 +196,7 @@ func _find_field(node: Node) -> Node:
 	if node.get_script() != null and str(node.get_script().resource_path).ends_with("BattleField.gd"):
 		return node
 	for c: Node in node.get_children():
-		var found := _find_field(c)
+		var found: Node = _find_field(c)
 		if found != null:
 			return found
 	return null
@@ -235,9 +239,9 @@ func show_result(result: Dictionary) -> void:
 		"剩餘生命：%d / %d" % [int(hp_left), int(max_hp)],
 		"獲得：%s" % host._drops_summary(drops),
 	]
-	var next_index := host._stage.call(
-		"get_adjacent_main_stage_index", host._selected_index, 1) if host._stage != null else -1
-	var has_next := bool(result.get("first_clear", false)) \
+	var next_index: int = int(host._stage.call(
+		"get_adjacent_main_stage_index", host._selected_index, 1)) if host._stage != null else -1
+	var has_next: bool = bool(result.get("first_clear", false)) \
 		and str(result.get("stage_id", "")) == selected_stage_id() \
 		and host._stage != null and next_index >= 0 \
 		and bool(host._stage.call("is_stage_unlocked", next_index))
