@@ -1,23 +1,13 @@
 extends Control
 
-## ============================================================================
-## ManualBattleView.gd — 任務 6-3 補完：把 BattleField 真正掛進主 UI
-##
-## 為什麼需要這一支：
-##   BattleField.gd（6-1）與 RunSkillPool.gd（6-2）都已完成，但一直沒有
-##   任何頁面實例化它 —— 玩家只能看 BattleView 的自動重播，玩不到
-##   「拖曳移動 + 自動射擊」。這裡負責把場地接上真實輸入與結束流程。
-##
-## 分層：
-##   本節點（全螢幕 Control，吃輸入）→ BattleField（Node2D，畫場地與投射物）
-## 數值仍全部由 BattleField / BattleSystem 決定，這裡不重算傷害。
-## ============================================================================
-
 signal finished(cleared: bool)
 
 const BattleFieldScript := preload("res://scripts/BattleField.gd")
+const RunManagerScript := preload("res://scripts/manual_run/ManualRunManager.gd")
+const DraftModalScript := preload("res://scripts/manual_run/RunDraftModal.gd")
 
 var _field: Node2D = null
+var _run_mgr: RefCounted = null
 var _stage_id: String = ""
 var _stage_name: String = ""
 var _aim_visible: bool = false
@@ -25,7 +15,12 @@ var _touch_index: int = -1
 var _dragging: bool = false
 var _exit_btn: Button = null
 var _hud: Label = null
+var _hp_bar: ProgressBar = null
+var _hp_label: Label = null
 var _ended: bool = false
+var _draft_open: bool = false
+var _waves_cleared: int = 0
+var _max_waves: int = 7
 
 
 func setup(new_stage_name: String, stage_id: String) -> void:
@@ -36,32 +31,48 @@ func setup(new_stage_name: String, stage_id: String) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# 背景：蓋掉下面的頁面，與 BattleView 同一套語言。
 	var bg := ColorRect.new()
 	bg.color = Color("#0b1620")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
+	_run_mgr = RunManagerScript.new()
+	_run_mgr.call("start_run", _max_waves)
+	_waves_cleared = 0
+
 	_field = BattleFieldScript.new()
 	add_child(_field)
-	_field.call("setup", _stage_id, {})
-	_field.connect("field_cleared", _on_cleared)
+	_field.call("setup_wave", _stage_id, 1, false, {})
+	_field.connect("field_cleared", _on_wave_cleared)
+	_field.connect("player_died", _on_player_died)
 
 	_build_hud()
 	set_process(true)
 
 
 func _build_hud() -> void:
-	var title := UIStyle.label("手動戰鬥　·　%s" % _stage_name, 30, UIStyle.TEXT_LIGHT)
+	var title := UIStyle.label("手動出戰 · %s" % _stage_name, 30, UIStyle.TEXT_LIGHT)
 	title.position = Vector2(48, 48)
 	add_child(title)
 
-	_hud = UIStyle.label("拖曳左下搖桿移動　·　放開自動射擊最近敵人", 24, UIStyle.TEXT_MUTED)
+	_hud = UIStyle.label("第 1 / %d 關 · 拖曳移動、放開自動射擊" % _max_waves, 24, UIStyle.GOLD)
 	_hud.position = Vector2(48, 96)
 	add_child(_hud)
 
-	_exit_btn = UIStyle.button("離開", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
+	_hp_bar = ProgressBar.new()
+	_hp_bar.position = Vector2(48, 144)
+	_hp_bar.custom_minimum_size = Vector2(540, 26)
+	_hp_bar.show_percentage = false
+	_hp_bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_PANEL, 10))
+	_hp_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.MINT, 10))
+	add_child(_hp_bar)
+
+	_hp_label = UIStyle.label("", 22, UIStyle.TEXT_LIGHT)
+	_hp_label.position = Vector2(604, 142)
+	add_child(_hp_label)
+
+	_exit_btn = UIStyle.button("撤退", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
 	_exit_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_exit_btn.offset_left = -180
 	_exit_btn.offset_right = -40
@@ -70,17 +81,18 @@ func _build_hud() -> void:
 	_exit_btn.pressed.connect(_finish.bind(false))
 	add_child(_exit_btn)
 
-	# 自動瞄準指示線：由這一層畫在最上面，避免被場地遮住。
-	set_process(true)
-
 
 func get_field() -> Node2D:
 	return _field
 
 
-# ---------------------------------------------------------------------------
-# 輸入：單指拖曳 → 虛擬搖桿
-# ---------------------------------------------------------------------------
+func get_waves_cleared() -> int:
+	return _waves_cleared
+
+
+func get_max_waves() -> int:
+	return _max_waves
+
 
 func _joystick_origin() -> Vector2:
 	var h := size.y
@@ -88,7 +100,7 @@ func _joystick_origin() -> Vector2:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if _field == null:
+	if _field == null or _draft_open:
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -139,15 +151,27 @@ func is_dragging() -> bool:
 func _process(_delta: float) -> void:
 	if _field == null or _ended:
 		return
-	if _hud != null:
-		_hud.text = "剩餘 %d 隻　·　拖曳移動、放開自動射擊" % int(_field.call("get_alive_count"))
+	if _hp_bar != null and _hp_label != null:
+		var cur := float(_field.get("player_hp"))
+		var mx := maxf(1.0, float(_field.get("player_max_hp")))
+		_hp_bar.max_value = mx
+		_hp_bar.value = cur
+		_hp_label.text = "生命 %d / %d" % [int(ceil(cur)), int(ceil(mx))]
+	if _hud != null and not _draft_open:
+		var wave := int(_run_mgr.get("current_wave"))
+		var alive := int(_field.call("get_alive_count"))
+		if bool(_run_mgr.call("is_boss_wave")):
+			_hud.text = "BOSS 決戰（第 %d / %d 關）· 剩餘 %d 隻" % [wave, _max_waves, alive]
+			_hud.add_theme_color_override("font_color", UIStyle.CORAL)
+		else:
+			_hud.text = "第 %d / %d 關 · 剩餘 %d 隻" % [wave, _max_waves, alive]
+			_hud.add_theme_color_override("font_color", UIStyle.GOLD)
 	_update_aim()
 	queue_redraw()
 
 
-## 瞄準線：站定且有目標時，從玩家指向最近敵人。
 func _update_aim() -> void:
-	if _field == null or _dragging:
+	if _field == null or _dragging or _draft_open:
 		_aim_visible = false
 		return
 	var target: Dictionary = _field.call("get_nearest_enemy")
@@ -155,7 +179,7 @@ func _update_aim() -> void:
 
 
 func _draw() -> void:
-	if _field == null or not _aim_visible:
+	if _field == null or not _aim_visible or _draft_open:
 		return
 	var target: Dictionary = _field.call("get_nearest_enemy")
 	if target.is_empty():
@@ -166,11 +190,59 @@ func _draw() -> void:
 	draw_circle(to, 14.0, Color(1.0, 0.82, 0.4, 0.65))
 
 
-func _on_cleared() -> void:
+func _on_wave_cleared() -> void:
+	if _ended or _draft_open:
+		return
+	var cleared_wave := int(_run_mgr.get("current_wave"))
+	_waves_cleared = maxi(_waves_cleared, cleared_wave)
+	_run_mgr.call("advance_wave")
+
+	if bool(_run_mgr.call("is_run_complete")):
+		if _hud != null:
+			_hud.text = "7 關全通 · 首領擊破！"
+		_finish(true)
+		return
+
+	var mods: Dictionary = _run_mgr.call("get_aggregated_mods") as Dictionary
+	var wave_heal := float(mods.get("wave_heal", 0.0))
+	if wave_heal > 0.0 and _field.has_method("heal_player_ratio"):
+		_field.call("heal_player_ratio", wave_heal)
+
+	_release()
+	_draft_open = true
+	_field.set_process(false)
+
+	var cards: Array = _run_mgr.call("roll_three_cards")
+	if cards.is_empty():
+		_on_card_picked("")
+		return
+
+	var modal: Control = DraftModalScript.new()
+	modal.call("setup", cleared_wave, _max_waves, cards, _run_mgr)
+	modal.connect("card_selected", _on_card_picked)
+	add_child(modal)
+
+
+func _on_card_picked(card_id: String) -> void:
+	if not card_id.is_empty():
+		_run_mgr.call("apply_card", card_id)
+		var mods: Dictionary = _run_mgr.call("get_aggregated_mods") as Dictionary
+		if _field != null and _field.has_method("apply_run_skills"):
+			_field.call("apply_run_skills", mods)
+	_draft_open = false
+	if _field != null and not _ended:
+		var next_wave := int(_run_mgr.get("current_wave"))
+		var is_boss := bool(_run_mgr.call("is_boss_wave"))
+		_field.call("setup_wave", _stage_id, next_wave, is_boss, {})
+		_field.set_process(true)
+
+
+func _on_player_died() -> void:
 	if _ended:
 		return
-	_hud.text = "全部擊倒！"
-	_finish(true)
+	if _hud != null:
+		_hud.text = "史萊姆倒下了（通關 %d / %d 關）" % [_waves_cleared, _max_waves]
+	_finish(false)
 
 
 func _finish(cleared: bool) -> void:
@@ -182,7 +254,6 @@ func _finish(cleared: bool) -> void:
 	queue_free()
 
 
-## 供測試/外部套用局內三選一技能。
 func apply_run_skills(mods: Dictionary) -> void:
 	if _field != null and _field.has_method("apply_run_skills"):
 		_field.call("apply_run_skills", mods)
