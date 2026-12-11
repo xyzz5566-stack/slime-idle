@@ -1,26 +1,11 @@
 extends Node2D
 
-## ============================================================================
-## BattleField.gd — 任務 6-1：類弓箭傳說即時戰鬥場地（單指拖曳移動）
-##
-## 只做「場地層」：玩家位置、虛擬搖桿輸入、自動鎖敵、投射物飛行與命中。
-## 真正的傷害來源仍走 BattleSystem.get_combat_stats()（吃局外養成＋局內技能），
-## 這裡不重算戰力，也不寫任何存檔。
-##
-## 操作模型（弓箭傳說式）：
-##   - 單指按住拖曳 → 虛擬搖桿方向移動，放開即停。
-##   - 停止移動時自動鎖定「最近的敵人」並發射投射物。
-##   - 相容兩種既有流程：
-##       set_auto_battle(true)  → 自動戰鬥（不需手動，持續自動射擊）
-##       set_sweep_mode(true)   → 掃蕩（不進場地，模擬批次結算，見 simulate_sweep）
-## ============================================================================
-
 signal projectile_fired(from: Vector2, direction: Vector2, target_id: String)
 signal enemy_damaged(enemy_id: String, damage: float, remaining: float)
 signal enemy_killed(enemy_id: String)
 signal field_cleared
+signal player_died
 
-## 沒有 data/battle_field.json 時的明顯預設值（不是平衡數值來源）。
 const FALLBACK_ARENA := Rect2(72.0, 520.0, 936.0, 1040.0)
 const FALLBACK_PLAYER_SPEED := 260.0
 const FALLBACK_PLAYER_RADIUS := 46.0
@@ -29,7 +14,7 @@ const FALLBACK_PROJECTILE_SPEED := 760.0
 const FALLBACK_PROJECTILE_RADIUS := 18.0
 const FALLBACK_COOLDOWN := 0.45
 const FALLBACK_LIFE := 2.5
-const FALLBACK_MAX_ALIVE := 24
+const FALLBACK_MAX_ALIVE := 32
 
 var stage_id: String = ""
 var arena: Rect2 = FALLBACK_ARENA
@@ -37,7 +22,10 @@ var player_pos: Vector2 = Vector2.ZERO
 var player_radius: float = FALLBACK_PLAYER_RADIUS
 var move_speed: float = FALLBACK_PLAYER_SPEED
 var joystick_radius: float = 150.0
-var lock_range: float = 900.0
+var lock_range: float = 950.0
+
+var player_max_hp: float = 100.0
+var player_hp: float = 100.0
 
 var enemies: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
@@ -47,6 +35,14 @@ var _dragging: bool = false
 var _auto_battle: bool = false
 var _sweep_mode: bool = false
 var _cooldown: float = 0.0
+var _invuln_timer: float = 0.0
+
+var _stat_atk: float = 1.0
+var _stat_max_hp: float = 100.0
+var _stat_atk_speed: float = 1.0
+var _stat_crit_rate: float = 0.0
+var _stat_crit_dmg: float = 2.0
+
 var _base_atk: float = 1.0
 var _crit_rate: float = 0.0
 var _crit_mult: float = 2.0
@@ -58,13 +54,22 @@ var _proj_damage_ratio: float = 1.0
 var _max_alive: int = FALLBACK_MAX_ALIVE
 var _cooldown_base: float = FALLBACK_COOLDOWN
 var _config_cooldown: float = FALLBACK_COOLDOWN
-## 任務 6-2：局內三選一技能的實際效果（多重射擊／攻速／穿透／暴擊）。
+
+var _atk_pct: float = 0.0
+var _atk_spd_pct: float = 0.0
+var _max_hp_pct: float = 0.0
+var _dmg_red: float = 0.0
+var _lifesteal: float = 0.0
+var _front_arrows: int = 0
+var _diagonal_arrows: int = 0
+var _ricochet: int = 0
 var _extra_projectiles: int = 0
 var _spread_deg: float = 0.0
 var _pierce: int = 0
 var _skill_cooldown_mult: float = 1.0
 var _skill_crit_rate: float = 0.0
 var _skill_crit_dmg: float = 0.0
+
 var _rng := RandomNumberGenerator.new()
 
 
@@ -74,10 +79,6 @@ func _ready() -> void:
 	if player_pos == Vector2.ZERO:
 		player_pos = arena.get_center()
 
-
-# ---------------------------------------------------------------------------
-# 設定／輸入
-# ---------------------------------------------------------------------------
 
 func _load_config() -> void:
 	var path := "res://data/battle_field.json"
@@ -120,42 +121,79 @@ func _load_config() -> void:
 		_auto_battle = true
 
 
-## 載入指定關卡的敵人與玩家戰力，重置場地。
 func setup(new_stage_id: String, options: Dictionary = {}) -> void:
 	stage_id = new_stage_id
 	_load_config()
-	_refresh_combat_stats()
+	_load_base_combat_stats()
+	_recalc_derived_stats(true)
+	_spawn_wave_internal(options)
+
+
+func setup_wave(new_stage_id: String, wave: int, is_boss: bool, options: Dictionary = {}) -> void:
+	stage_id = new_stage_id
+	if wave <= 1:
+		_load_config()
+		_load_base_combat_stats()
+		_recalc_derived_stats(true)
+	var opts := options.duplicate()
+	opts["wave"] = wave
+	opts["is_boss"] = is_boss
+	_spawn_wave_internal(opts)
+
+
+func _spawn_wave_internal(options: Dictionary) -> void:
 	enemies.clear()
 	projectiles.clear()
 	_joystick = Vector2.ZERO
 	_dragging = false
-	_cooldown = 0.0
-	player_pos = _clamp_player(arena.get_center())
+	_cooldown = 0.12
+	_invuln_timer = 0.0
+	player_pos = _clamp_player(Vector2(arena.position.x + arena.size.x * 0.24, arena.get_center().y))
+
+	var wave := maxi(1, int(options.get("wave", 1)))
+	var is_boss := bool(options.get("is_boss", false))
+	var wave_mult := 1.0 + float(wave - 1) * 0.16
 
 	var battle := get_node_or_null("/root/BattleSystem")
 	var stage_sys := get_node_or_null("/root/StageSystem")
-	if battle != null and stage_sys != null and not new_stage_id.is_empty():
-		var stage: Dictionary = stage_sys.call("get_stage_by_id", new_stage_id) as Dictionary
+	if battle != null and stage_sys != null and not stage_id.is_empty():
+		var stage: Dictionary = stage_sys.call("get_stage_by_id", stage_id) as Dictionary
 		if not stage.is_empty():
 			var built: Array = battle.call("build_enemies", stage) as Array
-			var slot := 0
-			for raw: Variant in built:
-				if typeof(raw) != TYPE_DICTIONARY:
-					continue
-				var d: Dictionary = raw
-				var hp := maxf(1.0, float(d.get("max_hp", 1.0)))
-				enemies.append({
-					"id": str(d.get("id", "enemy")),
-					"name": str(d.get("name", "敵人")),
-					"max_hp": hp,
-					"hp": hp,
-					"attack": float(d.get("attack", 0.0)),
-					"interval": float(d.get("interval", 2.0)),
-					"pos": _spawn_pos(slot),
-				})
-				slot += 1
+			if not built.is_empty():
+				if is_boss:
+					var base_d: Dictionary = built[built.size() - 1] as Dictionary
+					var boss_hp := maxf(10.0, float(base_d.get("max_hp", 10.0)) * wave_mult * 3.4)
+					var boss_atk := maxf(1.0, float(base_d.get("attack", 2.0)) * wave_mult * 1.45)
+					enemies.append({
+						"id": str(base_d.get("id", "boss")) + "_boss",
+						"name": "首領 · " + str(base_d.get("name", "頭目")),
+						"max_hp": boss_hp,
+						"hp": boss_hp,
+						"attack": boss_atk,
+						"speed": 92.0,
+						"radius": _enemy_radius * 1.45,
+						"is_boss": true,
+						"pos": Vector2(arena.position.x + arena.size.x * 0.78, arena.get_center().y),
+					})
+				else:
+					var count := clampi(2 + (wave / 2), 2, 5)
+					for slot in range(count):
+						var raw_d: Dictionary = built[slot % built.size()] as Dictionary
+						var hp := maxf(1.0, float(raw_d.get("max_hp", 1.0)) * wave_mult * 0.65)
+						var atk := maxf(1.0, float(raw_d.get("attack", 1.0)) * wave_mult * 0.75)
+						enemies.append({
+							"id": "%s_w%d_%d" % [str(raw_d.get("id", "enemy")), wave, slot],
+							"name": str(raw_d.get("name", "敵人")),
+							"max_hp": hp,
+							"hp": hp,
+							"attack": atk,
+							"speed": 75.0 + float(wave) * 5.0,
+							"radius": _enemy_radius,
+							"is_boss": false,
+							"pos": _spawn_pos(slot),
+						})
 	if enemies.is_empty():
-		# options 可以直接餵假敵人（測試／木樁用），不依賴關卡表。
 		var given: Variant = options.get("enemies", [])
 		if typeof(given) == TYPE_ARRAY:
 			var slot2 := 0
@@ -170,7 +208,9 @@ func setup(new_stage_id: String, options: Dictionary = {}) -> void:
 					"max_hp": hp2,
 					"hp": hp2,
 					"attack": float(g.get("attack", 0.0)),
-					"interval": float(g.get("interval", 2.0)),
+					"speed": 70.0,
+					"radius": _enemy_radius,
+					"is_boss": false,
 					"pos": _spawn_pos(slot2),
 				})
 				slot2 += 1
@@ -179,36 +219,63 @@ func setup(new_stage_id: String, options: Dictionary = {}) -> void:
 	queue_redraw()
 
 
-func _refresh_combat_stats() -> void:
+func _load_base_combat_stats() -> void:
 	var battle := get_node_or_null("/root/BattleSystem")
 	if battle == null or not battle.has_method("get_combat_stats"):
 		return
 	var stats: Dictionary = battle.call("get_combat_stats") as Dictionary
-	_base_atk = maxf(1.0, float(stats.get("atk", 1.0)))
-	_crit_rate = clampf(float(stats.get("crit_rate", 0.0)) + _skill_crit_rate, 0.0, 1.0)
-	_crit_mult = maxf(1.0, float(stats.get("crit_dmg", 2.0)) + _skill_crit_dmg)
-	var speed := maxf(0.01, float(stats.get("atk_speed", 1.0)))
-	_cooldown_base = maxf(0.05, _config_cooldown / speed * _skill_cooldown_mult)
+	_stat_atk = maxf(1.0, float(stats.get("atk", 1.0)))
+	_stat_max_hp = maxf(20.0, float(stats.get("max_hp", 100.0)))
+	_stat_atk_speed = maxf(0.01, float(stats.get("atk_speed", 1.0)))
+	_stat_crit_rate = float(stats.get("crit_rate", 0.0))
+	_stat_crit_dmg = float(stats.get("crit_dmg", 2.0))
 	var ms := float(stats.get("move_speed", 0.0))
 	if ms > 0.0:
 		move_speed = ms
 
 
-## 任務 6-2：套用局內技能（RunSkillPool.get_modifiers() 的回傳）。
-## 可重複呼叫：每次三選一之後重新套一次，數值是「取最新」不是累加，
-## 因為 RunSkillPool 已經把等級加總好了。
+func _recalc_derived_stats(reset_hp: bool) -> void:
+	_base_atk = maxf(1.0, _stat_atk * (1.0 + _atk_pct))
+	var old_max := player_max_hp
+	player_max_hp = maxf(20.0, _stat_max_hp * (1.0 + _max_hp_pct))
+	if reset_hp:
+		player_hp = player_max_hp
+	elif player_max_hp > old_max:
+		player_hp = minf(player_max_hp, player_hp + (player_max_hp - old_max))
+	_crit_rate = clampf(_stat_crit_rate + _skill_crit_rate, 0.0, 1.0)
+	_crit_mult = maxf(1.0, _stat_crit_dmg + _skill_crit_dmg)
+	var total_spd := maxf(0.05, _stat_atk_speed * (1.0 + _atk_spd_pct))
+	_cooldown_base = maxf(0.05, _config_cooldown / total_spd * _skill_cooldown_mult)
+
+
+func heal_player_ratio(ratio: float) -> void:
+	if ratio <= 0.0 or player_hp <= 0.0:
+		return
+	player_hp = minf(player_max_hp, player_hp + player_max_hp * ratio)
+	queue_redraw()
+
+
 func apply_run_skills(mods: Dictionary) -> void:
+	_atk_pct = maxf(0.0, float(mods.get("atk_pct", 0.0)))
+	_atk_spd_pct = maxf(0.0, float(mods.get("atk_spd_pct", 0.0)))
+	_max_hp_pct = maxf(0.0, float(mods.get("max_hp_pct", 0.0)))
+	_dmg_red = clampf(float(mods.get("dmg_red", 0.0)), 0.0, 0.75)
+	_lifesteal = maxf(0.0, float(mods.get("lifesteal", 0.0)))
+	_front_arrows = maxi(0, int(mods.get("front_arrows", 0)))
+	_diagonal_arrows = maxi(0, int(mods.get("diagonal_arrows", 0)))
+	_ricochet = maxi(0, int(mods.get("ricochet", 0)))
 	_extra_projectiles = maxi(0, int(mods.get("extra_projectiles", 0)))
 	_spread_deg = maxf(0.0, float(mods.get("spread_deg", 0.0)))
 	_pierce = maxi(0, int(mods.get("pierce", 0)))
 	_skill_crit_rate = maxf(0.0, float(mods.get("crit_rate", 0.0)))
-	_skill_crit_dmg = maxf(0.0, float(mods.get("crit_dmg_percent", 0.0)))
+	var cdmg := float(mods.get("crit_dmg", mods.get("crit_dmg_percent", 0.0)))
+	_skill_crit_dmg = maxf(0.0, cdmg)
 	_skill_cooldown_mult = 1.0 / (1.0 + maxf(0.0, float(mods.get("atk_speed_percent", 0.0))))
-	_refresh_combat_stats()
+	_recalc_derived_stats(false)
 
 
 func get_extra_projectiles() -> int:
-	return _extra_projectiles
+	return _extra_projectiles + _front_arrows + _diagonal_arrows * 2
 
 
 func get_pierce() -> int:
@@ -216,16 +283,14 @@ func get_pierce() -> int:
 
 
 func _spawn_pos(slot: int) -> Vector2:
-	# 敵人平均排在場地右半，避免全部疊在同一個點。
 	var rows := 4
 	var col := slot / rows
 	var row := slot % rows
-	var x := arena.position.x + arena.size.x * (0.62 + 0.09 * float(col % 4))
-	var y := arena.position.y + arena.size.y * (0.22 + 0.19 * float(row))
+	var x := arena.position.x + arena.size.x * (0.68 + 0.08 * float(col % 3))
+	var y := arena.position.y + arena.size.y * (0.20 + 0.20 * float(row))
 	return Vector2(minf(x, arena.end.x - _enemy_radius), minf(y, arena.end.y - _enemy_radius))
 
 
-## 單指拖曳：傳入「搖桿中心 → 手指」的位移向量（像素），自動夾到半徑內。
 func set_joystick(offset: Vector2) -> void:
 	if offset.length() <= 1.0:
 		release_joystick()
@@ -234,7 +299,6 @@ func set_joystick(offset: Vector2) -> void:
 	_joystick = (offset / maxf(1.0, joystick_radius)).limit_length(1.0)
 
 
-## 放開手指：停止移動，並立刻嘗試自動鎖敵射擊。
 func release_joystick() -> void:
 	_dragging = false
 	_joystick = Vector2.ZERO
@@ -256,7 +320,6 @@ func is_auto_battle() -> bool:
 	return _auto_battle
 
 
-## 掃蕩模式：不進場地打，沿用 BattleSystem.grind_stage 的批次結算。
 func set_sweep_mode(enabled: bool) -> void:
 	_sweep_mode = enabled
 	if enabled:
@@ -268,14 +331,13 @@ func is_sweep_mode() -> bool:
 	return _sweep_mode
 
 
-# ---------------------------------------------------------------------------
-# 每幀推進
-# ---------------------------------------------------------------------------
-
 func tick(delta: float) -> void:
-	if delta <= 0.0:
+	if delta <= 0.0 or player_hp <= 0.0:
 		return
+	if _invuln_timer > 0.0:
+		_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	_move_player(delta)
+	_tick_enemies(delta)
 	_tick_cooldown(delta)
 	_tick_projectiles(delta)
 	queue_redraw()
@@ -299,9 +361,36 @@ func _clamp_player(pos: Vector2) -> Vector2:
 	return Vector2(clampf(pos.x, min_x, max_x), clampf(pos.y, min_y, max_y))
 
 
+func _tick_enemies(delta: float) -> void:
+	if _sweep_mode:
+		return
+	for e: Dictionary in enemies:
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		var epos: Vector2 = e.get("pos", Vector2.ZERO)
+		var spd := float(e.get("speed", 75.0))
+		var erad := float(e.get("radius", _enemy_radius))
+		var to_p := player_pos - epos
+		var dist := to_p.length()
+		if dist > 1.0:
+			epos += to_p.normalized() * spd * delta
+			epos.x = clampf(epos.x, arena.position.x + erad, arena.end.x - erad)
+			epos.y = clampf(epos.y, arena.position.y + erad, arena.end.y - erad)
+			e["pos"] = epos
+		if dist <= player_radius + erad * 0.85 and _invuln_timer <= 0.0:
+			var raw_atk := maxf(1.0, float(e.get("attack", 2.0)))
+			var taken := maxf(1.0, raw_atk * (1.0 - _dmg_red))
+			player_hp = maxf(0.0, player_hp - taken)
+			_invuln_timer = 0.65
+			if dist > 1.0:
+				player_pos = _clamp_player(player_pos + to_p.normalized() * 44.0)
+			if player_hp <= 0.0:
+				player_died.emit()
+				return
+
+
 func _tick_cooldown(delta: float) -> void:
 	_cooldown = maxf(0.0, _cooldown - delta)
-	# 弓箭傳說規則：站定（放開搖桿）才自動射；自動戰鬥特權則持續射。
 	if _sweep_mode:
 		return
 	if is_moving() and not _auto_battle:
@@ -311,7 +400,6 @@ func _tick_cooldown(delta: float) -> void:
 	fire_at_nearest()
 
 
-## 鎖定最近敵人並發射；找不到目標回空字典。
 func fire_at_nearest() -> Dictionary:
 	var target := get_nearest_enemy()
 	if target.is_empty():
@@ -329,36 +417,47 @@ func fire_at(enemy_id: String) -> Dictionary:
 	var dir := (target_pos - player_pos).normalized()
 	if dir == Vector2.ZERO:
 		return {}
-	# 多重射擊：主箭＋額外箭扇形散開（角度以度數計，正負對稱）。
-	var shots := 1 + _extra_projectiles
-	var angles: Array[float] = [0.0]
-	if shots > 1:
-		var spread := deg_to_rad(_spread_deg)
-		for i in range(1, shots):
-			var offset := spread * 0.5 if i % 2 == 1 else -spread * 0.5
-			var step := float((i + 1) / 2) * (spread / float(maxi(1, shots - 1)))
-			offset = step if i % 2 == 1 else -step
-			angles.append(offset)
+
+	var shots_spec: Array[Dictionary] = []
+	var front_count := 1 + _front_arrows
+	var perp := Vector2(-dir.y, dir.x)
+	for f_idx in range(front_count):
+		var lat := (float(f_idx) - float(front_count - 1) * 0.5) * 24.0
+		shots_spec.append({"dir": dir, "offset": perp * lat})
+
+	for d_tier in range(1, _diagonal_arrows + 1):
+		var ang := deg_to_rad(26.0 * float(d_tier))
+		shots_spec.append({"dir": dir.rotated(ang), "offset": Vector2.ZERO})
+		shots_spec.append({"dir": dir.rotated(-ang), "offset": Vector2.ZERO})
+
+	if _extra_projectiles > 0:
+		var spread := deg_to_rad(maxf(12.0, _spread_deg))
+		for i in range(1, _extra_projectiles + 1):
+			var step := float((i + 1) / 2) * (spread / float(maxi(1, _extra_projectiles)))
+			var offset_ang := step if i % 2 == 1 else -step
+			shots_spec.append({"dir": dir.rotated(offset_ang), "offset": Vector2.ZERO})
+
 	var first_dmg := 0.0
-	var dirs: Array[Vector2] = []
-	for ang: float in angles:
-		var d := dir.rotated(ang)
+	for i in range(shots_spec.size()):
+		var spec: Dictionary = shots_spec[i]
+		var sdir: Vector2 = spec["dir"]
+		var soff: Vector2 = spec["offset"]
 		var dmg := _roll_damage()
-		if dirs.is_empty():
+		if i == 0:
 			first_dmg = dmg
-		dirs.append(d)
 		projectiles.append({
-			"pos": player_pos,
-			"vel": d * _proj_speed,
+			"pos": player_pos + soff,
+			"vel": sdir * _proj_speed,
 			"damage": dmg,
 			"life": _proj_life,
 			"target": enemy_id,
 			"pierce": _pierce,
+			"ricochet": _ricochet,
 			"hit": [],
 		})
 	_cooldown = _cooldown_base
 	projectile_fired.emit(player_pos, dir, enemy_id)
-	return {"ok": true, "damage": first_dmg, "direction": dir, "target": enemy_id, "shots": dirs.size()}
+	return {"ok": true, "damage": first_dmg, "direction": dir, "target": enemy_id, "shots": shots_spec.size()}
 
 
 func _roll_damage() -> float:
@@ -368,7 +467,6 @@ func _roll_damage() -> float:
 	return dmg
 
 
-## 最近的存活敵人（超出 lock_range 視為沒有目標）。
 func get_nearest_enemy() -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := lock_range
@@ -389,20 +487,47 @@ func _enemy_by_id(enemy_id: String) -> Dictionary:
 	return {}
 
 
+func _find_nearest_other_enemy(from_pos: Vector2, exclude: Array) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := 520.0
+	for e: Dictionary in enemies:
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		if exclude.has(str(e.get("id", ""))):
+			continue
+		var d := from_pos.distance_to(e.get("pos", Vector2.ZERO))
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
 func _tick_projectiles(delta: float) -> void:
 	var keep: Array[Dictionary] = []
 	for pr: Dictionary in projectiles:
 		pr["life"] = float(pr.get("life", 0.0)) - delta
 		if float(pr["life"]) <= 0.0:
 			continue
-		pr["pos"] = pr.get("pos", Vector2.ZERO) + (pr.get("vel", Vector2.ZERO) as Vector2) * delta
-		var hit := _find_hit(pr.get("pos", Vector2.ZERO), pr.get("hit", []))
+		var pos: Vector2 = pr.get("pos", Vector2.ZERO) + (pr.get("vel", Vector2.ZERO) as Vector2) * delta
+		pr["pos"] = pos
+		if not arena.grow(40.0).has_point(pos):
+			continue
+		var hit := _find_hit(pos, pr.get("hit", []))
 		if not hit.is_empty():
 			_apply_damage(hit, float(pr.get("damage", 1.0)))
 			var hit_ids: Array = pr.get("hit", [])
 			hit_ids.append(str(hit.get("id", "")))
 			pr["hit"] = hit_ids
-			# 穿透：還有剩餘貫穿數就繼續飛，否則消失。
+			if int(pr.get("ricochet", 0)) > 0:
+				var nxt := _find_nearest_other_enemy(pos, hit_ids)
+				if not nxt.is_empty():
+					pr["ricochet"] = int(pr["ricochet"]) - 1
+					var ndir := ((nxt.get("pos", Vector2.ZERO) as Vector2) - pos).normalized()
+					if ndir != Vector2.ZERO:
+						pr["vel"] = ndir * _proj_speed
+						pr["life"] = maxf(float(pr["life"]), 0.9)
+						keep.append(pr)
+						continue
 			if int(pr.get("pierce", 0)) > 0:
 				pr["pierce"] = int(pr["pierce"]) - 1
 				keep.append(pr)
@@ -418,8 +543,8 @@ func _find_hit(pos: Vector2, exclude: Array = []) -> Dictionary:
 			continue
 		if exclude.has(str(e.get("id", ""))):
 			continue
-		var reach := _proj_radius + _enemy_radius
-		if pos.distance_to(e.get("pos", Vector2.ZERO)) <= reach:
+		var erad := float(e.get("radius", _enemy_radius))
+		if pos.distance_to(e.get("pos", Vector2.ZERO)) <= _proj_radius + erad:
 			return e
 	return {}
 
@@ -429,6 +554,8 @@ func _apply_damage(enemy: Dictionary, damage: float) -> void:
 	enemy["hp"] = hp
 	enemy_damaged.emit(str(enemy.get("id", "")), damage, hp)
 	if hp <= 0.0:
+		if _lifesteal > 0.0:
+			heal_player_ratio(_lifesteal)
 		enemy_killed.emit(str(enemy.get("id", "")))
 		if _alive_count() == 0:
 			field_cleared.emit()
@@ -450,8 +577,6 @@ func is_cleared() -> bool:
 	return _alive_count() == 0
 
 
-## 掃蕩／自動戰鬥相容入口：直接回傳 BattleSystem.grind_stage 的結果。
-## 不改變任何掃蕩數值，只是讓戰鬥頁有一條統一的呼叫路徑。
 func simulate_sweep(runs: int = 5) -> Dictionary:
 	var battle := get_node_or_null("/root/BattleSystem")
 	if battle == null or not battle.has_method("grind_stage"):
@@ -459,16 +584,11 @@ func simulate_sweep(runs: int = 5) -> Dictionary:
 	return battle.call("grind_stage", stage_id, runs) as Dictionary
 
 
-# ---------------------------------------------------------------------------
-# 繪製（虛擬搖桿＋自動瞄準指示）
-# ---------------------------------------------------------------------------
-
 func _draw() -> void:
 	if arena.size.x <= 0.0:
 		return
 	draw_rect(arena, Color("#12222f"), true)
 	draw_rect(arena, Color("#1b3446"), false, 2.0)
-	# 自動瞄準線：站定鎖敵時才畫，避免移動中畫面閃爍。
 	var target := get_nearest_enemy()
 	if not target.is_empty() and not is_moving():
 		draw_dashed_line(player_pos, target.get("pos", Vector2.ZERO), Color("#ffd166"), 3.0, 12.0)
@@ -476,15 +596,19 @@ func _draw() -> void:
 		draw_circle(pr.get("pos", Vector2.ZERO), _proj_radius, Color("#ffe08a"))
 	for e: Dictionary in enemies:
 		var hp := float(e.get("hp", 0.0))
-		var col := Color("#7fd18d") if hp > 0.0 else Color("#42566b")
-		draw_circle(e.get("pos", Vector2.ZERO), _enemy_radius, col)
+		var erad := float(e.get("radius", _enemy_radius))
+		var is_boss := bool(e.get("is_boss", false))
+		var base_col := Color("#f59e0b") if is_boss else Color("#7fd18d")
+		var col := base_col if hp > 0.0 else Color("#42566b")
+		draw_circle(e.get("pos", Vector2.ZERO), erad, col)
 		if hp > 0.0 and float(e.get("max_hp", 1.0)) > 0.0:
 			var ratio := clampf(hp / float(e["max_hp"]), 0.0, 1.0)
-			var bar := Rect2((e.get("pos", Vector2.ZERO) as Vector2) + Vector2(-_enemy_radius, -_enemy_radius - 22.0),
-				Vector2(_enemy_radius * 2.0, 10.0))
+			var bar := Rect2((e.get("pos", Vector2.ZERO) as Vector2) + Vector2(-erad, -erad - 22.0),
+				Vector2(erad * 2.0, 10.0))
 			draw_rect(bar, Color("#0b1620"), true)
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Color("#ef4444"), true)
-	draw_circle(player_pos, player_radius, Color("#6ee7b7"))
+	var p_col := Color("#fca5a5") if _invuln_timer > 0.0 else Color("#6ee7b7")
+	draw_circle(player_pos, player_radius, p_col)
 	if is_moving():
 		draw_circle(player_pos, joystick_radius, Color(1, 1, 1, 0.10))
 		draw_circle(player_pos + _joystick * joystick_radius, 44.0, Color(1, 1, 1, 0.35))
