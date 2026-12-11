@@ -633,6 +633,53 @@
         "leather": 2
       },
       "_boss_comment": "Boss 關：稀有掉落（魔物精華／王冠碎片）機率 × boss_multiplier。"
+    },
+    {
+      "id": "stage_abyss_test",
+      "name": "深淵測試關",
+      "_comment": "測試用高難度關卡：永遠可挑戰、不需前置通關；數值為 stage_10_throne 的 4.5 倍，預期第 2～4 小關即陣亡。",
+      "background": "res://assets/bg/stage_10_throne.png",
+      "enemy_pool": [
+        "slime_king",
+        "slime_shadow",
+        "slime_ancient"
+      ],
+      "enemy_hp_scale": 33.75,
+      "enemy_atk_scale": 18.9,
+      "clear_seconds": 200,
+      "enter_cost": {},
+      "drop_table": [
+        {
+          "id": "gold",
+          "min": 150,
+          "max": 320,
+          "chance": 1.0
+        },
+        {
+          "id": "meat",
+          "min": 1,
+          "max": 3,
+          "chance": 0.6
+        },
+        {
+          "id": "leather",
+          "min": 0,
+          "max": 2,
+          "chance": 0.5
+        },
+        {
+          "id": "seed_moonflower",
+          "min": 0,
+          "max": 1,
+          "chance": 0.2
+        }
+      ],
+      "enemy_repeat": 4,
+      "war_token": {
+        "clear": 0,
+        "repeat": 0
+      },
+      "always_unlocked": true
     }
   ],
   "_war_token_comment": "戰令：戰鬥唯一產出，攻擊領地要消耗。手動通關與離線掃蕩都給。",

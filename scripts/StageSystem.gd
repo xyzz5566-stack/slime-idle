@@ -303,14 +303,21 @@ func get_current_stage() -> Dictionary:
 
 
 ## 關卡是否已解鎖：第一關永遠解鎖，其餘需先通關前一關。
+## 標記 always_unlocked 的關卡（測試關卡）不列入進度主線，永遠可挑戰。
 func is_stage_unlocked(index: int) -> bool:
 	if index < 0 or index >= stage_order.size():
 		return false
+	if bool(stages[stage_order[index]].get("always_unlocked", false)):
+		return true
 	return index == 0 or index <= highest_cleared + 1
 
 
 func get_max_unlocked_index() -> int:
-	return mini(highest_cleared + 1, stage_order.size() - 1)
+	# 主線最高解鎖索引；always_unlocked 的測試關卡不推進這個上限。
+	var limit := mini(highest_cleared + 1, stage_order.size() - 1)
+	while limit >= 0 and bool(stages[stage_order[limit]].get("always_unlocked", false)):
+		limit -= 1
+	return limit
 
 
 # ============================================================================
