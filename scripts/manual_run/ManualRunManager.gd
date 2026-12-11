@@ -62,7 +62,7 @@ func is_run_complete() -> bool:
 
 # --- 技能抽取與套用 -------------------------------------------------------
 
-func get_stack(card_id: String) -> int:
+func get_skill_stack(card_id: String) -> int:
 	return int(acquired_skills.get(card_id, 0))
 
 
@@ -85,7 +85,7 @@ func roll_three_cards() -> Array:
 		var card_id := str(card.get("id", ""))
 		if card_id.is_empty():
 			continue
-		if get_stack(card_id) >= int(card.get("max_stack", 1)):
+		if get_skill_stack(card_id) >= int(card.get("max_stack", 1)):
 			continue
 		candidates.append(card)
 	var result: Array = []
@@ -96,7 +96,7 @@ func roll_three_cards() -> Array:
 		var picked: Dictionary = candidates[picked_index]
 		var offered := picked.duplicate(true)
 		var picked_id := str(picked.get("id", ""))
-		offered["current_stack"] = get_stack(picked_id)
+		offered["current_stack"] = get_skill_stack(picked_id)
 		offered["max_stack"] = int(picked.get("max_stack", 1))
 		result.append(offered)
 		candidates.remove_at(picked_index)
@@ -125,7 +125,7 @@ func apply_card(card_id: String) -> Dictionary:
 	var card := _find_card(card_id)
 	if not card.is_empty():
 		var max_stack := int(card.get("max_stack", 1))
-		var stack := get_stack(card_id)
+		var stack := get_skill_stack(card_id)
 		if stack < max_stack:
 			acquired_skills[card_id] = stack + 1
 	return get_aggregate_stats()
