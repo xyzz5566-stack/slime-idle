@@ -36,6 +36,8 @@ var lock_range: float = 950.0
 
 var player_max_hp: float = 100.0
 var player_hp: float = 100.0
+## 玩家防禦值：首領混合傷害公式用（無此屬性時為 0，公式退化為純攻擊傷害）。
+var player_def: float = 0.0
 
 var enemies: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
@@ -100,9 +102,33 @@ func _ready() -> void:
 	_waves = WaveSpawnerScript.new(self)
 	_combat = CombatHelperScript.new(self)
 	_rng.randomize()
+	enemy_damaged.connect(_on_enemy_damaged_vulnerable)
 	_load_config()
 	if player_pos == Vector2.ZERO:
 		player_pos = arena.get_center()
+
+
+## 首領硬直（衝刺後 1.5 秒）受擊增傷 25%：在既有傷害管線外補上這 25%，
+## 不侵入 BattleCombatHelper 的傷害公式。
+func _on_enemy_damaged_vulnerable(enemy_id: String, damage: float, _remaining: float) -> void:
+	if damage <= 0.0:
+		return
+	for e: Dictionary in enemies:
+		if str(e.get("id", "")) != enemy_id:
+			continue
+		if not bool(e.get("vulnerable", false)):
+			return
+		var hp: float = float(e.get("hp", 0.0))
+		if hp <= 0.0:
+			return
+		e["hp"] = maxf(0.0, hp - damage * 0.25)
+		if float(e["hp"]) <= 0.0:
+			if bool(e.get("is_boss", false)):
+				last_boss_death_pos = e.get("pos", arena.get_center())
+			emit_signal("enemy_killed", enemy_id)
+			if _waves.is_cleared(enemies):
+				emit_signal("field_cleared")
+		return
 
 
 func _load_config() -> void:
@@ -164,6 +190,7 @@ func _load_base_combat_stats() -> void:
 	_stat_atk_speed = maxf(0.01, float(stats.get("atk_speed", 1.0)))
 	_stat_crit_rate = float(stats.get("crit_rate", 0.0))
 	_stat_crit_dmg = float(stats.get("crit_dmg", 2.0))
+	player_def = maxf(0.0, float(stats.get("defense", 0.0)))
 	var ms := float(stats.get("move_speed", 0.0))
 	if ms > 0.0:
 		move_speed = ms
@@ -328,6 +355,7 @@ func _draw() -> void:
 		draw_dashed_line(player_pos, target.get("pos", Vector2.ZERO), Color("#ffd166"), 3.0, 12.0)
 	_vfx.draw_projectiles(self, projectiles, _proj_radius)
 	_vfx.draw_heal_links(self)
+	_vfx.draw_heal_pops(self)
 	for e: Dictionary in enemies:
 		_draw_enemy(e)
 	var p_col := Color("#fca5a5") if _invuln_timer > 0.0 else Color("#6ee7b7")
@@ -346,6 +374,9 @@ func _draw_enemy(e: Dictionary) -> void:
 	var base_col := Color("#f59e0b") if is_boss else Color("#7fd18d")
 	if str(e.get("role", "")) == "healer":
 		base_col = Color("#4ade80")
+	if bool(e.get("vulnerable", false)) and hp > 0.0:
+		# 首領硬直：受擊增傷提示（紅紫外框）。
+		base_col = base_col.lerp(Color("#c084fc"), 0.35)
 	var col := base_col if hp > 0.0 else Color("#42566b")
 	draw_circle(e.get("pos", Vector2.ZERO), erad, col)
 	if str(e.get("role", "")) == "healer" and hp > 0.0:

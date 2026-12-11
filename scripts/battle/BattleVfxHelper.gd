@@ -16,8 +16,11 @@ var hit_flash: Dictionary = {}
 var telegraphs: Array[Dictionary] = []
 ## 治癒薩滿的治療連線：{from, to, life, max}。
 var heal_links: Array[Dictionary] = []
+## 治療跳字（+HP）：不受 enabled 影響，屬「誰被補血」的必要辨識。
+var heal_pops: Array[Dictionary] = []
 
 const FLOATER_LIFE: float = 0.7
+const HEAL_POP_LIFE: float = 0.95
 
 
 func _init(owner_field: Variant) -> void:
@@ -29,6 +32,7 @@ func reset() -> void:
 	hit_flash.clear()
 	telegraphs.clear()
 	heal_links.clear()
+	heal_pops.clear()
 
 
 ## 紅圈蓄力重錘：半徑 radius、蓄力 cast 秒。
@@ -49,9 +53,16 @@ func add_burst(pos: Vector2, radius: float) -> void:
 	telegraphs.append({"kind": "burst", "pos": pos, "radius": radius, "life": 0.35, "max": 0.35})
 
 
-## 治療連線。
-func add_heal_link(from: Vector2, to: Vector2, life: float = 0.4) -> void:
+## 治療連線（粗且脈衝閃爍）＋被治療者頭上的綠色 +HP 跳字。
+func add_heal_link(from: Vector2, to: Vector2, life: float = 0.6, amount: float = 0.0) -> void:
 	heal_links.append({"from": from, "to": to, "life": life, "max": life})
+	if amount > 0.0:
+		heal_pops.append({
+			"pos": to,
+			"text": "+HP %d" % int(round(amount)),
+			"life": HEAL_POP_LIFE,
+			"max": HEAL_POP_LIFE,
+		})
 
 
 ## 敵方受傷時呼叫（由 BattleField 的 enemy_damaged 轉發）。
@@ -111,6 +122,13 @@ func _tick_telegraphs(delta: float) -> void:
 			if float(hl["life"]) > 0.0:
 				keep_h.append(hl)
 		heal_links = keep_h
+	if not heal_pops.is_empty():
+		var keep_p: Array[Dictionary] = []
+		for hp: Dictionary in heal_pops:
+			hp["life"] = float(hp.get("life", 0.0)) - delta
+			if float(hp["life"]) > 0.0:
+				keep_p.append(hp)
+		heal_pops = keep_p
 
 
 ## 地面預警繪製（紅圈蓄力／紅色長條／爆閃）。不依 enabled 開關。
@@ -150,16 +168,47 @@ func draw_telegraphs(ci: CanvasItem) -> void:
 				Color(1.0, 0.55, 0.3, 0.7 * fade), 6.0, true)
 
 
-## 綠色治療連線繪製。
+## 綠色治療連線繪製：粗線＋脈衝閃爍＋目標綠光圈。
 func draw_heal_links(ci: CanvasItem) -> void:
+	var now: float = float(Time.get_ticks_msec()) * 0.001
 	for hl: Dictionary in heal_links:
 		var life: float = float(hl.get("life", 0.0))
 		var mx: float = maxf(0.001, float(hl.get("max", 1.0)))
 		var alpha: float = clampf(life / mx, 0.0, 1.0)
 		var from: Vector2 = hl.get("from", Vector2.ZERO)
 		var to: Vector2 = hl.get("to", Vector2.ZERO)
-		ci.draw_line(from, to, Color(0.3, 0.95, 0.5, 0.85 * alpha), 6.0, true)
-		ci.draw_circle(to, 10.0 + 8.0 * (1.0 - alpha), Color(0.35, 1.0, 0.55, 0.45 * alpha))
+		# 脈衝：0.5~1.0 的閃爍強度，讓連線「一閃一閃」不會被背景吃掉。
+		var pulse: float = 0.55 + 0.45 * sin(now * 16.0)
+		var w: float = 10.0 + 4.0 * pulse
+		# 外層柔光（寬、低透明）＋內層亮芯，粗線在深色地面上仍清楚可見。
+		ci.draw_line(from, to, Color(0.20, 1.0, 0.45, 0.22 * pulse * alpha), w + 10.0, true)
+		ci.draw_line(from, to, Color(0.35, 1.0, 0.55, 0.95 * alpha), w, true)
+		ci.draw_line(from, to, Color(0.85, 1.0, 0.85, 1.0 * alpha), maxf(2.0, w * 0.32), true)
+		# 被治療者：短暫綠光圈（向外擴散）＋固定亮環。
+		var t: float = clampf(1.0 - alpha, 0.0, 1.0)
+		ci.draw_arc(to, 24.0 + 26.0 * t, 0.0, TAU, 32,
+			Color(0.35, 1.0, 0.55, 0.75 * alpha), 5.0, true)
+		ci.draw_arc(to, 20.0, 0.0, TAU, 32,
+			Color(0.75, 1.0, 0.8, 0.55 * pulse * alpha), 3.0, true)
+		ci.draw_circle(to, 12.0, Color(0.35, 1.0, 0.55, 0.30 * pulse * alpha))
+
+
+## 治療跳字（+HP）繪製：綠色、粗體描邊，永遠顯示（不受 enabled 影響）。
+func draw_heal_pops(ci: CanvasItem) -> void:
+	for hp: Dictionary in heal_pops:
+		var life: float = float(hp.get("life", 0.0))
+		var mx: float = maxf(0.001, float(hp.get("max", 1.0)))
+		var t: float = clampf(1.0 - life / mx, 0.0, 1.0)
+		var pos: Vector2 = hp.get("pos", Vector2.ZERO) + Vector2(-58.0, -70.0 - 56.0 * t)
+		var text: String = str(hp.get("text", ""))
+		var alpha: float = 1.0 - t * t
+		var font: Font = ThemeDB.fallback_font
+		# 描邊：四向偏移，綠色字在亮色地面也讀得出來。
+		var outline := Color(0.02, 0.22, 0.10, 0.9 * alpha)
+		for off: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2)]:
+			ci.draw_string(font, pos + off, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, outline)
+		ci.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32,
+			Color(0.45, 1.0, 0.55, alpha))
 
 
 ## 技能彈道光效。

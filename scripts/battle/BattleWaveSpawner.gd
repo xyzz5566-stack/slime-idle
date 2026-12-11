@@ -10,15 +10,17 @@ var cursor_pos: Vector2 = Vector2.ZERO
 const SHAMAN_INTERVAL: float = 2.5
 const SHAMAN_HEAL_RATIO: float = 0.12
 
-## 首領機制：紅圈蓄力重錘（第 5、15、25… 關）。
-const SLAM_INTERVAL: float = 6.0
-const SLAM_CAST: float = 1.5
+## 首領機制：紅圈蓄力重錘（每 5 關：5、15、25… 關）。
+const SLAM_INTERVAL: float = 5.5
+const SLAM_CAST: float = 1.1
 const SLAM_RADIUS: float = 140.0
-## 首領機制：紅色長條衝鋒（第 10、20、30… 關與深淵）。
-const DASH_INTERVAL: float = 7.0
-const DASH_CAST: float = 1.2
+## 首領機制：紅色長條衝鋒（其餘首領關：10、20… 關與深淵）。
+const DASH_INTERVAL: float = 6.5
+const DASH_CAST: float = 0.9
 const DASH_SPEED: float = 980.0
 const DASH_RECOVER: float = 1.5
+## 衝刺後硬直：受擊增傷 25%。
+const DASH_RECOVER_VULN: float = 0.25
 
 ## 機制計時狀態（由 build_wave 重置）。
 var _slam_timer: float = SLAM_INTERVAL
@@ -52,7 +54,12 @@ func build_wave(options: Dictionary) -> Array[Dictionary]:
 	var enemy_radius: float = field._enemy_radius
 	var stage_id: String = field.stage_id
 	var wave: int = maxi(1, int(options.get("wave", 1)))
+	# 首領判定不只看 UI 旗標：首領關的最終波（第 7 小關）若 UI 沒傳旗標，
+	# 這裡依關卡序號自行補判定；拆檔後主線資料不再逐一標 boss，
+	# 這正是第 5／7 關首領技能「沒反應」的根因之一。
 	var is_boss: bool = bool(options.get("is_boss", false))
+	if not is_boss and wave >= 7 and is_boss_stage():
+		is_boss = true
 	var wave_mult: float = 1.0 + float(wave - 1) * 0.16
 
 	var battle: Node = field.get_node_or_null("/root/BattleSystem")
@@ -94,6 +101,9 @@ func build_wave(options: Dictionary) -> Array[Dictionary]:
 							"is_boss": false,
 							"pos": spawn_pos(slot),
 						})
+			elif is_boss:
+				# 關卡資料沒有可用的敵人池時，仍要生出首領，否則首領關會空場。
+				out.append(_fallback_boss(wave_mult))
 	if out.is_empty():
 		var given: Variant = options.get("enemies", [])
 		if typeof(given) == TYPE_ARRAY:
@@ -121,6 +131,23 @@ func build_wave(options: Dictionary) -> Array[Dictionary]:
 		out.append(_make_shaman(wave))
 	reset_mechanics()
 	return out
+
+
+## 後備首領：資料缺漏時用玩家強度推算，確保首領關一定有實體。
+func _fallback_boss(wave_mult: float) -> Dictionary:
+	var arena: Rect2 = field.arena
+	var max_hp: float = maxf(60.0, float(field.player_max_hp) * 2.2 * wave_mult)
+	return {
+		"id": "boss_%s" % str(field.stage_id),
+		"name": "首領 · 深層守望者",
+		"max_hp": max_hp,
+		"hp": max_hp,
+		"attack": maxf(4.0, float(field._base_atk) * 0.55),
+		"speed": 92.0,
+		"radius": float(field._enemy_radius) * 1.45,
+		"is_boss": true,
+		"pos": Vector2(arena.position.x + arena.size.x * 0.78, arena.get_center().y),
+	}
 
 
 ## 治癒薩滿：血量偏低、攻擊低，替最重傷友軍回血。
@@ -171,11 +198,14 @@ func reset_mechanics() -> void:
 	_dash_recover = 0.0
 
 
-## 從 stage_id 解析關卡序號（stage_05_ruins → 5）；深淵測試關視為 10 級首領。
+## 從 stage_id 解析關卡序號（stage_05_ruins → 5）。
+## 主線關卡資料可能沒有 `boss` 旗標，因此序號是首領技能的主要依據；
+## 深淵測試關視為 10 級首領（衝鋒型）。
 func stage_level() -> int:
 	var sid: String = str(field.stage_id)
 	if sid.contains("abyss"):
 		return 10
+	# 取 id 中的第一段連續數字（_05_ → 5）；避免把後面的關卡編號黏在一起。
 	var digits: String = ""
 	for i in range(sid.length()):
 		var ch: String = sid.substr(i, 1)
@@ -183,7 +213,22 @@ func stage_level() -> int:
 			digits += ch
 		elif not digits.is_empty():
 			break
-	return int(digits) if not digits.is_empty() else 0
+	if digits.is_empty():
+		return 0
+	return int(digits)
+
+
+## 該關卡是否為首領關（第 5 關起每關最終波都有首領，或關卡資料有 boss 旗標）。
+func is_boss_stage() -> bool:
+	var level: int = stage_level()
+	if level >= 5:
+		return true
+	var stage_sys: Node = field.get_node_or_null("/root/StageSystem")
+	if stage_sys != null and stage_sys.has_method("get_stage_by_id"):
+		var stage: Dictionary = stage_sys.call("get_stage_by_id", str(field.stage_id)) as Dictionary
+		if bool(stage.get("boss", false)):
+			return true
+	return false
 
 
 func _boss_enemy(enemies: Array[Dictionary]) -> Dictionary:
@@ -193,12 +238,25 @@ func _boss_enemy(enemies: Array[Dictionary]) -> Dictionary:
 	return {}
 
 
-func _hit_player(amount: float) -> void:
-	var dmg: float = maxf(1.0, amount * (1.0 - float(field._dmg_red)))
+## 首領技能的「混合傷害」：公式已含防禦，不再套用一般減傷。
+func _hit_player_mixed(amount: float) -> void:
+	var dmg: float = maxf(1.0, amount)
 	field.player_hp = maxf(0.0, float(field.player_hp) - dmg)
 	field._invuln_timer = maxf(float(field._invuln_timer), 0.35)
 	if float(field.player_hp) <= 0.0:
 		field.emit_signal("player_died")
+
+
+## 玩家防禦（沒有獨立防禦屬性時為 0，公式自動退化成純攻擊傷害）。
+func _player_defense() -> float:
+	return maxf(0.0, float(field.get("player_def")))
+
+
+## 混合傷害：max(boss_atk * atk_ratio - player_def, 0) + player_max_hp * hp_ratio。
+func _mixed_damage(boss: Dictionary, atk_ratio: float, hp_ratio: float) -> float:
+	var boss_atk: float = maxf(1.0, float(boss.get("attack", 1.0)))
+	return maxf(boss_atk * atk_ratio - _player_defense(), 0.0) \
+		+ float(field.player_max_hp) * hp_ratio
 
 
 ## 每幀由 BattleField.tick 呼叫：處理薩滿治療、首領預警與引爆。
@@ -239,15 +297,19 @@ func _tick_healers(delta: float, enemies: Array[Dictionary]) -> void:
 		target["hp"] = minf(float(target.get("max_hp", 1.0)), float(target.get("hp", 0.0)) + amount)
 		var vfx: Variant = field._vfx
 		if vfx != null:
-			vfx.call("add_heal_link", e.get("pos", Vector2.ZERO), target.get("pos", Vector2.ZERO))
+			vfx.call("add_heal_link", e.get("pos", Vector2.ZERO),
+				target.get("pos", Vector2.ZERO), 0.6, amount)
 
 
 func _tick_slam(delta: float, boss: Dictionary) -> void:
 	var level: int = stage_level()
+	# 第 5 關起、每 10 關循環（5、15、25…）：紅圈蓄力重錘。
 	if level <= 0 or level % 10 != 5:
 		return
 	if not _slam_pending.is_empty():
 		_slam_pending["life"] = float(_slam_pending.get("life", 0.0)) - delta
+		# 蓄力期間也持續倒數，讓實際節奏維持每 5.5 秒一次。
+		_slam_timer = maxf(0.0, _slam_timer - delta)
 		if float(_slam_pending["life"]) > 0.0:
 			return
 		var center: Vector2 = _slam_pending.get("pos", Vector2.ZERO)
@@ -256,7 +318,7 @@ func _tick_slam(delta: float, boss: Dictionary) -> void:
 		if vfx != null:
 			vfx.call("add_burst", center, radius)
 		if field.player_pos.distance_to(center) <= radius + float(field.player_radius):
-			_hit_player(float(boss.get("attack", 1.0)) * 3.2 + float(field.player_max_hp) * 0.18)
+			_hit_player_mixed(_mixed_damage(boss, 2.2, 0.35))
 		_slam_pending = {}
 		return
 	_slam_timer -= delta
@@ -271,10 +333,15 @@ func _tick_slam(delta: float, boss: Dictionary) -> void:
 
 func _tick_dash(delta: float, boss: Dictionary) -> void:
 	var level: int = stage_level()
-	if level <= 0 or level % 10 != 0:
+	# 第 7 關起、且非重錘首領（7、10、20… 與深淵）：長條警示衝鋒。
+	# 拆檔前這裡只認 level % 10 == 0，第 7 關因此完全沒有技能。
+	if level < 7 or level % 10 == 5:
 		return
 	if _dash_recover > 0.0:
 		_dash_recover = maxf(0.0, _dash_recover - delta)
+		boss["vulnerable"] = 1.0 + DASH_RECOVER_VULN
+		if _dash_recover <= 0.0:
+			boss.erase("vulnerable")
 		boss["speed"] = boss.get("_dash_saved_speed", boss.get("speed", 75.0))
 		return
 	if not _dash_active.is_empty():
@@ -293,20 +360,25 @@ func _tick_dash(delta: float, boss: Dictionary) -> void:
 		var lateral: float = absf((field.player_pos - bpos).dot(normal))
 		var along: float = (field.player_pos - bpos).dot(dir)
 		if lateral <= float(boss.get("radius", 60.0)) + float(field.player_radius) \
-				and absf(along) <= float(boss.get("radius", 60.0)) + float(field.player_radius):
-			_hit_player(float(boss.get("attack", 1.0)) * 3.0 + float(field.player_max_hp) * 0.15)
+				and absf(along) <= float(boss.get("radius", 60.0)) + float(field.player_radius) \
+				and not bool(_dash_active.get("hit_player", false)):
+			_dash_active["hit_player"] = true
+			_hit_player_mixed(_mixed_damage(boss, 2.2, 0.35))
 		if float(_dash_active["life"]) <= 0.0 or hit_wall:
 			_dash_active = {}
 			_dash_recover = DASH_RECOVER
+			# 硬直期間受擊增傷 25%（BattleField 依 vulnerable_until 放大傷害）。
+			boss["vulnerable"] = 1.0 + DASH_RECOVER_VULN
 			boss["speed"] = 0.0
 		return
 	if not _dash_pending.is_empty():
 		_dash_pending["life"] = float(_dash_pending.get("life", 0.0)) - delta
 		if float(_dash_pending["life"]) > 0.0:
 			boss["speed"] = 0.0
+			# 蓄力中鎖定方向（紅條跟著首領最後朝向），命中判定維持在衝刺段。
 			return
 		var pdir: Vector2 = _dash_pending.get("dir", Vector2.RIGHT)
-		_dash_active = {"dir": pdir, "life": 1.6}
+		_dash_active = {"dir": pdir, "life": 1.6, "hit_player": false}
 		_dash_pending = {}
 		boss["_dash_saved_speed"] = boss.get("speed", 75.0)
 		boss["speed"] = 0.0
@@ -321,7 +393,7 @@ func _tick_dash(delta: float, boss: Dictionary) -> void:
 	if not boss.has("_dash_saved_speed"):
 		boss["_dash_saved_speed"] = boss.get("speed", 75.0)
 	boss["speed"] = 0.0
-	var v2: Variant = field._vfx
-	if v2 != null:
-		v2.call("add_dash_telegraph", boss.get("pos", Vector2.ZERO), aim, 1600.0,
+	var v3: Variant = field._vfx
+	if v3 != null:
+		v3.call("add_dash_telegraph", boss.get("pos", Vector2.ZERO), aim, 1600.0,
 			float(boss.get("radius", 60.0)) * 3.0, DASH_CAST)
