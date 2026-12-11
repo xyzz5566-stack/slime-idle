@@ -1,4 +1,6 @@
 {
+  "_comment": "局內三選一技能池。舊版 RunSkillPool 讀 rules + levels（累積值）；新版 ManualRunManager 讀 rarity/type/key/value/max_stack。兩套欄位並存，互不破壞。",
+  "rules": { "draft_choices": 3, "max_level": 5, "weight": 1.0 },
   "rarity_weights": {
     "N": 1.0,
     "R": 0.55,
@@ -9,121 +11,193 @@
       "id": "atk_up",
       "name": "攻擊提升",
       "desc": "攻擊力提升 15%。",
+      "tag": "攻擊",
       "rarity": "N",
       "type": "stat",
       "key": "atk_percent",
       "value": 0.15,
-      "max_stack": 5
+      "max_stack": 5,
+      "levels": [
+        { "atk_percent": 0.15 },
+        { "atk_percent": 0.30 },
+        { "atk_percent": 0.45 },
+        { "atk_percent": 0.60 },
+        { "atk_percent": 0.75 }
+      ]
     },
     {
       "id": "atk_speed",
       "name": "疾風連射",
       "desc": "攻擊速度提升 15%。",
+      "tag": "攻速",
       "rarity": "N",
       "type": "stat",
       "key": "atk_speed_percent",
       "value": 0.15,
-      "max_stack": 5
+      "max_stack": 5,
+      "levels": [
+        { "atk_speed_percent": 0.15 },
+        { "atk_speed_percent": 0.30 },
+        { "atk_speed_percent": 0.45 },
+        { "atk_speed_percent": 0.60 },
+        { "atk_speed_percent": 0.75 }
+      ]
     },
     {
       "id": "max_hp",
       "name": "生命上限",
       "desc": "生命上限提升 20%。",
+      "tag": "生存",
       "rarity": "N",
       "type": "stat",
       "key": "max_hp_percent",
       "value": 0.2,
-      "max_stack": 5
+      "max_stack": 5,
+      "levels": [
+        { "max_hp_percent": 0.2 },
+        { "max_hp_percent": 0.4 },
+        { "max_hp_percent": 0.6 },
+        { "max_hp_percent": 0.8 },
+        { "max_hp_percent": 1.0 }
+      ]
     },
     {
       "id": "crit_rate",
       "name": "致命一擊",
       "desc": "暴擊率提升 12%。",
+      "tag": "暴擊",
       "rarity": "R",
       "type": "stat",
       "key": "crit_rate",
       "value": 0.12,
-      "max_stack": 3
+      "max_stack": 3,
+      "levels": [
+        { "crit_rate": 0.12 },
+        { "crit_rate": 0.24 },
+        { "crit_rate": 0.36 }
+      ]
     },
     {
       "id": "crit_dmg",
       "name": "爆傷增幅",
       "desc": "暴擊傷害提升 35%。",
+      "tag": "暴擊",
       "rarity": "R",
       "type": "stat",
       "key": "crit_dmg",
       "value": 0.35,
-      "max_stack": 3
+      "max_stack": 3,
+      "levels": [
+        { "crit_dmg_percent": 0.35 },
+        { "crit_dmg_percent": 0.70 },
+        { "crit_dmg_percent": 1.05 }
+      ]
     },
     {
       "id": "damage_reduction",
       "name": "鋼鐵外殼",
       "desc": "受到傷害減少 10%。",
+      "tag": "生存",
       "rarity": "R",
       "type": "stat",
       "key": "damage_reduction",
       "value": 0.1,
-      "max_stack": 3
+      "max_stack": 3,
+      "levels": [
+        { "damage_reduction": 0.1 },
+        { "damage_reduction": 0.2 },
+        { "damage_reduction": 0.3 }
+      ]
     },
     {
       "id": "wave_heal",
       "name": "戰意回復",
       "desc": "每通過一小關回復 15% 生命。",
+      "tag": "回復",
       "rarity": "R",
       "type": "stat",
       "key": "wave_heal",
       "value": 0.15,
-      "max_stack": 3
+      "max_stack": 3,
+      "levels": [
+        { "wave_heal": 0.15 },
+        { "wave_heal": 0.30 },
+        { "wave_heal": 0.45 }
+      ]
     },
     {
       "id": "front_arrows",
       "name": "前方箭矢 +1",
       "desc": "正前方額外射出 1 支箭。",
+      "tag": "彈幕",
       "rarity": "SR",
       "type": "combat",
       "key": "front_arrows",
       "value": 1,
-      "max_stack": 2
+      "max_stack": 2,
+      "levels": [
+        { "extra_projectiles": 1, "spread_deg": 0 },
+        { "extra_projectiles": 2, "spread_deg": 0 }
+      ]
     },
     {
       "id": "diagonal_arrows",
       "name": "斜向箭矢 +2",
       "desc": "左右斜向各額外射出 1 支箭。",
+      "tag": "彈幕",
       "rarity": "SR",
       "type": "combat",
       "key": "diagonal_arrows",
       "value": 2,
-      "max_stack": 2
+      "max_stack": 2,
+      "levels": [
+        { "extra_projectiles": 2, "spread_deg": 30 },
+        { "extra_projectiles": 4, "spread_deg": 45 }
+      ]
     },
     {
       "id": "ricochet",
       "name": "彈射反彈",
       "desc": "箭矢命中後可反彈至鄰近敵人。",
+      "tag": "彈幕",
       "rarity": "SR",
       "type": "combat",
       "key": "ricochet",
       "value": 1,
-      "max_stack": 1
+      "max_stack": 1,
+      "levels": [
+        { "ricochet": 1 }
+      ]
     },
     {
       "id": "pierce",
       "name": "穿透射擊",
       "desc": "箭矢可穿透敵人繼續飛行。",
+      "tag": "穿透",
       "rarity": "SR",
       "type": "combat",
       "key": "pierce",
       "value": 1,
-      "max_stack": 1
+      "max_stack": 1,
+      "levels": [
+        { "pierce": 1 }
+      ]
     },
     {
       "id": "lifesteal",
       "name": "嗜血吸收",
       "desc": "造成傷害時吸取 8% 轉為生命。",
+      "tag": "回復",
       "rarity": "SR",
       "type": "combat",
       "key": "lifesteal",
       "value": 0.08,
-      "max_stack": 3
+      "max_stack": 3,
+      "levels": [
+        { "lifesteal": 0.08 },
+        { "lifesteal": 0.16 },
+        { "lifesteal": 0.24 }
+      ]
     }
   ]
 }

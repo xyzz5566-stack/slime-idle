@@ -93,7 +93,12 @@ func roll_three_cards() -> Array:
 		var picked_index := _weighted_pick_index(candidates)
 		if picked_index < 0:
 			break
-		result.append(candidates[picked_index])
+		var picked: Dictionary = candidates[picked_index]
+		var offered := picked.duplicate(true)
+		var picked_id := str(picked.get("id", ""))
+		offered["current_stack"] = get_stack(picked_id)
+		offered["max_stack"] = int(picked.get("max_stack", 1))
+		result.append(offered)
 		candidates.remove_at(picked_index)
 	return result
 
