@@ -29,6 +29,7 @@ const TutorialChoiceModalScript := preload("res://scripts/ui/modals/TutorialChoi
 const PageTutorialPointersScript := preload("res://scripts/ui/shared/PageTutorialPointers.gd")
 const BattleViewScript := preload("res://scripts/ui/shared/BattleView.gd")
 const ManualBattleViewScript := preload("res://scripts/ui/shared/ManualBattleView.gd")
+const QuickSettingsModalScript := preload("res://scripts/ui/modals/QuickSettingsModal.gd")
 const MODULE_MANIFEST_PATH: String = "res://data/ui_modules.json"
 ## 超過這個頁數就改排兩列（一列最多幾個）。11 頁塞一列會窄到按不到。
 const NAV_SINGLE_ROW_MAX: int = 3
@@ -55,6 +56,10 @@ var _corner_icons: Dictionary = {}   ## key -> UIIcon
 var _corner_wrappers: Dictionary = {}   ## key -> Button（控制顯示/隱藏）
 var _corner_locks: Dictionary = {}   ## key -> PanelContainer（教學未解鎖的鎖頭）
 var _corner_holder: Control = null
+## 左上角固定小圖示列（設定／重看教學／音效）。刻意與玩法泡泡列分開：
+## 它不隨頁面內容長高，也不會被推到畫面下方。
+var _utility_holder: Control = null
+var _utility_sound_btn: Button = null
 ## 右側功能頁（每日／地盤／市集／商店）的返回鍵：一律回到「史萊姆」主頁。
 ## 這四頁沒有底部導覽可回，玩家只能按手機返回鍵，等於迷路。
 var _back_btn: Button = null
@@ -394,6 +399,7 @@ func _build_layout() -> void:
 	add_child(_modal_layer)
 
 	_build_corner_buttons()
+	_build_utility_bar()
 	_build_back_button()
 
 	# ModalLayer 目前排在 corner 按鈕之前，但右上那四顆圓鍵若後加就會蓋在彈窗上：
@@ -487,6 +493,77 @@ func _build_corner_buttons() -> void:
 
 
 const CORNER_SIZE := Vector2(112, 112)
+const UTILITY_SIZE := 64.0
+
+
+## 左上角固定小圖示列：設定（含音效）、重播教學、音效開關。
+## 放左上而不是右上：右上已被「每日／地盤／市集／商店」佔滿，
+## 且玩法泡泡列是頁面內容，兩者混在一起會把泡泡往下推、越長越低。
+func _build_utility_bar() -> void:
+	var holder := Control.new()
+	holder.set_anchors_preset(Control.PRESET_TOP_LEFT, true)
+	holder.offset_left = 24.0
+	holder.offset_right = 24.0 + UTILITY_SIZE * 3.0 + 8.0 * 2.0
+	holder.offset_top = float(UIStyle.SAFE_TOP - 46)
+	holder.offset_bottom = holder.offset_top + UTILITY_SIZE
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_utility_holder = holder
+	add_child(holder)
+
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(row)
+
+	row.add_child(_make_utility_button("⚙", func() -> void: _open_quick_settings()))
+	row.add_child(_make_utility_button("↻", func() -> void:
+		replay_tutorial(current_page if not current_page.is_empty() else "home")))
+	_utility_sound_btn = _make_utility_button("♪", func() -> void:
+		var audio := get_node_or_null("/root/AudioSystem")
+		if audio != null and audio.has_method("toggle"):
+			audio.call("toggle")
+		_refresh_utility_bar())
+	row.add_child(_utility_sound_btn)
+	_refresh_utility_bar()
+
+
+func _make_utility_button(glyph: String, on_press: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = glyph
+	btn.custom_minimum_size = Vector2(UTILITY_SIZE, UTILITY_SIZE)
+	btn.add_theme_font_override("font", UIStyle.get_bold_font())
+	btn.add_theme_font_size_override("font_size", 26)
+	btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
+	btn.add_theme_color_override("font_hover_color", UIStyle.TEXT_LIGHT)
+	btn.add_theme_color_override("font_pressed_color", UIStyle.TEXT_LIGHT)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var normal := UIStyle.panel(UIStyle.BG_PANEL_HI, 32, Color(1, 1, 1, 0.16), 2)
+	var hover := UIStyle.panel(UIStyle.BG_PANEL_HI.lightened(0.12), 32, Color(1, 1, 1, 0.26), 2)
+	var pressed := UIStyle.panel(UIStyle.BG_PANEL_HI.darkened(0.15), 32, Color(1, 1, 1, 0.16), 2)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.pressed.connect(on_press)
+	return btn
+
+
+## 音效小圖示要即時反映開／關（至少字色與透明感不同）。
+func _refresh_utility_bar() -> void:
+	if _utility_sound_btn == null:
+		return
+	var audio := get_node_or_null("/root/AudioSystem")
+	var on := true
+	if audio != null:
+		on = bool(audio.get("enabled"))
+	_utility_sound_btn.text = "♪" if on else "✕"
+	_utility_sound_btn.modulate = Color(1, 1, 1, 1.0) if on else Color(1, 1, 1, 0.55)
+
+
+func _open_quick_settings() -> void:
+	var modal: Control = QuickSettingsModalScript.new()
+	modal.call("setup", current_page if not current_page.is_empty() else "home")
+	_modal_layer.add_child(modal)
 
 
 ## 右上角返回鍵：只在右側四個功能頁出現。
@@ -784,6 +861,9 @@ func _connect_signals() -> void:
 
 	if _gm.has_signal("offline_rewards_calculated"):
 		_gm.connect("offline_rewards_calculated", _on_offline_rewards)
+
+	# 音效開關可能被其他頁面改動，回到畫面就同步左上小圖示。
+	_refresh_utility_bar()
 
 	# 教學解鎖：導覽列與右上圓形鍵的鎖頭要即時更新。
 	var tutorial := get_node_or_null("/root/TutorialSystem")

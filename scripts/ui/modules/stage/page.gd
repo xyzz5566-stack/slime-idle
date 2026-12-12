@@ -5,6 +5,7 @@ const StageDropBarScript := preload("res://scripts/ui/modules/stage/StageDropBar
 const StageSweepHelperScript := preload("res://scripts/ui/modules/stage/StageSweepHelper.gd")
 const StageRunOutcomeHelperScript := preload("res://scripts/ui/modules/stage/StageRunOutcomeHelper.gd")
 const StageCardsScript := preload("res://scripts/ui/modules/stage/StageCards.gd")
+const TerritoryQuickModalScript := preload("res://scripts/ui/modals/TerritoryQuickModal.gd")
 
 var _stage: Node = null
 var _battle: Node = null
@@ -57,6 +58,8 @@ func make_header_action() -> Control:
 			"左邊虛擬搖桿拖曳移動，放開就停。",
 			"每通關 1 小關從三張卡裡選一張強化。",
 			"打通第 7 小關首領即算完整通關；中途陣亡依比例領取保底掉落。",
+			"標題列「地盤」可不出頁就搶空地／收成；完整地圖再點「前往完整地盤」。",
+			"右上小圖示列：設定（音效）、重看教學、音效開關，與玩法泡泡分開。",
 		])
 		var root := get_node_or_null("/root/UIRoot")
 		if root != null and root.has_method("show_modal"):
@@ -66,11 +69,49 @@ func make_header_action() -> Control:
 
 
 ## 深淵泡泡放在標題列最右（一般關卡清單不含它）。
+## 「地盤」入口也放同一列：戰鬥時不必先跳頁就能看爭奪狀態、直接搶一格。
 func build_header() -> HBoxContainer:
 	var header := super() as HBoxContainer
 	# 標題列本身已有彈性空白，泡泡直接附加就是最右（避開 UIRoot 右上圓形鍵保留區）。
+	header.add_child(_make_territory_entry())
 	header.add_child(_make_abyss_bubble())
 	return header
+
+
+## 地盤子入口：小顆圓角鍵，點開是輕量彈窗（狀態＋搶空地／收成＋前往完整地盤）。
+func _make_territory_entry() -> Control:
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(104, 104)
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var btn := Button.new()
+	btn.text = "地盤"
+	btn.add_theme_font_override("font", UIStyle.get_bold_font())
+	btn.add_theme_font_size_override("font_size", UIStyle.fs(24))
+	btn.add_theme_color_override("font_color", UIStyle.TEXT_DARK)
+	btn.add_theme_color_override("font_hover_color", UIStyle.TEXT_DARK)
+	btn.add_theme_color_override("font_pressed_color", UIStyle.TEXT_DARK)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("normal", UIStyle.panel(UIStyle.GOLD, 26, UIStyle.GOLD.darkened(0.25), 3))
+	btn.add_theme_stylebox_override("hover", UIStyle.panel(UIStyle.GOLD.lightened(0.12), 26, UIStyle.GOLD, 4))
+	btn.add_theme_stylebox_override("pressed", UIStyle.panel(UIStyle.GOLD.darkened(0.12), 26, UIStyle.GOLD.darkened(0.3), 3))
+	btn.custom_minimum_size = Vector2(104, 64)
+	btn.set_anchors_preset(Control.PRESET_CENTER)
+	btn.pressed.connect(_on_territory_pressed)
+	slot.add_child(btn)
+	return slot
+
+
+func _on_territory_pressed() -> void:
+	var modal: Control = TerritoryQuickModalScript.new()
+	modal.setup()
+	var root := get_node_or_null("/root/UIRoot")
+	if root != null and root.has_method("show_modal"):
+		root.call("show_modal", modal)
+	else:
+		var scene := get_tree().current_scene
+		if scene != null:
+			scene.add_child(modal)
 
 
 ## 暗紫色圓形浮動泡泡：標示「深淵」，點擊直接以手動出戰進入測試關。
