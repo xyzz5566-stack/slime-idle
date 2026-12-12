@@ -29,6 +29,9 @@ signal item_changed(item_id: String, owned: int)
 signal total_changed(total_fish: int, total_score: int)
 ## 撒網結算：UI 用 center/radius 畫網花、用 caught/score 顯示「撈到 N 條 +X」。
 signal net_resolved(center: Vector2, radius: float, caught: int, score: int)
+## 魚王現身／釣獲（UI 顯示潮汐狀態與三層獎勵用）。
+signal fish_king_spot(fish: Dictionary)
+signal fish_king_caught(report: Dictionary, gained: Dictionary)
 
 const CONFIG_PATH: String = "res://data/fishing.json"
 const SAVE_SECTION_ID: String = "fishing"
@@ -83,6 +86,32 @@ var lucky_heart_min: int = 1
 var lucky_heart_max: int = 2
 var lucky_materials: Array[Dictionary] = []
 var lucky_spear_bonus: int = 3
+
+# --- 魚王（最終階級，雙軌出現）----------------------------------------------
+# 軌一：平時只有「最遠距離」的出生點有極低機率，且受冷卻與每日上限約束。
+# 軌二：週期性「魚王潮」期間放寬距離並把出現權重乘以 tide_weight_mult。
+var king_id: String = "leviathan_king"
+var king_ambient_chance: float = 0.012
+var king_ambient_min_distance: float = 0.82
+var king_cooldown_seconds: float = 900.0
+var king_daily_cap: int = 3
+var king_tide_duration: float = 600.0
+var king_tide_interval: float = 7200.0
+var king_tide_offset: float = 0.0
+var king_tide_weight_mult: float = 6.0
+var king_first_permanent: Dictionary = {}
+var king_first_badge: Dictionary = {}
+var king_heart_min: int = 15
+var king_heart_max: int = 30
+var king_fish_min: int = 120
+var king_fish_max: int = 220
+var king_spear_bonus: int = 12
+var king_materials: Array = []
+
+var king_caught_today: int = 0
+var king_day_id: String = ""
+var king_cd_until: float = 0.0
+var king_badge_owned: bool = false
 
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
@@ -267,7 +296,9 @@ func _load_config() -> void:
 			if str(entry["id"]).is_empty():
 				continue
 			fish_types.append(entry)
-			_total_weight += int(entry["weight"])
+			# 魚王只走 _try_spawn_king 的雙軌機制，不進一般加權池。
+			if str(entry["id"]) != str(_dict(cfg, "fish_king").get("id", "leviathan_king")):
+				_total_weight += int(entry["weight"])
 
 	_load_spear_config(cfg)
 	_load_net_config(cfg)
@@ -275,6 +306,7 @@ func _load_config() -> void:
 	_load_items_config(cfg)
 	_load_special_config(cfg)
 	_load_lucky_config(cfg)
+	_load_king_config(cfg)
 
 	spear_count = float(get_spear_max())
 	net_count = float(get_net_max())
@@ -378,6 +410,42 @@ func _load_lucky_config(cfg: Dictionary) -> void:
 		for m: Variant in (mats as Array):
 			if typeof(m) == TYPE_DICTIONARY:
 				lucky_materials.append((m as Dictionary).duplicate(true))
+
+
+func _load_king_config(cfg: Dictionary) -> void:
+	var k: Dictionary = _dict(cfg, "fish_king")
+	if k.is_empty():
+		return
+	king_id = str(k.get("id", king_id))
+	king_ambient_chance = clampf(_num(k, "ambient_chance", king_ambient_chance), 0.0, 1.0)
+	king_ambient_min_distance = clampf(_num(k, "ambient_min_distance", king_ambient_min_distance), 0.0, 1.0)
+	king_cooldown_seconds = maxf(0.0, _num(k, "cooldown_seconds", king_cooldown_seconds))
+	king_daily_cap = maxi(1, int(_num(k, "daily_cap", float(king_daily_cap))))
+	king_tide_duration = maxf(1.0, _num(k, "tide_duration_seconds", king_tide_duration))
+	king_tide_interval = maxf(1.0, _num(k, "tide_interval_seconds", king_tide_interval))
+	king_tide_offset = _num(k, "tide_offset_seconds", king_tide_offset)
+	king_tide_weight_mult = maxf(1.0, _num(k, "tide_weight_mult", king_tide_weight_mult))
+	king_first_permanent = _dict(k, "first_permanent")
+	king_first_badge = _dict(k, "first_badge")
+	king_heart_min = maxi(1, int(_num(k, "heart_min", float(king_heart_min))))
+	king_heart_max = maxi(king_heart_min, int(_num(k, "heart_max", float(king_heart_max))))
+	king_fish_min = maxi(1, int(_num(k, "fish_min", float(king_fish_min))))
+	king_fish_max = maxi(king_fish_min, int(_num(k, "fish_max", float(king_fish_max))))
+	king_spear_bonus = maxi(0, int(_num(k, "spear_bonus", float(king_spear_bonus))))
+	king_materials.clear()
+	var mats: Variant = k.get("materials", [])
+	if typeof(mats) == TYPE_ARRAY:
+		for m: Variant in (mats as Array):
+			if typeof(m) != TYPE_DICTIONARY:
+				continue
+			var md: Dictionary = m as Dictionary
+			if str(md.get("key", "")).is_empty():
+				continue
+			king_materials.append({
+				"key": str(md.get("key", "")),
+				"amount": maxi(1, int(_num(md, "amount", 1.0))),
+				"use": str(md.get("use", "")),
+			})
 
 
 func _load_items_config(cfg: Dictionary) -> void:
@@ -718,6 +786,142 @@ func _refill(seconds: float) -> void:
 # 魚群生成
 # ============================================================================
 
+## 跨日重置魚王每日上限（用遊戲時間，與補充包同一套）。
+func _ensure_king_day() -> void:
+	var today := str(int(floor(_now() / 86400.0)))
+	if king_day_id == today:
+		return
+	king_day_id = today
+	king_caught_today = 0
+
+
+## 魚王潮週期進度 0~1（tide_duration 內為潮期）。
+func king_tide_progress() -> float:
+	if king_tide_interval <= 0.0:
+		return 0.0
+	var t := fmod(_now() - king_tide_offset, king_tide_interval)
+	if t < 0.0:
+		t += king_tide_interval
+	return t / king_tide_interval
+
+
+func is_king_tide() -> bool:
+	if king_tide_interval <= 0.0:
+		return false
+	var t := fmod(_now() - king_tide_offset, king_tide_interval)
+	if t < 0.0:
+		t += king_tide_interval
+	return t < king_tide_duration
+
+
+## 距離魚王潮結束（潮期中）或下次開始（平時）還有幾秒。
+func king_tide_seconds_left() -> int:
+	if king_tide_interval <= 0.0:
+		return 0
+	var t := fmod(_now() - king_tide_offset, king_tide_interval)
+	if t < 0.0:
+		t += king_tide_interval
+	if t < king_tide_duration:
+		return int(ceil(king_tide_duration - t))
+	return int(ceil(king_tide_interval - t))
+
+
+## 目前還有幾隻魚王額度（每日上限 − 今日已釣）。
+func king_daily_left() -> int:
+	_ensure_king_day()
+	return maxi(0, king_daily_cap - king_caught_today)
+
+
+func king_cooldown_left() -> int:
+	return int(ceil(maxf(0.0, king_cd_until - _now())))
+
+
+func has_king_badge() -> bool:
+	return king_badge_owned
+
+
+func get_king_status() -> Dictionary:
+	_ensure_king_day()
+	return {
+		"tide": is_king_tide(),
+		"tide_left": king_tide_seconds_left(),
+		"daily_left": king_daily_left(),
+		"daily_cap": king_daily_cap,
+		"cooldown_left": king_cooldown_left(),
+		"badge": king_badge_owned,
+	}
+
+
+## 雙軌出現：平時只有最遠距離的極低機率；潮期放寬距離並放大權重。
+## 冷卻與每日上限對兩軌一體適用。
+func _try_spawn_king() -> bool:
+	if king_id.is_empty() or fish_types.is_empty():
+		return false
+	if king_daily_left() <= 0 or king_cooldown_left() > 0:
+		return false
+	for fish: Dictionary in alive:
+		if str(fish.get("type_id", "")) == king_id:
+			return false
+
+	var tide := is_king_tide()
+	var chance := king_ambient_chance
+	var min_dist := king_ambient_min_distance
+	if tide:
+		chance = minf(1.0, chance * king_tide_weight_mult)
+		min_dist = clampf(king_ambient_min_distance * 0.6, 0.0, 1.0)
+	if _rng.randf() >= chance:
+		return false
+
+	var from_left := _rng.randf() < 0.5
+	var spawn_x := -40.0 if from_left else field_size.x + 40.0
+	var diag := maxf(1.0, Vector2(field_size.x, field_size.y).length())
+	# 魚王只從最遠處出現：貼近水面上緣的兩側。
+	var y_norm := _rng.randf_range(0.05, 0.18)
+	var spawn_pos := Vector2(spawn_x, y_norm * field_size.y)
+	var dist_norm := clampf(spawn_pos.distance_to(_muzzle()) / diag, 0.0, 1.0)
+	if dist_norm < min_dist:
+		if not tide:
+			return false
+		y_norm = 0.05
+		spawn_pos = Vector2(spawn_x, y_norm * field_size.y)
+		dist_norm = clampf(spawn_pos.distance_to(_muzzle()) / diag, 0.0, 1.0)
+		if dist_norm < min_dist:
+			return false
+
+	var t := _type_def(king_id)
+	if t.is_empty():
+		return false
+	var fish := {
+		"id": _next_id,
+		"type_id": king_id,
+		"name": str(t.get("name", "魚王")),
+		"rarity": "king",
+		"size": float(t.get("size", 120.0)),
+		"size_class": str(t.get("size_class", "big")),
+		"speed_class": str(t.get("speed_class", "fast")),
+		"base_score": int(t.get("base_score", 400)),
+		"drop": {},
+		"y_norm": y_norm,
+		"x": spawn_x,
+		"dir": 1.0 if from_left else -1.0,
+		"speed": float(t.get("speed", 46.0)),
+		"phase": _rng.randf_range(0.0, TAU),
+		"king": true,
+		"ability": (t.get("ability", {}) as Dictionary).duplicate(true),
+	}
+	var ab: Dictionary = fish["ability"] as Dictionary
+	if ab.has("ghost"):
+		fish["ghost_t"] = 0.0
+	if ab.has("burst"):
+		fish["burst_t"] = 0.0
+		fish["burst_left"] = 0.0
+	_next_id += 1
+	alive.append(fish)
+	fish_spawned.emit(fish)
+	fish_king_spot.emit(fish)
+	return true
+
+
 func _spawn_logic(delta: float) -> void:
 	# 黃金時間：魚群刷新速度 ×3（縮短生成間隔，不改 max_alive）。
 	var fever := get_node_or_null("/root/FeverSystem")
@@ -734,6 +938,9 @@ func _spawn_logic(delta: float) -> void:
 	if _spawn_timer > 0.0:
 		return
 	_spawn_timer = interval
+	# 魚王獨立擲骰：一般魚照常補，魚王不佔用特殊魚的冷卻。
+	if _try_spawn_king():
+		return
 	# 特殊魚有獨立冷卻：一般魚照常補，特殊魚另外擲。
 	_special_timer = maxf(0.0, _special_timer - interval)
 	if _special_timer <= 0.0 and alive.size() < max_alive and _rng.randf() < special_chance:
@@ -949,10 +1156,18 @@ func _move_fish(delta: float) -> void:
 
 		var margin := float(fish["size"]) * 2.0
 		var x := float(fish["x"])
+		# 魚王是「一輩子一次」的目標，游出去就沒了會很賭爛 → 到邊界轉身不消失。
+		var is_king := bool(fish.get("king", false))
 		if float(fish["dir"]) > 0.0 and x > field_size.x + margin:
-			continue
+			if is_king:
+				fish["dir"] = -1.0
+			else:
+				continue
 		if float(fish["dir"]) < 0.0 and x < -margin:
-			continue
+			if is_king:
+				fish["dir"] = 1.0
+			else:
+				continue
 		out.append(fish)
 	alive = out
 
@@ -988,6 +1203,8 @@ func fish_score(fish: Dictionary) -> int:
 
 
 func get_rarity_color(rarity: String) -> String:
+	if rarity == "king":
+		return str(king_first_badge.get("color", "#ffd166"))
 	for tier: Dictionary in rarity_tiers:
 		if str(tier["id"]) == rarity:
 			return str(tier["color"])
@@ -995,6 +1212,8 @@ func get_rarity_color(rarity: String) -> String:
 
 
 func get_rarity_name(rarity: String) -> String:
+	if rarity == "king":
+		return "魚王"
 	for tier: Dictionary in rarity_tiers:
 		if str(tier["id"]) == rarity:
 			return str(tier["name"])
@@ -1328,6 +1547,46 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 		var hearts := _rng.randi_range(special_heart_min, special_heart_max)
 		gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts
 
+	# 魚王（最終階級）：三層獎勵。
+	#   (1) 首次釣獲：圖鑑永久屬性 + 專屬徽章（只給一次）
+	#   (2) 跨系統高階關鍵材料（烹飪／突破）
+	#   (3) 大量 fish + 15~30 愛心幣 + 魚叉補給
+	var is_king := bool(fish.get("king", false)) or type_id == king_id
+	var first_king_catch := false
+	if is_king:
+		_ensure_king_day()
+		king_caught_today += 1
+		king_cd_until = _now() + king_cooldown_seconds
+
+		first_king_catch = not king_badge_owned
+		if first_king_catch:
+			king_badge_owned = true
+			if _gm != null and not king_first_permanent.is_empty():
+				_gm.call("add_permanent_stats", king_first_permanent.duplicate())
+			if _gm != null:
+				_gm.call("mark_dirty")
+
+		for m: Variant in king_materials:
+			if typeof(m) != TYPE_DICTIONARY:
+				continue
+			var md: Dictionary = m as Dictionary
+			var mkey := str(md.get("key", ""))
+			if mkey.is_empty():
+				continue
+			var mamt := maxi(1, int(md.get("amount", 1)))
+			# 首次釣獲材料加倍，呼應「初次圖鑑永久加成」。
+			if first_king_catch:
+				mamt *= 2
+			gained[mkey] = int(gained.get(mkey, 0)) + mamt
+
+		gained["fish"] = int(gained.get("fish", 0)) \
+			+ _rng.randi_range(king_fish_min, king_fish_max)
+		gained["heart_coins"] = int(gained.get("heart_coins", 0)) \
+			+ _rng.randi_range(king_heart_min, king_heart_max)
+		if king_spear_bonus > 0:
+			spear_count += float(king_spear_bonus)
+			spears_changed.emit(get_spear_count(), get_spear_max())
+
 	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階料理素材或 1~2 愛心幣，
 	# 並補 3 支魚叉。補魚叉只有手動命中才算（撒網也吃，但要讓玩家有驚喜感）。
 	var is_lucky := false
@@ -1397,6 +1656,12 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 		report["lucky"] = true
 		report["lucky_bonus"] = {"heart_coins": int(gained.get("heart_coins", 0)),
 			"spears": lucky_spear_bonus}
+	if is_king:
+		report["king"] = true
+		report["king_first"] = first_king_catch
+		report["king_badge"] = king_first_badge.duplicate()
+		report["king_status"] = get_king_status()
+		fish_king_caught.emit(report, gained)
 	fish_shot.emit(report, gained)
 	if _gm != null:
 		_gm.call("mark_dirty")
@@ -1746,6 +2011,10 @@ func _restore_from_save() -> void:
 	refill_bought_today = maxi(0, int(_num(section, "refill_bought", 0.0)))
 	net_refill_bought = maxi(0, int(_num(section, "net_refill_bought", 0.0)))
 	refill_day_id = str(section.get("refill_day", ""))
+	king_badge_owned = bool(section.get("king_badge", false))
+	king_caught_today = maxi(0, int(_num(section, "king_caught_today", 0.0)))
+	king_day_id = str(section.get("king_day", ""))
+	king_cd_until = _num(section, "king_cd_until", 0.0)
 	# 上限只限制自動回充；超買的數量（例如 28/20）要原樣保留，不能讀檔時被截掉。
 	spear_count = maxf(0.0, _num(section, "spear", cap_s))
 	net_count = maxf(0.0, _num(section, "net", cap_n))
@@ -1780,6 +2049,10 @@ func _push_save_section() -> void:
 		"refill_bought": refill_bought_today,
 		"net_refill_bought": net_refill_bought,
 		"refill_day": refill_day_id,
+		"king_badge": king_badge_owned,
+		"king_caught_today": king_caught_today,
+		"king_day": king_day_id,
+		"king_cd_until": king_cd_until,
 		"net": net_count,
 		"ts": _now(),
 		"species": discovered_species.keys(),

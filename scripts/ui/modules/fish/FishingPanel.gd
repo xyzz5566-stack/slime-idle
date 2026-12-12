@@ -14,6 +14,7 @@ var _fishing: Node = null
 var _auto_card: Dictionary = {}
 var _net_card: Dictionary = {}
 var _species_label: Label = null
+var _king_label: Label = null
 
 
 func _panel_title() -> String:
@@ -51,6 +52,9 @@ func _build_cards(container: VBoxContainer) -> void:
 	_species_label = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
 	_species_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	species_box.add_child(_species_label)
+	_king_label = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
+	_king_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	species_box.add_child(_king_label)
 	container.add_child(species_card)
 
 
@@ -60,6 +64,24 @@ func _refresh_all() -> void:
 	_refresh_auto()
 	_refresh_net()
 	_refresh_species()
+	_refresh_king()
+
+
+## 魚王：潮汐狀態、今日剩餘額度、徽章。
+func _refresh_king() -> void:
+	if _king_label == null:
+		return
+	var st: Dictionary = _fishing.call("get_king_status") as Dictionary
+	var tide := "魚王潮進行中（剩 %d 分）" % int(ceil(float(st.get("tide_left", 0)) / 60.0)) \
+		if bool(st.get("tide", false)) else "下次魚王潮 %d 分後" % int(ceil(float(st.get("tide_left", 0)) / 60.0))
+	var cd := int(st.get("cooldown_left", 0))
+	if cd > 0:
+		tide += "　·　冷卻 %d 分" % int(ceil(float(cd) / 60.0))
+	_king_label.text = "%s\n魚王額度 %d / %d%s" % [
+		tide,
+		int(st.get("daily_left", 0)), int(st.get("daily_cap", 0)),
+		"　·　徽章已入手" if bool(st.get("badge", false)) else "",
+	]
 
 
 func _refresh_auto() -> void:

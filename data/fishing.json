@@ -323,8 +323,80 @@
       },
       "weight": 6,
       "_comment": "中階 rare：魚獲與分數提高 + 1~2 愛心幣 + 深淵精華（突破）。"
+    },
+    {
+      "id": "leviathan_king",
+      "name": "海皇利維坦",
+      "rarity": "king",
+      "size": 150,
+      "size_class": "big",
+      "speed": 46,
+      "speed_class": "fast",
+      "base_score": 400,
+      "drop": {},
+      "weight": 1,
+      "ability": {
+        "ghost": {
+          "period": 5.0,
+          "on_ratio": 0.28
+        },
+        "bob": 12.0,
+        "burst": {
+          "every": 2.0,
+          "duration": 0.9,
+          "mult": 1.7
+        }
+      },
+      "_comment": "最終階級『魚王』。不出現在一般加權池（由 fish_king 雙軌機制生成），獎勵全在 fish_king 區塊。"
     }
   ],
+  "fish_king": {
+    "_comment": "最終階級『魚王』：雙軌出現（平時最遠距離極低機率 + 週期魚王潮），三層獎勵（首次永久屬性/徽章、跨系統高階材料、大量魚獲+15~30 愛心幣+魚叉）。",
+    "id": "leviathan_king",
+    "ambient_chance": 0.012,
+    "ambient_min_distance": 0.82,
+    "cooldown_seconds": 900,
+    "daily_cap": 3,
+    "tide_interval_seconds": 7200,
+    "tide_duration_seconds": 600,
+    "tide_offset_seconds": 0,
+    "tide_weight_mult": 6.0,
+    "_spawn_comment": "平時每次生成判定 1.2% 且出生點須在正規化距離 0.82 以上；魚王潮（每 2 小時開 10 分鐘）把機率乘 6、距離門檻放寬到 0.49。冷卻 15 分鐘、每日上限 3 隻對兩軌共用。",
+    "first_permanent": {
+      "max_hp": 60,
+      "attack": 8
+    },
+    "first_badge": {
+      "id": "fish_king_crown",
+      "name": "魚王冠冕",
+      "color": "#ffd166",
+      "desc": "首次釣獲魚王的證明"
+    },
+    "_first_comment": "首次釣獲：圖鑑永久屬性加成（僅一次）+ 專屬徽章。",
+    "heart_min": 15,
+    "heart_max": 30,
+    "fish_min": 120,
+    "fish_max": 220,
+    "spear_bonus": 12,
+    "materials": [
+      {
+        "key": "starlight_essence",
+        "amount": 3,
+        "use": "breakthrough"
+      },
+      {
+        "key": "abyss_essence",
+        "amount": 2,
+        "use": "breakthrough"
+      },
+      {
+        "key": "deep_fish_oil",
+        "amount": 2,
+        "use": "cooking"
+      }
+    ],
+    "_reward_comment": "材料 key 必須是 GameManager FISHING_BONUS_RESOURCES 白名單內的既有資源，否則會被資源閘門擋掉。"
+  },
   "spear": {
     "_comment": "魚叉：從槍口飛出去，碰到第一隻魚就結算。升級只改子彈大小（命中半徑），不改速度 —— 這是 v2 的指定玩法。",
     "base_level": 1,
