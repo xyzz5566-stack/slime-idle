@@ -18,6 +18,8 @@
         "id": "common",
         "name": "常見",
         "color": "#9fd6e8",
+        "cue": "",
+        "glow": 0.0,
         "near": 62.0,
         "far": 9.0
       },
@@ -25,6 +27,8 @@
         "id": "uncommon",
         "name": "少見",
         "color": "#7ee0b0",
+        "cue": "水面細碎氣泡",
+        "glow": 0.25,
         "near": 24.0,
         "far": 27.0
       },
@@ -32,6 +36,8 @@
         "id": "rare",
         "name": "稀有",
         "color": "#a99cff",
+        "cue": "紫色拖尾微光",
+        "glow": 0.6,
         "near": 4.0,
         "far": 32.0
       },
@@ -39,6 +45,8 @@
         "id": "legendary",
         "name": "傳說",
         "color": "#ffd166",
+        "cue": "金色脈動光環、忽隱忽現",
+        "glow": 1.0,
         "near": 0.4,
         "far": 16.0
       }
@@ -116,11 +124,61 @@
       "size_class": "big",
       "speed": 76,
       "speed_class": "fast",
-      "base_score": 20,
+      "base_score": 30,
       "drop": {
-        "fish": 8
+        "fish": 12
       },
-      "weight": 8
+      "heart_min": 1,
+      "heart_max": 2,
+      "materials": [
+        {
+          "key": "moon_gel",
+          "amount": 1,
+          "use": "cooking"
+        }
+      ],
+      "ability": {
+        "bob": 12.0,
+        "burst": {
+          "every": 3.0,
+          "duration": 0.7,
+          "mult": 1.6
+        }
+      },
+      "weight": 8,
+      "_comment": "中階 rare：較高魚獲與分數 + 1~2 愛心幣 + 月光凝膠（烹飪）。"
+    },
+    {
+      "id": "neon_darter",
+      "name": "霓彩飛魚",
+      "rarity": "rare",
+      "size": 18,
+      "size_class": "small",
+      "speed": 84,
+      "speed_class": "fast",
+      "base_score": 36,
+      "drop": {
+        "fish": 13
+      },
+      "heart_min": 1,
+      "heart_max": 2,
+      "materials": [
+        {
+          "key": "starlight_roe",
+          "amount": 1,
+          "use": "cooking"
+        }
+      ],
+      "ability": {
+        "bob": 14.0,
+        "burst": {
+          "every": 2.2,
+          "duration": 0.6,
+          "mult": 1.8
+        }
+      },
+      "weight": 5,
+      "_comment": "中階 rare：體型小、間歇加速；掉星光魚卵（烹飪）。"
     },
     {
       "id": "golden_koi",
@@ -130,11 +188,109 @@
       "size_class": "big",
       "speed": 88,
       "speed_class": "fast",
-      "base_score": 35,
+      "base_score": 60,
       "drop": {
-        "fish": 14
+        "fish": 24
       },
-      "weight": 4
+      "heart_min": 4,
+      "heart_max": 6,
+      "spear_bonus": 3,
+      "materials": [
+        {
+          "key": "starlight_essence",
+          "amount": 1,
+          "use": "breakthrough"
+        }
+      ],
+      "ability": {
+        "bob": 16.0,
+        "burst": {
+          "every": 2.6,
+          "duration": 0.8,
+          "mult": 1.5
+        }
+      },
+      "weight": 4,
+      "_comment": "高階 legendary：更高魚獲與分數 + 4~6 愛心幣 + 星輝精華（突破）+ 補魚叉。"
+    },
+    {
+      "id": "stardust_lantern",
+      "name": "星塵燈魚",
+      "rarity": "legendary",
+      "size": 14,
+      "size_class": "small",
+      "speed": 92,
+      "speed_class": "fast",
+      "base_score": 72,
+      "drop": {
+        "fish": 26
+      },
+      "heart_min": 4,
+      "heart_max": 6,
+      "spear_bonus": 3,
+      "materials": [
+        {
+          "key": "starlight_essence",
+          "amount": 1,
+          "use": "breakthrough"
+        },
+        {
+          "key": "abyss_essence",
+          "amount": 1,
+          "use": "breakthrough"
+        }
+      ],
+      "ability": {
+        "ghost": {
+          "period": 3.4,
+          "on_ratio": 0.35
+        },
+        "bob": 18.0,
+        "burst": {
+          "every": 1.8,
+          "duration": 0.7,
+          "mult": 2.1
+        }
+      },
+      "weight": 2,
+      "_comment": "最高階：體型最小、短暫隱形 + 小幅上下移動 + 間歇加速；高階突破素材。"
+    },
+    {
+      "id": "phantom_seahorse",
+      "name": "幻影海馬",
+      "rarity": "legendary",
+      "size": 12,
+      "size_class": "small",
+      "speed": 58,
+      "speed_class": "slow",
+      "base_score": 55,
+      "drop": {
+        "fish": 20
+      },
+      "heart_min": 4,
+      "heart_max": 6,
+      "spear_bonus": 3,
+      "materials": [
+        {
+          "key": "abyss_essence",
+          "amount": 1,
+          "use": "breakthrough"
+        }
+      ],
+      "ability": {
+        "ghost": {
+          "period": 4.6,
+          "on_ratio": 0.30
+        },
+        "bob": 20.0,
+        "burst": {
+          "every": 2.4,
+          "duration": 0.6,
+          "mult": 1.9
+        }
+      },
+      "weight": 2,
+      "_comment": "最高階慢速款：靠隱形與上下漂移難打；深淵精華供突破。"
     },
     {
       "id": "giant_squid",
@@ -144,12 +300,29 @@
       "size_class": "big",
       "speed": 34,
       "speed_class": "slow",
-      "base_score": 26,
+      "base_score": 40,
       "drop": {
-        "fish": 10
+        "fish": 14
+      },
+      "heart_min": 1,
+      "heart_max": 2,
+      "materials": [
+        {
+          "key": "abyss_essence",
+          "amount": 1,
+          "use": "breakthrough"
+        }
+      ],
+      "ability": {
+        "bob": 16.0,
+        "burst": {
+          "every": 3.5,
+          "duration": 0.9,
+          "mult": 1.5
+        }
       },
       "weight": 6,
-      "_comment": "低機率深海巨魷：與黃金錦鯉同屬幸運魚，抓到給高階料理素材或愛心幣。"
+      "_comment": "中階 rare：魚獲與分數提高 + 1~2 愛心幣 + 深淵精華（突破）。"
     }
   ],
   "spear": {

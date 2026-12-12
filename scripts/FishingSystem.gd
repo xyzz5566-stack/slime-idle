@@ -224,11 +224,14 @@ func _load_config() -> void:
 				"id": id,
 				"name": str(raw.get("name", id)),
 				"color": str(raw.get("color", "#9fd6e8")),
+				"cue": str(raw.get("cue", "")),
+				"glow": clampf(_num(raw, "glow", 0.0), 0.0, 1.0),
 				"near": maxf(0.0, _num(raw, "near", 1.0)),
 				"far": maxf(0.0, _num(raw, "far", 1.0)),
 			})
 	if rarity_tiers.is_empty():
-		rarity_tiers.append({"id": "common", "name": "常見", "color": "#9fd6e8", "near": 1.0, "far": 1.0})
+		rarity_tiers.append({"id": "common", "name": "常見", "color": "#9fd6e8",
+			"cue": "", "glow": 0.0, "near": 1.0, "far": 1.0})
 
 	combo_mult = {"small_fast": 1.0, "small_slow": 0.8, "big_slow": 1.6, "big_fast": 2.5}
 	var c: Dictionary = _dict(cfg, "combo")
@@ -254,7 +257,13 @@ func _load_config() -> void:
 				"base_score": maxi(1, int(_num(f, "base_score", 1))),
 				"drop": _dict(f, "drop"),
 				"weight": maxi(1, int(_num(f, "weight", 10))),
+				"heart_min": maxi(0, int(_num(f, "heart_min", 0.0))),
+				"heart_max": maxi(0, int(_num(f, "heart_max", 0.0))),
+				"spear_bonus": maxi(0, int(_num(f, "spear_bonus", 0.0))),
+				"materials": _read_materials(f.get("materials", [])),
+				"ability": _dict(f, "ability").duplicate(true),
 			}
+			entry["heart_max"] = maxi(int(entry["heart_min"]), int(entry["heart_max"]))
 			if str(entry["id"]).is_empty():
 				continue
 			fish_types.append(entry)
@@ -872,6 +881,7 @@ func _spawn_one() -> void:
 	# 大型魚游慢一點，讓稀有魚不會因為大而更難打
 	var speed_scale := clampf(28.0 / maxf(size, 12.0), 0.7, 1.25)
 
+	var ability: Dictionary = (t.get("ability", {}) as Dictionary).duplicate(true)
 	var fish := {
 		"id": _next_id,
 		"type_id": str(t["id"]),
@@ -887,7 +897,13 @@ func _spawn_one() -> void:
 		"dir": 1.0 if from_left else -1.0,
 		"speed": float(t["speed"]) * speed_scale,
 		"phase": _rng.randf_range(0.0, TAU),
+		"ability": ability,
+		"burst_t": _rng.randf_range(0.0, float((ability.get("burst", {}) as Dictionary).get("every", 1.0))),
+		"burst_left": 0.0,
 	}
+	if ability.has("ghost"):
+		var gh: Dictionary = ability["ghost"] as Dictionary
+		fish["ghost_t"] = _rng.randf_range(0.0, maxf(0.1, float(gh.get("period", 3.0))))
 	_next_id += 1
 	alive.append(fish)
 	fish_spawned.emit(fish)
@@ -914,6 +930,23 @@ func _move_fish(delta: float) -> void:
 			out.append(fish)
 			continue
 
+		# 稀有魚能力：短暫隱形 + 間歇加速（純資料驅動，沒有就不跑）。
+		var ab: Dictionary = fish.get("ability", {}) as Dictionary
+		if ab.has("ghost"):
+			var gh: Dictionary = ab["ghost"] as Dictionary
+			var period := maxf(0.5, float(gh.get("period", 3.0)))
+			fish["ghost_t"] = fmod(float(fish.get("ghost_t", 0.0)) + delta, period)
+		if ab.has("burst"):
+			var bu: Dictionary = ab["burst"] as Dictionary
+			fish["burst_t"] = float(fish.get("burst_t", 0.0)) + delta
+			if float(fish.get("burst_left", 0.0)) > 0.0:
+				fish["burst_left"] = float(fish["burst_left"]) - delta
+				fish["x"] = float(fish["x"]) + float(fish["dir"]) * float(fish["speed"]) \
+					* (float(bu.get("mult", 1.5)) - 1.0) * delta
+			elif float(fish["burst_t"]) >= maxf(0.3, float(bu.get("every", 2.0))):
+				fish["burst_t"] = 0.0
+				fish["burst_left"] = maxf(0.1, float(bu.get("duration", 0.6)))
+
 		var margin := float(fish["size"]) * 2.0
 		var x := float(fish["x"])
 		if float(fish["dir"]) > 0.0 and x > field_size.x + margin:
@@ -926,16 +959,24 @@ func _move_fish(delta: float) -> void:
 
 ## 特殊魚目前是否處於隱身（UI 畫半透明用）。
 func fish_is_ghost(fish: Dictionary) -> bool:
-	if not bool(fish.get("special", false)):
+	if bool(fish.get("special", false)):
+		var sp := fmod(float(fish.get("ghost_t", 0.0)), special_ghost_period) / special_ghost_period
+		return sp > (1.0 - special_ghost_on_ratio)
+	var ab: Dictionary = fish.get("ability", {}) as Dictionary
+	if not ab.has("ghost"):
 		return false
-	var phase := fmod(float(fish.get("ghost_t", 0.0)), special_ghost_period) / special_ghost_period
-	return phase > (1.0 - special_ghost_on_ratio)
+	var gh: Dictionary = ab["ghost"] as Dictionary
+	var period := maxf(0.5, float(gh.get("period", 3.0)))
+	var phase := fmod(float(fish.get("ghost_t", 0.0)), period) / period
+	return phase > (1.0 - clampf(float(gh.get("on_ratio", 0.3)), 0.0, 1.0))
 
 
 ## 魚在畫面上的實際位置（含上下擺動）。
 func fish_position(fish: Dictionary) -> Vector2:
 	var base_y := float(fish["y_norm"]) * field_size.y
-	var bob := sin(float(fish["phase"])) * 8.0
+	var ab: Dictionary = fish.get("ability", {}) as Dictionary
+	var amp := clampf(_num(ab, "bob", 8.0), 0.0, 40.0)
+	var bob := sin(float(fish["phase"])) * amp
 	return Vector2(float(fish["x"]), base_y + bob)
 
 
@@ -951,6 +992,106 @@ func get_rarity_color(rarity: String) -> String:
 		if str(tier["id"]) == rarity:
 			return str(tier["color"])
 	return "#9fd6e8"
+
+
+func get_rarity_name(rarity: String) -> String:
+	for tier: Dictionary in rarity_tiers:
+		if str(tier["id"]) == rarity:
+			return str(tier["name"])
+	return rarity
+
+
+## 稀有度專屬視覺提示：顏色＋光暈強度＋文字線索（UI 畫光環／拖尾用）。
+func get_rarity_cue(rarity: String) -> Dictionary:
+	for tier: Dictionary in rarity_tiers:
+		if str(tier["id"]) == rarity:
+			return {
+				"rarity": rarity,
+				"name": str(tier.get("name", rarity)),
+				"color": str(tier.get("color", "#9fd6e8")),
+				"cue": str(tier.get("cue", "")),
+				"glow": float(tier.get("glow", 0.0)),
+			}
+	return {"rarity": rarity, "name": rarity, "color": "#9fd6e8", "cue": "", "glow": 0.0}
+
+
+## 這隻魚目前有沒有特殊能力（隱形／加速），以及是不是正處於該狀態。
+func fish_ability_state(fish: Dictionary) -> Dictionary:
+	var ab: Dictionary = fish.get("ability", {}) as Dictionary
+	return {
+		"ghost": ab.has("ghost"),
+		"ghost_active": fish_is_ghost(fish),
+		"burst": ab.has("burst"),
+		"burst_active": float(fish.get("burst_left", 0.0)) > 0.0,
+		"bob": _num(ab, "bob", 0.0),
+	}
+
+
+## 能力特色的可讀描述（撈獲提示／圖鑑共用）。
+func get_ability_text(fish: Dictionary) -> String:
+	var ab: Dictionary = fish.get("ability", {}) as Dictionary
+	var parts: Array[String] = []
+	if ab.has("ghost"):
+		parts.append("短暫隱形")
+	if _num(ab, "bob", 0.0) > 10.0:
+		parts.append("上下漂移")
+	if ab.has("burst"):
+		parts.append("間歇加速")
+	var out := ""
+	for i in parts.size():
+		if i > 0:
+			out += "、"
+		out += parts[i]
+	return out
+
+
+## 圖鑑資料：每種魚的稀有度、提示線索、能力與跨系統素材標示。
+func get_species_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for f: Dictionary in fish_types:
+		var rarity := str(f.get("rarity", "common"))
+		var mats: Array[String] = []
+		for m: Variant in (f.get("materials", []) as Array):
+			if typeof(m) == TYPE_DICTIONARY:
+				var md: Dictionary = m as Dictionary
+				mats.append("%s(%s)" % [str(md.get("key", "")), str(md.get("use", ""))])
+		out.append({
+			"id": str(f.get("id", "")),
+			"name": str(f.get("name", "")),
+			"rarity": rarity,
+			"rarity_name": get_rarity_name(rarity),
+			"cue": str(get_rarity_cue(rarity).get("cue", "")),
+			"ability": get_ability_text(f),
+			"materials": mats,
+			"discovered": discovered_species.has(str(f.get("id", ""))),
+		})
+	return out
+
+
+func _type_def(type_id: String) -> Dictionary:
+	for f: Dictionary in fish_types:
+		if str(f.get("id", "")) == type_id:
+			return f
+	return {}
+
+
+## materials 是 JSON 陣列（{key, amount, use}）；格式不對就忽略該筆。
+func _read_materials(raw: Variant) -> Array:
+	var out: Array = []
+	if typeof(raw) != TYPE_ARRAY:
+		return out
+	for item: Variant in (raw as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = item as Dictionary
+		if str(d.get("key", "")).is_empty():
+			continue
+		out.append({
+			"key": str(d.get("key", "")),
+			"amount": maxi(1, int(_num(d, "amount", 1.0))),
+			"use": str(d.get("use", "")),
+		})
+	return out
 
 
 # ============================================================================
@@ -1177,6 +1318,11 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			continue
 		gained[str(key)] = amount
 
+	# 魚種定義（JSON）先取出來：下面的幸運魚與稀有獎勵都要看它，
+	# 避免同一隻魚被「幸運魚」與「魚種獎勵」各發一次愛心幣／魚叉。
+	var type_def := _type_def(type_id)
+	var type_has_hearts := int(type_def.get("heart_max", 0)) > 0
+
 	# 特殊魚：抓到必定掉愛心幣（這是牠唯一的產出，也是打牠的理由）。
 	if bool(fish.get("special", false)):
 		var hearts := _rng.randi_range(special_heart_min, special_heart_max)
@@ -1185,7 +1331,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階料理素材或 1~2 愛心幣，
 	# 並補 3 支魚叉。補魚叉只有手動命中才算（撒網也吃，但要讓玩家有驚喜感）。
 	var is_lucky := false
-	if lucky_ids.has(type_id):
+	if lucky_ids.has(type_id) and not type_has_hearts:
 		is_lucky = true
 		var hearts2 := _rng.randi_range(lucky_heart_min, lucky_heart_max)
 		gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts2
@@ -1197,6 +1343,29 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 				gained[mkey] = int(gained.get(mkey, 0)) + mamt
 		if lucky_spear_bonus > 0:
 			spear_count = minf(float(get_spear_max()), spear_count + float(lucky_spear_bonus))
+			spears_changed.emit(get_spear_count(), get_spear_max())
+
+	# 稀有魚種獎勵：依 JSON 的 heart_min~max 給愛心幣，並掉跨系統連動素材
+	# （烹飪 / 突破用），高階另補魚叉。數值全在 data/fishing.json，程式不寫死。
+	if not type_def.is_empty():
+		var hmin := int(type_def.get("heart_min", 0))
+		var hmax := int(type_def.get("heart_max", 0))
+		if hmax >= hmin and hmax > 0:
+			var hearts3 := _rng.randi_range(hmin, hmax)
+			if hearts3 > 0:
+				gained["heart_coins"] = int(gained.get("heart_coins", 0)) + hearts3
+		var mats: Array = type_def.get("materials", []) as Array
+		for m: Variant in mats:
+			if typeof(m) != TYPE_DICTIONARY:
+				continue
+			var md: Dictionary = m as Dictionary
+			var mkey := str(md.get("key", ""))
+			if mkey.is_empty():
+				continue
+			gained[mkey] = int(gained.get(mkey, 0)) + maxi(1, int(md.get("amount", 1)))
+		var bonus_spear := int(type_def.get("spear_bonus", 0))
+		if bonus_spear > 0:
+			spear_count = minf(float(get_spear_max()), spear_count + float(bonus_spear))
 			spears_changed.emit(get_spear_count(), get_spear_max())
 
 	# 稀有掉落：遠距離的大魚才吃得到（魚叉或撒網都會擲，撒網機率打折）。
@@ -1221,6 +1390,9 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	var report := fish.duplicate(true)
 	report["popup_pos"] = at
 	report["popup_score"] = gained_score
+	# 撈獲提示要能直接顯示稀有度與能力特色（UI 讀這兩個欄位，不必再查表）。
+	report["rarity_label"] = get_rarity_name(str(fish.get("rarity", "common")))
+	report["ability_text"] = get_ability_text(fish)
 	if is_lucky:
 		report["lucky"] = true
 		report["lucky_bonus"] = {"heart_coins": int(gained.get("heart_coins", 0)),
