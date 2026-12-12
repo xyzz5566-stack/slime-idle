@@ -53,11 +53,11 @@
     ]
   },
   "combo": {
-    "_comment": "體型 × 速度 四組合的分數倍率。大又快最稀有，給最高倍率。",
-    "small_fast": 1.0,
-    "small_slow": 0.8,
-    "big_slow": 1.6,
-    "big_fast": 2.5
+    "_comment": "難度導向：小又快最難打、給最高倍率；大又慢最好打、給最低倍率（僅作趕時間低保，不給額外保底禮包）。",
+    "small_fast": 2.4,
+    "big_fast": 1.8,
+    "small_slow": 1.25,
+    "big_slow": 1.0
   },
   "fish": [
     {
@@ -355,7 +355,7 @@
     "id": "leviathan_king",
     "ambient_chance": 0.012,
     "ambient_min_distance": 0.82,
-    "cooldown_seconds": 900,
+    "cooldown_seconds": 0,
     "daily_cap": 3,
     "tide_windows": ["07:00-09:00", "11:00-13:00", "17:00-19:00"],
     "tide_timezone_offset_hours": 8,

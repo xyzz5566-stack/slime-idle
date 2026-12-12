@@ -97,7 +97,7 @@ var lucky_spear_bonus: int = 3
 var king_id: String = "leviathan_king"
 var king_ambient_chance: float = 0.012
 var king_ambient_min_distance: float = 0.82
-var king_cooldown_seconds: float = 900.0
+var king_cooldown_seconds: float = 0.0
 var king_daily_cap: int = 3
 var king_tide_windows: Array = []
 var king_tide_tz: float = 8.0
@@ -1109,7 +1109,9 @@ func king_mercy_ready() -> bool:
 func _mercy_accumulate_hit() -> void:
 	if king_mercy_ready():
 		return
-	king_pity = mini(king_mercy_shots, king_pity + 1)
+	# 魚王潮時段每次有效命中 +3，平時 +1（皆以 king_mercy_shots 為上限）。
+	var gain := 3 if is_king_tide() else 1
+	king_pity = mini(king_mercy_shots, king_pity + gain)
 	king_mercy_changed.emit(king_pity, king_mercy_shots)
 	if _gm != null:
 		_gm.call("mark_dirty")
@@ -1262,14 +1264,31 @@ func _muzzle() -> Vector2:
 
 
 func _pick_type_for_rarity(rarity: String) -> Dictionary:
+	var counts := _normal_alive_counts()
 	var pool: Array[Dictionary] = []
 	var total := 0
 	for f: Dictionary in fish_types:
-		if str(f["rarity"]) == rarity:
+		if str(f["rarity"]) != rarity:
+			continue
+		if _combo_at_cap(f, counts):
+			continue
+		pool.append(f)
+		total += int(f["weight"])
+	if pool.is_empty():
+		# 該稀有度全部觸頂 → 改從其他未滿配額的普通魚池抽。
+		for f: Dictionary in fish_types:
+			if str(f["rarity"]) == rarity or str(f["rarity"]) == "king":
+				continue
+			if not (f.has("size_class") and f.has("speed_class")):
+				continue
+			if _combo_at_cap(f, counts):
+				continue
 			pool.append(f)
 			total += int(f["weight"])
 	if pool.is_empty():
 		return _pick_type()
+	if total <= 0:
+		return pool[0]
 	var roll := _rng.randi_range(1, maxi(1, total))
 	var acc := 0
 	for f: Dictionary in pool:
@@ -1277,6 +1296,47 @@ func _pick_type_for_rarity(rarity: String) -> Dictionary:
 		if roll <= acc:
 			return f
 	return pool[pool.size() - 1]
+
+
+# 池塘普通魚 3:4:2 生態配額（以 max_alive 為基準）：
+# 大+慢 3 條、快速（小+快／大+快合計）4 條、小+慢 2 條。
+# 魚王與特殊魚不計入。
+func _normal_quota_caps() -> Dictionary:
+	return {
+		"big_slow": maxi(1, int(round(float(max_alive) * 3.0 / 9.0))),
+		"fast": maxi(1, int(round(float(max_alive) * 4.0 / 9.0))),
+		"small_slow": maxi(1, int(round(float(max_alive) * 2.0 / 9.0))),
+	}
+
+
+func _normal_alive_counts() -> Dictionary:
+	var counts := {"big_slow": 0, "fast": 0, "small_slow": 0}
+	var caps := _normal_quota_caps()
+	for fish: Dictionary in alive:
+		if bool(fish.get("king", false)) or bool(fish.get("special", false)):
+			continue
+		var size_class := str(fish.get("size_class", ""))
+		var speed_class := str(fish.get("speed_class", ""))
+		if speed_class == "fast":
+			counts["fast"] = mini(int(caps["fast"]), int(counts["fast"]) + 1)
+		elif size_class == "big" and speed_class == "slow":
+			counts["big_slow"] = mini(int(caps["big_slow"]), int(counts["big_slow"]) + 1)
+		elif size_class == "small" and speed_class == "slow":
+			counts["small_slow"] = mini(int(caps["small_slow"]), int(counts["small_slow"]) + 1)
+	return counts
+
+
+func _combo_at_cap(f: Dictionary, counts: Dictionary) -> bool:
+	var caps := _normal_quota_caps()
+	var size_class := str(f.get("size_class", ""))
+	var speed_class := str(f.get("speed_class", ""))
+	if speed_class == "fast":
+		return int(counts["fast"]) >= int(caps["fast"])
+	if size_class == "big" and speed_class == "slow":
+		return int(counts["big_slow"]) >= int(caps["big_slow"])
+	if size_class == "small" and speed_class == "slow":
+		return int(counts["small_slow"]) >= int(caps["small_slow"])
+	return false
 
 
 func _spawn_one() -> void:
