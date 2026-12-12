@@ -91,6 +91,9 @@ func _build_body() -> void:
 	content().add_child(_recipe_box)
 
 	enable_scroll()
+	# 烹飪頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	enable_blank_drag_scroll()
+	_soften_mouse(content())
 
 
 ## 外部跳轉入口：史萊姆頁點「突破料理不足」時呼叫。
@@ -977,3 +980,16 @@ func _find_slime() -> SlimeView:
 	if shell == null or not shell.has_method("find_slime_view"):
 		return null
 	return shell.call("find_slime_view") as SlimeView
+
+
+## 純展示容器（面板、盒狀排版、背景、圖片）不吃滑鼠按住事件，
+## 讓拖曳與觸控滑動穿過它們到達捲動層；按鈕等互動元件維持原樣。
+func _soften_mouse(node: Node) -> void:
+	if node == null:
+		return
+	if node is Control and not (node is BaseButton) and not bool(node.get_meta("no_drag_scroll", false)):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)

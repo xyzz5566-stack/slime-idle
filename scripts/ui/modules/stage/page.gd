@@ -216,6 +216,9 @@ func _build_body() -> void:
 	_cards.build_actions_box()
 	_refresh()
 	enable_scroll()
+	# 戰鬥頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	enable_blank_drag_scroll()
+	_soften_mouse(content())
 
 
 func on_page_shown() -> void:
@@ -463,3 +466,14 @@ func _drops_summary(drops: Dictionary) -> String:
 		parts.append("%s +%s" % [resource_name(key), UIStyle.fmt_num(amount)])
 
 	return "" if parts.is_empty() else "  " + ", ".join(parts)
+
+
+## 純展示容器（面板、盒狀排版、背景、圖片）不吃滑鼠按住事件，
+## 讓拖曳與觸控滑動穿過它們到達捲動層；按鈕等互動元件維持原樣。
+func _soften_mouse(node: Node) -> void:
+	if node is Control and not (node is BaseButton) and not bool(node.get_meta("no_drag_scroll", false)):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)

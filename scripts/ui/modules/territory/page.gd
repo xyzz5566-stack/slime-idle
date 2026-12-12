@@ -41,6 +41,9 @@ func _build_body() -> void:
 	# 礦坑／地圖都是固定高度大區塊，小螢幕上整頁會超出可視高度，
 	# 改成可捲動才不會被底部導覽列蓋住。
 	enable_scroll()
+	# 爭奪頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	enable_blank_drag_scroll()
+	_soften_mouse(content())
 
 	if _territory != null:
 		if _territory.has_signal("territory_changed"):
@@ -555,3 +558,14 @@ func _fmt_time(seconds: int) -> String:
 	if h > 0:
 		return "%d 小時 %d 分" % [h, m]
 	return "%d 分" % m
+
+
+## 純展示容器（面板、盒狀排版、背景、圖片）不吃滑鼠按住事件，
+## 讓拖曳與觸控滑動穿過它們到達捲動層；按鈕等互動元件維持原樣。
+func _soften_mouse(node: Node) -> void:
+	if node is Control and not (node is BaseButton) and not bool(node.get_meta("no_drag_scroll", false)):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)

@@ -32,6 +32,12 @@ var _resource_labels: Dictionary = {}   ## resource_key -> Label
 var _nav_buttons: Dictionary = {}
 
 var _body: VBoxContainer = null
+var _scroll: ScrollContainer = null
+var _drag_pressed: bool = false
+var _drag_moved: bool = false
+var _drag_start_y: float = 0.0
+var _drag_last_y: float = 0.0
+const DRAG_THRESHOLD: float = 12.0
 
 ## embedded=true 時不畫背景／資源列／導覽列（由外層 AutoHubPanel 提供），
 ## 這樣同一份面板可以當獨立頁、也可以當分頁內容，不必維護兩套版面。
@@ -55,6 +61,8 @@ func _ready() -> void:
 	_build_cards(_body)
 	_connect_signals()
 	refresh()
+	# 卡片是 _build_cards 之後才長出來的，這裡補一次（純展示容器不吃按住事件）。
+	_soften_mouse(_body)
 	# 首次解鎖這個生活系統：自動發一次 24 小時全自動體驗券（每 7 天可再領）。
 	# 放在進頁面時發，玩家一打開就真的在「體驗」，不必自己找按鈕。
 	_maybe_grant_trial()
@@ -98,6 +106,97 @@ func _refresh_all() -> void:
 
 # --- 骨架 -------------------------------------------------------------------
 
+## 空白處／卡片上按住上下拖曳＝捲頁（桌機滑鼠與觸控都支援）。
+## 為什麼要自己做：ScrollContainer 在桌面不吃滑鼠拖曳，內層卡片又把事件吃掉，
+## 結果整頁只剩一條細縫能滑，玩家會覺得「按住不動」。
+func _input(event: InputEvent) -> void:
+	if _scroll == null or not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		# 已經被內層元件（按鈕／格子／晶片）消耗掉的點擊不要拿來捲頁。
+		if mb.is_echo() or get_viewport().is_input_handled():
+			return
+		if mb.pressed:
+			if not _is_blank():
+				return
+			_drag_pressed = true
+			_drag_moved = false
+			_drag_start_y = mb.position.y
+			_drag_last_y = mb.position.y
+		else:
+			_drag_pressed = false
+			_drag_moved = false
+		return
+	if event is InputEventMouseMotion and _drag_pressed:
+		var mm := event as InputEventMouseMotion
+		if not _drag_moved and absf(mm.position.y - _drag_start_y) > DRAG_THRESHOLD:
+			_drag_moved = true
+		if not _drag_moved:
+			return
+		_scroll.scroll_vertical = int(round(float(_scroll.scroll_vertical) - (mm.position.y - _drag_last_y)))
+		_drag_last_y = mm.position.y
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if get_viewport().is_input_handled():
+			return
+		if st.pressed:
+			if not _is_blank():
+				return
+			_drag_pressed = true
+			_drag_moved = false
+			_drag_start_y = st.position.y
+			_drag_last_y = st.position.y
+		else:
+			_drag_pressed = false
+			_drag_moved = false
+		return
+	if event is InputEventScreenDrag and _drag_pressed:
+		var sd := event as InputEventScreenDrag
+		if not _drag_moved and absf(sd.position.y - _drag_start_y) > DRAG_THRESHOLD:
+			_drag_moved = true
+		if not _drag_moved:
+			return
+		_scroll.scroll_vertical = int(round(float(_scroll.scroll_vertical) - (sd.position.y - _drag_last_y)))
+		_drag_last_y = sd.position.y
+		get_viewport().set_input_as_handled()
+
+
+## 指標是否落在空白／純展示區（按鈕、捲軸、輸入框不算）。
+func _is_blank() -> bool:
+	var node: Node = get_viewport().gui_get_hovered_control()
+	if node == null:
+		return true
+	var inside := false
+	while node != null:
+		if node == self:
+			inside = true
+			break
+		if node is BaseButton or node is ScrollBar or node is LineEdit or node is TextEdit:
+			return false
+		if node is Control and bool((node as Control).get_meta("no_drag_scroll", false)):
+			return false
+		node = node.get_parent()
+	# 不是自己的子孫（例如上層彈窗）就別搶事件。
+	return inside
+
+
+## 純展示容器不吃滑鼠按住事件，讓拖曳穿過它們到達捲動層。
+func _soften_mouse(node: Node) -> void:
+	if node == null:
+		return
+	if node is Control and not (node is BaseButton) and not bool(node.get_meta("no_drag_scroll", false)):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)
+
+
 func _build_shell() -> void:
 	if not embedded:
 		var bg := ColorRect.new()
@@ -125,6 +224,9 @@ func _build_shell() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# 保持可垂直捲動，只是不畫右側細 bar（DISABLED 會連捲動一起關掉）。
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll = scroll
 	column.add_child(scroll)
 
 	_body = VBoxContainer.new()
@@ -138,6 +240,8 @@ func _build_shell() -> void:
 
 	if not embedded:
 		column.add_child(_build_nav_bar())
+
+	_soften_mouse(_body)
 
 
 var _priv_status: Label = null

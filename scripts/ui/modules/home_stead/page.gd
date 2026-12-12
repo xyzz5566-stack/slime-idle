@@ -44,6 +44,9 @@ func _build_body() -> void:
 	# 建築升級搬到「掛機」子分頁：玩法頁只留需要手動操作的農地，
 	# 同一份升級清單在兩個分頁各畫一次，玩家會不知道哪個才是最新的。
 	enable_scroll()
+	# 農場頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	enable_blank_drag_scroll()
+	_soften_mouse(content())
 
 
 ## 標題列右側的圓形「種子商店」鍵。
@@ -776,3 +779,14 @@ func _open_seed_modal(mode: String, index: int = -1) -> void:
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
+
+
+## 純展示容器（面板、盒狀排版、背景、圖片）不吃滑鼠按住事件，
+## 讓拖曳與觸控滑動穿過它們到達捲動層；按鈕等互動元件維持原樣。
+func _soften_mouse(node: Node) -> void:
+	if node is Control and not (node is BaseButton) and not bool(node.get_meta("no_drag_scroll", false)):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)

@@ -30,7 +30,7 @@ var _rival_colors: Dictionary = {}
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = true
 	custom_minimum_size = Vector2(0, 620)
 	resized.connect(_recalc)
