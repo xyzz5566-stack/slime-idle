@@ -1534,6 +1534,16 @@ func get_spear_radius() -> float:
 		+ get_item_bonus("spear_radius")
 
 
+## 魚叉本體長度（像素）：碰撞與繪圖共用同一條線段。
+func get_spear_length() -> float:
+	return 46.0 + 2.5 * float(maxi(0, spear_level - 1))
+
+
+## 魚叉本體半粗度（像素）：線段判定的容差。
+func get_spear_half_width() -> float:
+	return 5.0 + 0.6 * float(maxi(0, spear_level - 1))
+
+
 func get_net_radius() -> float:
 	return net_base_radius + net_radius_per_level * float(maxi(0, net_level - 1)) \
 		+ get_item_bonus("net_radius")
@@ -1657,20 +1667,23 @@ func _move_projectiles(delta: float) -> void:
 		proj["pos"] = (proj["pos"] as Vector2) + (proj["dir"] as Vector2) * step
 		proj["traveled"] = float(proj["traveled"]) + step
 
-		# 網子飛行時用小碰撞圈；魚叉用命中半徑（＝子彈大小，可升級）。
-		var probe := float(proj["radius"])
-		if str(proj["kind"]) == "net":
-			probe = float(proj.get("hit_radius", net_hit_radius))
-		var hit := _find_fish_at(proj["pos"] as Vector2, probe)
-		if not hit.is_empty():
-			if str(proj["kind"]) == "spear":
-				_resolve_catch(hit, 1.0, proj["pos"] as Vector2)
+		# 網子飛行時用小碰撞圈；魚叉改用本體線段（長度＋粗度）判定。
+		if str(proj["kind"]) == "spear":
+			var tip_pos: Vector2 = proj["pos"] as Vector2
+			var tail_pos := tip_pos - (proj["dir"] as Vector2) * get_spear_length()
+			var hit := _find_fish_on_segment(tail_pos, tip_pos, get_spear_half_width())
+			if not hit.is_empty():
+				_resolve_catch(hit, 1.0, tip_pos)
 				_mercy_accumulate_hit()
 				_charge_fever()
-			else:
+				continue
+		else:
+			var probe := float(proj.get("hit_radius", net_hit_radius))
+			var net_hit := _find_fish_at(proj["pos"] as Vector2, probe)
+			if not net_hit.is_empty():
 				# 網子碰到第一隻魚 → 以「那隻魚」為圓心張網，整圈撈。
-				_explode_net(fish_position(hit), float(proj["radius"]))
-			continue
+				_explode_net(fish_position(net_hit), float(proj["radius"]))
+				continue
 
 		if float(proj["traveled"]) >= float(proj["max_dist"]):
 			# 網子空著飛完 → 在落點張網（還是可能撈到東西）
@@ -1689,6 +1702,21 @@ func _find_fish_at(pos: Vector2, radius: float) -> Dictionary:
 		var center := fish_position(fish)
 		var dist := center.distance_to(pos)
 		var reach := radius + float(fish["size"]) * 0.75
+		if dist <= reach and dist < best_dist:
+			best_dist = dist
+			best = fish
+	return best
+
+
+## 魚叉線段判定：取每條活魚中心到線段的最短距離，回傳最近的一條。
+func _find_fish_on_segment(tail_pos: Vector2, tip_pos: Vector2, half_width: float) -> Dictionary:
+	var best: Dictionary = {}
+	var best_dist := INF
+	for fish: Dictionary in alive:
+		var center := fish_position(fish)
+		var nearest := Geometry2D.get_closest_point_to_segment(center, tail_pos, tip_pos)
+		var dist := center.distance_to(nearest)
+		var reach := half_width + float(fish["size"]) * 0.55
 		if dist <= reach and dist < best_dist:
 			best_dist = dist
 			best = fish

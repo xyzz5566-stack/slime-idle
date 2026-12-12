@@ -379,17 +379,18 @@ func _draw_projectiles() -> void:
 		var pos: Vector2 = proj["pos"]
 		var dir: Vector2 = proj["dir"]
 		if str(proj["kind"]) == "spear":
-			var hit := float(proj.get("radius", 26.0))
-			# 命中圈：打中「圈內第一隻魚」才算，畫出來玩家才知道判定在哪。
-			draw_circle(pos, hit, Color(1, 1, 1, 0.10))
-			draw_arc(pos, hit, 0.0, TAU, 32, Color(0.88, 0.97, 1.0, 0.65), 2.0)
-			var tail := pos - dir * 26.0
-			draw_line(tail, pos, Color("#e8fbff"), 4.0)
+			# 不再畫大圓圈：碰撞是「魚叉本體線段（長度＋粗度）」，
+			# 所以只畫實際的細長叉身與叉尖，外觀與判定完全一致。
+			var length := float(system.call("get_spear_length"))
+			var half_w := float(system.call("get_spear_half_width"))
+			var tail := pos - dir * length
 			var side := Vector2(-dir.y, dir.x)
-			draw_colored_polygon(
-				PackedVector2Array([pos + dir * 10.0, pos + side * 5.0, pos - side * 5.0]),
-				Color("#ffffff")
-			)
+			draw_line(tail, pos, Color("#e8fbff"), maxf(2.0, half_w * 2.0))
+			draw_line(tail, tail + dir * (length * 0.18), Color("#8fd8ef"), maxf(1.0, half_w * 0.9))
+			# 叉尖：兩根斜刺＋尖端，看得出是魚叉而不是一條線。
+			draw_line(pos - dir * 6.0, pos + dir * 8.0, Color("#ffffff"), maxf(2.0, half_w * 1.2))
+			draw_line(pos, pos + side * (half_w * 2.2) - dir * (half_w * 1.2), Color("#ffffff"), 2.0)
+			draw_line(pos, pos - side * (half_w * 2.2) - dir * (half_w * 1.2), Color("#ffffff"), 2.0)
 		else:
 			# 網子本體是一顆小球：外圈淡線才是爆開後的捕獲半徑，
 			# 兩者畫在一起玩家才看得懂「現在很小、碰到才張大」。
@@ -459,9 +460,14 @@ func _draw_aim() -> void:
 	draw_line(_muzzle, _aim, Color(1, 1, 1, 0.10), 2.0)
 
 	if not net_mode and not net_preview and system != null:
-		# 魚叉模式：準心外圈＝實際命中半徑
-		var hit_radius := float(system.call("get_spear_radius"))
-		draw_arc(_aim, hit_radius, 0.0, TAU, 40, Color(1, 1, 1, 0.45), 2.0)
+		# 魚叉模式：畫出實際叉身長度與粗度（碰撞是線段，不是圓）。
+		var aim_dir := (_aim - _muzzle).normalized()
+		if aim_dir == Vector2.ZERO:
+			aim_dir = Vector2.UP
+		var length := float(system.call("get_spear_length"))
+		var half_w := float(system.call("get_spear_half_width"))
+		draw_line(_aim - aim_dir * length, _aim, Color(1, 1, 1, 0.35), maxf(2.0, half_w * 2.0))
+		draw_arc(_aim, maxf(half_w, 2.0), 0.0, TAU, 16, Color(1, 1, 1, 0.45), 1.5)
 
 	if (net_mode or net_preview) and system != null:
 		# 撒網模式：外圈就是實際張網半徑
