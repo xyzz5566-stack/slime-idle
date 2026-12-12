@@ -1274,6 +1274,7 @@ const FISHING_BONUS_RESOURCES: Array[String] = [
 	"abyss_essence",
 	"deep_fish_oil",
 	"golden_scale",
+	"fish_king_scale",
 ]
 
 
@@ -1308,6 +1309,11 @@ func add_resource(resource_key: String, amount: int) -> void:
 	inventory[resource_key] = maxi(0, int(inventory.get(resource_key, 0)) + amount)
 	_dirty = true
 	inventory_changed.emit(inventory.duplicate(true))
+
+
+## 讀取背包某資源數量（不存在視為 0）。
+func get_resource_count(resource_key: String) -> int:
+	return maxi(0, int(inventory.get(resource_key, 0)))
 
 
 func spend_resource(resource_key: String, amount: int) -> bool:

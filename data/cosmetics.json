@@ -30,6 +30,12 @@
       }
     },
     {
+      "id": "hat_fish_king_scale",
+      "name": "魚王鱗冠",
+      "unlocked_by_default": false,
+      "cost": {}
+    },
+    {
       "id": "hat_royal_helm",
       "name": "皇家金邊鐵盔",
       "unlocked_by_default": false,

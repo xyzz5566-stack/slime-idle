@@ -110,6 +110,11 @@ var king_fish_min: int = 120
 var king_fish_max: int = 220
 var king_spear_bonus: int = 12
 var king_materials: Array = []
+## 魚王鱗片：釣獲魚王額外掉落的專屬兌換貨幣（不可賣、不可換愛心幣）。
+var king_scale_id: String = "fish_king_scale"
+var king_scale_amount: int = 1
+## 魚王鱗片兌換表（data/fishing.json → fish_king.exchange.list）。
+var king_exchange: Array = []
 
 var king_caught_today: int = 0
 var king_day_id: String = ""
@@ -473,6 +478,31 @@ func _load_king_config(cfg: Dictionary) -> void:
 				"key": str(md.get("key", "")),
 				"amount": maxi(1, int(_num(md, "amount", 1.0))),
 				"use": str(md.get("use", "")),
+			})
+	king_scale_id = str(k.get("scale_id", king_scale_id))
+	king_scale_amount = maxi(0, int(_num(k, "scale_amount", float(king_scale_amount))))
+	king_exchange.clear()
+	var ex: Dictionary = _dict(k, "exchange")
+	var ex_list: Variant = ex.get("list", [])
+	if typeof(ex_list) == TYPE_ARRAY:
+		for e: Variant in (ex_list as Array):
+			if typeof(e) != TYPE_DICTIONARY:
+				continue
+			var ed: Dictionary = e as Dictionary
+			var eid := str(ed.get("id", ""))
+			var kind := str(ed.get("kind", ""))
+			if eid.is_empty() or (kind != "cosmetic" and kind != "resource"):
+				continue
+			king_exchange.append({
+				"id": eid,
+				"name": str(ed.get("name", eid)),
+				"kind": kind,
+				"slot": str(ed.get("slot", "headwear_id")),
+				"cosmetic": str(ed.get("cosmetic", "")),
+				"key": str(ed.get("key", "")),
+				"amount": maxi(1, int(_num(ed, "amount", 1.0))),
+				"give": maxi(1, int(_num(ed, "give", 1.0))),
+				"desc": str(ed.get("desc", "")),
 			})
 
 
@@ -904,6 +934,75 @@ func get_king_status() -> Dictionary:
 		"mercy_cap": king_mercy_shots,
 		"mercy_ready": king_mercy_ready(),
 	}
+
+
+# ============================================================================
+# 魚王鱗片兌換（只收 fish_king_scale；不提供愛心幣兌換）
+# ============================================================================
+
+func get_king_scale_count() -> int:
+	if _gm == null or not _gm.has_method("get_resource_count"):
+		return 0
+	return int(_gm.call("get_resource_count", king_scale_id))
+
+
+## 兌換表（附可用狀態）：外觀一次性、素材可重複。
+func get_king_exchange_list() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in king_exchange:
+		var row: Dictionary = e.duplicate(true)
+		var kind := str(row.get("kind", ""))
+		var sold_out := false
+		if kind == "cosmetic":
+			var cid := str(row.get("cosmetic", ""))
+			sold_out = _gm != null and _gm.has_method("is_cosmetic_unlocked") \
+				and bool(_gm.call("is_cosmetic_unlocked", str(row.get("slot", "headwear_id")), cid))
+		elif str(row.get("key", "")) == "heart_coins":
+			# 保險：任何愛心幣兌換一律視為不可用。
+			sold_out = true
+		row["owned"] = sold_out
+		row["cost"] = int(row.get("amount", 1))
+		row["affordable"] = get_king_scale_count() >= int(row["cost"])
+		out.append(row)
+	return out
+
+
+func can_exchange_king(id: String) -> Dictionary:
+	for row: Dictionary in get_king_exchange_list():
+		if str(row.get("id", "")) != id:
+			continue
+		if bool(row.get("owned", false)):
+			return {"ok": false, "reason": "已兌換過"}
+		if not bool(row.get("affordable", false)):
+			return {"ok": false, "reason": "魚王鱗片不足"}
+		return {"ok": true, "entry": row}
+	return {"ok": false, "reason": "沒有這個兌換項目"}
+
+
+func exchange_king(id: String) -> Dictionary:
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var check := can_exchange_king(id)
+	if not bool(check.get("ok", false)):
+		return check
+	var entry: Dictionary = check.get("entry", {}) as Dictionary
+	var cost := int(entry.get("cost", 1))
+	if str(entry.get("key", "")) == "heart_coins":
+		return {"ok": false, "reason": "不可兌換愛心幣"}
+	if not bool(_gm.call("spend_resource", king_scale_id, cost)):
+		return {"ok": false, "reason": "魚王鱗片不足"}
+	var gained := ""
+	if str(entry.get("kind", "")) == "cosmetic":
+		if _gm.has_method("unlock_cosmetic"):
+			_gm.call("unlock_cosmetic", str(entry.get("cosmetic", "")))
+		gained = str(entry.get("name", ""))
+	else:
+		var key := str(entry.get("key", ""))
+		var give := int(entry.get("give", 1))
+		_gm.call("add_resource", key, give)
+		gained = "%s ×%d" % [str(entry.get("name", key)), give]
+	_gm.call("mark_dirty")
+	return {"ok": true, "gained": gained, "remain": get_king_scale_count()}
 
 
 ## 雙軌出現：平時只有最遠距離的極低機率；潮期放寬距離並放大權重。
@@ -1701,6 +1800,8 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			+ _rng.randi_range(king_fish_min, king_fish_max)
 		gained["heart_coins"] = int(gained.get("heart_coins", 0)) \
 			+ _rng.randi_range(king_heart_min, king_heart_max)
+		if not king_scale_id.is_empty() and king_scale_amount > 0:
+			gained[king_scale_id] = int(gained.get(king_scale_id, 0)) + king_scale_amount
 		if king_spear_bonus > 0:
 			spear_count += float(king_spear_bonus)
 			spears_changed.emit(get_spear_count(), get_spear_max())

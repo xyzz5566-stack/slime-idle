@@ -17,6 +17,8 @@ var _species_label: Label = null
 var _king_label: Label = null
 var _mercy_bar: ProgressBar = null
 var _mercy_label: Label = null
+var _scale_label: Label = null
+var _scale_buttons: Dictionary = {}
 
 
 func _panel_title() -> String:
@@ -60,6 +62,29 @@ func _build_cards(container: VBoxContainer) -> void:
 	# 魚王的憐憫改為純背景累積，不再顯示進度條與文字。
 	container.add_child(species_card)
 
+	# 魚王鱗片兌換：只收 fish_king_scale，僅限定外觀（一次性）與高階素材。
+	var scale_card := UIStyle.card_container(UIStyle.BG_PANEL, 22)
+	var scale_box := VBoxContainer.new()
+	scale_box.add_theme_constant_override("separation", 8)
+	scale_card.add_child(scale_box)
+	scale_box.add_child(UIStyle.label("魚王鱗片兌換", 32, UIStyle.TEXT_LIGHT))
+	_scale_label = UIStyle.label("", 24, UIStyle.TEXT_MUTED)
+	_scale_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scale_box.add_child(_scale_label)
+	if _fishing != null and _fishing.has_method("get_king_exchange_list"):
+		var entries: Array = _fishing.call("get_king_exchange_list") as Array
+		for e: Variant in entries:
+			if typeof(e) != TYPE_DICTIONARY:
+				continue
+			var row: Dictionary = e as Dictionary
+			if str(row.get("key", "")) == "heart_coins":
+				continue
+			var btn := UIStyle.button(str(row.get("name", "")), UIStyle.MINT, UIStyle.TEXT_DARK, 26)
+			btn.pressed.connect(_on_exchange_scale.bind(str(row.get("id", ""))))
+			scale_box.add_child(btn)
+			_scale_buttons[str(row.get("id", ""))] = btn
+	container.add_child(scale_card)
+
 
 func _refresh_all() -> void:
 	if _fishing == null:
@@ -68,6 +93,41 @@ func _refresh_all() -> void:
 	_refresh_net()
 	_refresh_species()
 	_refresh_king()
+	_refresh_scale()
+
+
+## 魚王鱗片：顯示持有量與各兌換項目可用狀態。
+func _refresh_scale() -> void:
+	if _scale_label == null or _fishing == null:
+		return
+	var owned := int(_fishing.call("get_king_scale_count"))
+	_scale_label.text = "持有魚王鱗片 %d　·　僅可兌換限定外觀與高階素材" % owned
+	var entries: Array = _fishing.call("get_king_exchange_list") as Array
+	for e: Variant in entries:
+		if typeof(e) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = e as Dictionary
+		var btn: Button = _scale_buttons.get(str(row.get("id", "")), null) as Button
+		if btn == null:
+			continue
+		var cost := int(row.get("cost", 1))
+		if bool(row.get("owned", false)):
+			btn.text = "%s（已兌換）" % str(row.get("name", ""))
+			btn.disabled = true
+		else:
+			btn.text = "%s　·　%d 鱗片" % [str(row.get("name", "")), cost]
+			btn.disabled = not bool(row.get("affordable", false))
+
+
+func _on_exchange_scale(id: String) -> void:
+	if _fishing == null:
+		return
+	var result: Dictionary = _fishing.call("exchange_king", id) as Dictionary
+	if bool(result.get("ok", false)):
+		UIBridge.toast(self, "兌換成功：" + str(result.get("gained", "")))
+	else:
+		UIBridge.toast(self, str(result.get("reason", "無法兌換")))
+	refresh()
 
 
 ## 魚王：潮汐狀態、今日剩餘額度、徽章。

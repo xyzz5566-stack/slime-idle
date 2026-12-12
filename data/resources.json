@@ -147,6 +147,17 @@
       "icon": "res://assets/icons/rare/golden_scale.png"
     },
     {
+      "id": "fish_king_scale",
+      "name": "魚王鱗片",
+      "short": "魚王鱗片",
+      "domain": "fishing",
+      "color": "#7ee0ff",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "魚王專屬掉落：只在釣獲魚王時額外 +1，用於釣魚面板的魚王鱗片專屬兌換（外觀／高階素材），不可賣、不可換愛心幣。",
+      "icon": "res://assets/icons/rare/deep_fish_oil.png"
+    },
+    {
       "id": "salt_crystal",
       "name": "鹽晶",
       "short": "鹽晶",

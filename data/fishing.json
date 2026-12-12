@@ -397,7 +397,51 @@
         "use": "cooking"
       }
     ],
-    "_reward_comment": "材料 key 必須是 GameManager FISHING_BONUS_RESOURCES 白名單內的既有資源，否則會被資源閘門擋掉。"
+    "scale_id": "fish_king_scale",
+    "scale_amount": 1,
+    "_scale_comment": "釣獲魚王時除上述獎勵外，額外掉落 1 個 fish_king_scale（魚王鱗片），只進兌換表、不可賣、不可換愛心幣。",
+    "_reward_comment": "材料 key 必須是 GameManager FISHING_BONUS_RESOURCES 白名單內的既有資源，否則會被資源閘門擋掉。",
+    "exchange": {
+      "_comment": "魚王鱗片專屬兌換：只收 fish_king_scale。kind=cosmetic 為一次性外觀（走 GameManager.unlock_cosmetic），kind=resource 為高階跨系統素材。禁止兌換 heart_coins。",
+      "list": [
+        {
+          "id": "fish_king_crown_hat",
+          "name": "魚王鱗冠（頭飾）",
+          "kind": "cosmetic",
+          "slot": "headwear_id",
+          "cosmetic": "hat_fish_king_scale",
+          "amount": 5,
+          "desc": "史萊姆魚王限定頭飾，兌換後永久解鎖（僅一次）。"
+        },
+        {
+          "id": "starlight_essence_x3",
+          "name": "星光精華 ×3",
+          "kind": "resource",
+          "key": "starlight_essence",
+          "amount": 1,
+          "give": 3,
+          "desc": "高階突破素材。"
+        },
+        {
+          "id": "abyss_essence_x2",
+          "name": "深淵精華 ×2",
+          "kind": "resource",
+          "key": "abyss_essence",
+          "amount": 1,
+          "give": 2,
+          "desc": "高階突破素材。"
+        },
+        {
+          "id": "deep_fish_oil_x2",
+          "name": "深海魚油 ×2",
+          "kind": "resource",
+          "key": "deep_fish_oil",
+          "amount": 1,
+          "give": 2,
+          "desc": "高階烹飪素材。"
+        }
+      ]
+    }
   },
   "spear": {
     "_comment": "魚叉：從槍口飛出去，碰到第一隻魚就結算。升級只改子彈大小（命中半徑），不改速度 —— 這是 v2 的指定玩法。",
