@@ -1192,7 +1192,7 @@ func _spawn_special() -> bool:
 		"y_norm": y_norm,
 		"x": spawn_x,
 		"dir": 1.0 if from_left else -1.0,
-		"speed": float(base["speed"]) * special_speed_mult,
+		"speed": float(base["speed"]) * special_speed_mult * 1.5,
 		"phase": _rng.randf_range(0.0, TAU),
 		"special": true,
 		"ghost_t": _rng.randf_range(0.0, special_ghost_period),
@@ -1298,7 +1298,7 @@ func _spawn_one() -> void:
 
 	var size := float(t["size"])
 	# 大型魚游慢一點，讓稀有魚不會因為大而更難打
-	var speed_scale := clampf(28.0 / maxf(size, 12.0), 0.7, 1.25)
+	var speed_scale := clampf(28.0 / maxf(size, 12.0), 0.9, 1.25)
 
 	var ability: Dictionary = (t.get("ability", {}) as Dictionary).duplicate(true)
 	var fish := {
@@ -1314,7 +1314,7 @@ func _spawn_one() -> void:
 		"y_norm": y_norm,
 		"x": spawn_x,
 		"dir": 1.0 if from_left else -1.0,
-		"speed": float(t["speed"]) * speed_scale,
+		"speed": float(t["speed"]) * speed_scale * 1.5,
 		"phase": _rng.randf_range(0.0, TAU),
 		"ability": ability,
 		"burst_t": _rng.randf_range(0.0, float((ability.get("burst", {}) as Dictionary).get("every", 1.0))),
