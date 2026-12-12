@@ -95,9 +95,8 @@ var king_ambient_chance: float = 0.012
 var king_ambient_min_distance: float = 0.82
 var king_cooldown_seconds: float = 900.0
 var king_daily_cap: int = 3
-var king_tide_duration: float = 600.0
-var king_tide_interval: float = 7200.0
-var king_tide_offset: float = 0.0
+var king_tide_windows: Array = []
+var king_tide_tz: float = 8.0
 var king_tide_weight_mult: float = 6.0
 var king_first_permanent: Dictionary = {}
 var king_first_badge: Dictionary = {}
@@ -421,9 +420,27 @@ func _load_king_config(cfg: Dictionary) -> void:
 	king_ambient_min_distance = clampf(_num(k, "ambient_min_distance", king_ambient_min_distance), 0.0, 1.0)
 	king_cooldown_seconds = maxf(0.0, _num(k, "cooldown_seconds", king_cooldown_seconds))
 	king_daily_cap = maxi(1, int(_num(k, "daily_cap", float(king_daily_cap))))
-	king_tide_duration = maxf(1.0, _num(k, "tide_duration_seconds", king_tide_duration))
-	king_tide_interval = maxf(1.0, _num(k, "tide_interval_seconds", king_tide_interval))
-	king_tide_offset = _num(k, "tide_offset_seconds", king_tide_offset)
+	king_tide_windows.clear()
+	var wins: Variant = k.get("tide_windows", [])
+	if typeof(wins) == TYPE_ARRAY:
+		for w: Variant in (wins as Array):
+			if typeof(w) == TYPE_ARRAY:
+				var pair: Array = w as Array
+				if pair.size() < 2:
+					continue
+				var a := _hhmm_to_min(str(pair[0]), -1)
+				var b := _hhmm_to_min(str(pair[1]), -1)
+				if a >= 0 and b > a:
+					king_tide_windows.append({"start": a, "end": b})
+			elif typeof(w) == TYPE_STRING:
+				var seg := str(w).split("-")
+				if seg.size() < 2:
+					continue
+				var a2 := _hhmm_to_min(seg[0], -1)
+				var b2 := _hhmm_to_min(seg[1], -1)
+				if a2 >= 0 and b2 > a2:
+					king_tide_windows.append({"start": a2, "end": b2})
+	king_tide_tz = _num(k, "tide_timezone_offset_hours", king_tide_tz)
 	king_tide_weight_mult = maxf(1.0, _num(k, "tide_weight_mult", king_tide_weight_mult))
 	king_first_permanent = _dict(k, "first_permanent")
 	king_first_badge = _dict(k, "first_badge")
@@ -795,35 +812,58 @@ func _ensure_king_day() -> void:
 	king_caught_today = 0
 
 
-## 魚王潮週期進度 0~1（tide_duration 內為潮期）。
-func king_tide_progress() -> float:
-	if king_tide_interval <= 0.0:
-		return 0.0
-	var t := fmod(_now() - king_tide_offset, king_tide_interval)
+## HH:MM → 當日分鐘數，失敗回 fallback。
+func _hhmm_to_min(text: String, fallback: int) -> int:
+	var parts := text.strip_edges().split(":")
+	if parts.size() < 2:
+		return fallback
+	var hh := int(parts[0])
+	var mm := int(parts[1])
+	if hh < 0 or hh > 24 or mm < 0 or mm > 59:
+		return fallback
+	return hh * 60 + mm
+
+
+## 魚王潮當地時間的當日秒數 0~86400。
+func _king_local_seconds() -> float:
+	var t := fmod(_now() + king_tide_tz * 3600.0, 86400.0)
 	if t < 0.0:
-		t += king_tide_interval
-	return t / king_tide_interval
+		t += 86400.0
+	return t
+
+
+## 每日固定時段魚王潮：回傳 {active, seconds_left}。
+func king_tide_state() -> Dictionary:
+	if king_tide_windows.is_empty():
+		return {"active": false, "seconds_left": 0}
+	var now_s := _king_local_seconds()
+	var best := 86400.0
+	for w: Variant in king_tide_windows:
+		var wd: Dictionary = w as Dictionary
+		var a := float(wd.get("start", 0)) * 60.0
+		var b := float(wd.get("end", 0)) * 60.0
+		if now_s >= a and now_s < b:
+			return {"active": true, "seconds_left": int(ceil(b - now_s))}
+		var wait := a - now_s
+		if wait <= 0.0:
+			wait += 86400.0
+		if wait < best:
+			best = wait
+	return {"active": false, "seconds_left": int(ceil(best))}
+
+
+## 魚王潮進度 0~1（潮期中回 1.0）。
+func king_tide_progress() -> float:
+	return 1.0 if is_king_tide() else 0.0
 
 
 func is_king_tide() -> bool:
-	if king_tide_interval <= 0.0:
-		return false
-	var t := fmod(_now() - king_tide_offset, king_tide_interval)
-	if t < 0.0:
-		t += king_tide_interval
-	return t < king_tide_duration
+	return bool(king_tide_state().get("active", false))
 
 
-## 距離魚王潮結束（潮期中）或下次開始（平時）還有幾秒。
+## 潮中回距結束秒數，平時回距下次開始秒數。
 func king_tide_seconds_left() -> int:
-	if king_tide_interval <= 0.0:
-		return 0
-	var t := fmod(_now() - king_tide_offset, king_tide_interval)
-	if t < 0.0:
-		t += king_tide_interval
-	if t < king_tide_duration:
-		return int(ceil(king_tide_duration - t))
-	return int(ceil(king_tide_interval - t))
+	return int(king_tide_state().get("seconds_left", 0))
 
 
 ## 目前還有幾隻魚王額度（每日上限 − 今日已釣）。

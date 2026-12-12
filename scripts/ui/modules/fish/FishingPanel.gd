@@ -73,7 +73,7 @@ func _refresh_king() -> void:
 		return
 	var st: Dictionary = _fishing.call("get_king_status") as Dictionary
 	var tide := "魚王潮進行中（剩 %d 分）" % int(ceil(float(st.get("tide_left", 0)) / 60.0)) \
-		if bool(st.get("tide", false)) else "下次魚王潮 %d 分後" % int(ceil(float(st.get("tide_left", 0)) / 60.0))
+		if bool(st.get("tide", false)) else "下次魚王潮 %d 分後（每日 07-09 / 11-13 / 17-19）" % int(ceil(float(st.get("tide_left", 0)) / 60.0))
 	var cd := int(st.get("cooldown_left", 0))
 	if cd > 0:
 		tide += "　·　冷卻 %d 分" % int(ceil(float(cd) / 60.0))
