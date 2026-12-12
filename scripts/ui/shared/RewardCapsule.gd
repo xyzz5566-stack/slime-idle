@@ -29,14 +29,19 @@ func _ready() -> void:
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var box := UIStyle.panel(Color(0.06, 0.11, 0.15, 0.72), 26)
-	box.set_content_margin_all(16.0)
+	# 底色加深、加亮邊：獎勵數字要從任何背景（草地、礦洞、海面）跳出來。
+	var box := UIStyle.panel(Color(0.04, 0.09, 0.13, 0.92), 26)
+	box.set_content_margin_all(20.0)
+	box.border_color = UIStyle.MINT_DARK
+	box.set_border_width_all(3)
 	_panel.add_theme_stylebox_override("panel", box)
 	add_child(_panel)
 
-	_label = UIStyle.title("", 28, UIStyle.TEXT_LIGHT)
+	_label = UIStyle.title("", 38, UIStyle.TEXT_LIGHT)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_label.add_theme_constant_override("outline_size", 10)
 	_panel.add_child(_label)
 
 

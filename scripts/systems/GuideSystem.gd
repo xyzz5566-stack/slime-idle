@@ -529,6 +529,16 @@ func complete_all() -> void:
 	guide_changed.emit()
 
 
+## 測試用：把教程分流退回「還沒選」，下次啟動會重新彈開場選擇框。
+func reset_tutorial_mode() -> void:
+	tutorial_mode = MODE_UNSET
+	unlocked_tabs.clear()
+	unlocked_tabs[HOME_TAB] = true
+	if _gm != null:
+		_gm.call("mark_dirty")
+	tabs_changed.emit()
+
+
 func reset_all() -> void:
 	completed.clear()
 	manual_battles = 0

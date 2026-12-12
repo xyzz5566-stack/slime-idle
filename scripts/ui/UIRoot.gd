@@ -401,8 +401,14 @@ func _build_layout() -> void:
 	# 把 modal layer 移到最低、只留 toast 在它上面，彈窗才會真的在最上層。
 	move_child(_modal_layer, get_child_count() - 1)
 
-	_toast = UIStyle.label("", 30, UIStyle.TEXT_LIGHT)
+	_toast = UIStyle.title("", 36, UIStyle.TEXT_LIGHT)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 提示字一定有底色對比：深色描邊＋陰影，亮背景上也讀得清楚。
+	_toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
+	_toast.add_theme_constant_override("outline_size", 10)
+	_toast.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	_toast.add_theme_constant_override("shadow_offset_x", 3)
+	_toast.add_theme_constant_override("shadow_offset_y", 4)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_toast.offset_top = 140.0
 	_toast.offset_left = -400.0
@@ -926,7 +932,7 @@ func dismiss_result_modal() -> void:
 ## 畫面中央的紅色警示飄字（比 toast 更難忽略，且不會被彈窗蓋住）。
 func show_center_warning(text: String) -> void:
 	var center := Vector2(get_viewport_rect().size * 0.5)
-	FloatText.spawn(self, center, text, UIStyle.CORAL, 46, 120.0, 1.4)
+	FloatText.spawn(self, center, text, UIStyle.CORAL, 60, 140.0, 1.6)
 
 
 func show_battle_result(

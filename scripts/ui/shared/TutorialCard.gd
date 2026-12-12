@@ -8,6 +8,11 @@ extends PanelContainer
 ##
 ## 為什麼不放清單：新手一次看到七件事只會更慌；一次一件事，
 ## 完成後卡片自己換內容，玩家永遠只需要讀一行。
+##
+## 2026-12-12：卡片底部加一排小鍵「重看教學／重置引導」。
+##   重看教學 = 重播當前這一步的操作指引（頁面專屬的 PageTutorialPointers）。
+##   重置引導 = 教學與主線進度一起歸零，方便測試「首次進入」的完整流程，
+##              不用每次刪存檔或重裝。
 ## ============================================================================
 
 signal action_pressed(step: Dictionary)
@@ -66,6 +71,23 @@ func _ready() -> void:
 	_btn.pressed.connect(_on_pressed)
 	box.add_child(_btn)
 
+	# 測試／回鍋用的小鍵排：不搶「前往」的視覺重量，字級與高度都刻意收小。
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 10)
+	box.add_child(tools)
+
+	var replay_btn := UIStyle.button("重看教學", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+	replay_btn.custom_minimum_size = Vector2(0, 54)
+	replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	replay_btn.pressed.connect(_on_replay_pressed)
+	tools.add_child(replay_btn)
+
+	var reset_btn := UIStyle.button("重置引導", UIStyle.CORAL, UIStyle.TEXT_DARK, 22)
+	reset_btn.custom_minimum_size = Vector2(0, 54)
+	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_btn.pressed.connect(_on_reset_pressed)
+	tools.add_child(reset_btn)
+
 	_tutorial = get_node_or_null("/root/TutorialSystem")
 	if _tutorial != null and _tutorial.has_signal("tutorial_changed"):
 		_tutorial.connect("tutorial_changed", refresh)
@@ -106,3 +128,38 @@ func _on_pressed() -> void:
 	if step.is_empty():
 		return
 	action_pressed.emit(step)
+
+
+## 指路用：給主頁的迷你史萊姆對準這顆「前往」。
+func action_button() -> Button:
+	return _btn
+
+
+## 重播目前這一步的操作指引（直接走 UIRoot 的彈窗層）。
+func _on_replay_pressed() -> void:
+	if _tutorial == null:
+		return
+	var step: Dictionary = _tutorial.call("current_step") as Dictionary
+	var page_id := str(step.get("page", "home"))
+	if page_id == "home":
+		page_id = "stage"
+	var tree := get_tree()
+	if tree == null:
+		return
+	var root := tree.root.get_node_or_null("UIRoot")
+	if root != null and root.has_method("replay_tutorial"):
+		root.call("replay_tutorial", page_id)
+
+
+## 重置教學與主線，回到「第一次玩」的狀態（方便測試首次進入）。
+func _on_reset_pressed() -> void:
+	var tutorial := get_node_or_null("/root/TutorialSystem")
+	if tutorial != null and tutorial.has_method("reset_all"):
+		tutorial.call("reset_all")
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide != null:
+		if guide.has_method("reset_all"):
+			guide.call("reset_all")
+		if guide.has_method("reset_tutorial_mode"):
+			guide.call("reset_tutorial_mode")
+	refresh()

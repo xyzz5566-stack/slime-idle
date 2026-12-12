@@ -29,6 +29,9 @@ var _badge_dot: PanelContainer = null
 var _codex_btn: Button = null
 var _job_badge: PanelContainer = null
 var _job_badge_label: Label = null
+## 迷你史萊姆指路（掛在 UIRoot 上，才不會被頁面的捲動容器裁掉）。
+var _pointer: Control = null
+const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
 
 
 func _build_body() -> void:
@@ -54,9 +57,51 @@ func _build_body() -> void:
 	enable_scroll()
 
 
+## 迷你史萊姆指路：對準「現在該按的那一顆」。
+## 教學還在跑就指教學卡的「前往」；教學完成後改指主線条的「前往／領取獎勵」。
+## 目標按鈕被卡片隱藏或整頁不可見時，指路自動收起（不會指著空氣）。
+func _refresh_pointer() -> void:
+	if _pointer == null or not is_instance_valid(_pointer):
+		return
+	var target: Control = null
+	var text := "點這裡！"
+	if _tutorial_card != null and _tutorial_card.visible \
+			and _tutorial_card.has_method("action_button"):
+		target = _tutorial_card.call("action_button") as Control
+		text = "先做這一步！"
+	if target == null and _guide_banner != null and _guide_banner.visible \
+			and _guide_banner.has_method("action_button"):
+		target = _guide_banner.call("action_button") as Control
+		var guide := get_node_or_null("/root/GuideSystem")
+		if guide != null and guide.has_method("current_progress"):
+			var progress: Dictionary = guide.call("current_progress") as Dictionary
+			if int(progress.get("have", 0)) >= int(progress.get("need", 1)):
+				text = "可以領獎了！"
+			else:
+				text = "去這裡完成目標！"
+	if target == null or not target.is_visible_in_tree():
+		_pointer.call("set_target", null)
+		return
+	_pointer.call("set_target", target, text)
+
+
+func _ensure_pointer() -> void:
+	if _pointer != null and is_instance_valid(_pointer):
+		return
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root == null:
+		return
+	_pointer = SlimePointerGuideScript.new()
+	root.add_child(_pointer)
+	_refresh_pointer()
+
+
 func _build_guide_banner() -> Control:
 	var banner: Control = load("res://scripts/ui/modules/home/guide_banner.gd").new()
 	banner.connect("action_pressed", _on_guide_action)
+	var guide := get_node_or_null("/root/GuideSystem")
+	if guide != null and guide.has_signal("guide_changed"):
+		guide.connect("guide_changed", _refresh_pointer)
 	return banner
 
 
@@ -529,6 +574,7 @@ func _on_tutorial_changed() -> void:
 		_tutorial_card.call("refresh")
 	_refresh_tutorial_visibility()
 	_refresh_codex_button()
+	_refresh_pointer()
 
 
 ## 圖鑑鍵的鎖頭：教學還沒到那一步就壓暗並寫「圖鑑 鎖」。
@@ -578,11 +624,26 @@ func _refresh_tutorial_visibility() -> void:
 		_tutorial_card.visible = teaching
 	if _next_card != null:
 		_next_card.visible = not teaching
+	_refresh_pointer()
 
 
 # ---------------------------------------------------------------------------
 # 等級與突破
 # ---------------------------------------------------------------------------
+
+## 每次切回主頁都要重新指路：剛進頁時按鈕還沒完成版面，
+## 這裡等一幀再量位置，否則史萊姆會指在上一頁的舊座標。
+func on_page_shown() -> void:
+	super.on_page_shown()
+	_ensure_pointer()
+	call_deferred("_refresh_pointer")
+
+
+func on_page_hidden() -> void:
+	if _pointer != null and is_instance_valid(_pointer):
+		_pointer.call("set_target", null)
+	super.on_page_hidden()
+
 
 func _on_level_changed(level: int, exp: int, exp_to_next: int) -> void:
 	_refresh_level_values(level, exp, exp_to_next)
