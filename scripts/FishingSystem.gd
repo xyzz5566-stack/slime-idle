@@ -32,6 +32,8 @@ signal net_resolved(center: Vector2, radius: float, caught: int, score: int)
 ## 魚王現身／釣獲（UI 顯示潮汐狀態與三層獎勵用）。
 signal fish_king_spot(fish: Dictionary)
 signal fish_king_caught(report: Dictionary, gained: Dictionary)
+## 「魚王的憐憫」保底條變動（目前值, 滿條值）。
+signal king_mercy_changed(pity: int, cap: int)
 
 const CONFIG_PATH: String = "res://data/fishing.json"
 const SAVE_SECTION_ID: String = "fishing"
@@ -111,6 +113,11 @@ var king_caught_today: int = 0
 var king_day_id: String = ""
 var king_cd_until: float = 0.0
 var king_badge_owned: bool = false
+## 魚王的憐憫：有效拋竿累積，滿條後最遠距離拋竿必出魚王。
+## 中途自然遇到或釣到魚王都「不重置」，只有保底觸發才歸零。
+var king_mercy_shots: int = 12
+var king_mercy_min_distance: float = 0.82
+var king_pity: int = 0
 
 # --- 稀有度（距離權重）------------------------------------------------------
 var rarity_curve: float = 1.6
@@ -442,6 +449,8 @@ func _load_king_config(cfg: Dictionary) -> void:
 					king_tide_windows.append({"start": a2, "end": b2})
 	king_tide_tz = _num(k, "tide_timezone_offset_hours", king_tide_tz)
 	king_tide_weight_mult = maxf(1.0, _num(k, "tide_weight_mult", king_tide_weight_mult))
+	king_mercy_shots = maxi(1, int(_num(k, "mercy_shots", float(king_mercy_shots))))
+	king_mercy_min_distance = clampf(_num(k, "mercy_min_distance", king_mercy_min_distance), 0.0, 1.0)
 	king_first_permanent = _dict(k, "first_permanent")
 	king_first_badge = _dict(k, "first_badge")
 	king_heart_min = maxi(1, int(_num(k, "heart_min", float(king_heart_min))))
@@ -889,6 +898,9 @@ func get_king_status() -> Dictionary:
 		"daily_cap": king_daily_cap,
 		"cooldown_left": king_cooldown_left(),
 		"badge": king_badge_owned,
+		"mercy": clampi(king_pity, 0, king_mercy_shots),
+		"mercy_cap": king_mercy_shots,
+		"mercy_ready": king_mercy_ready(),
 	}
 
 
@@ -928,9 +940,18 @@ func _try_spawn_king() -> bool:
 		if dist_norm < min_dist:
 			return false
 
+	var fish := _make_king_fish(from_left, y_norm, spawn_x)
+	if fish.is_empty():
+		return false
+	_append_king(fish)
+	return true
+
+
+## 建一隻魚王實體（不進 alive）；生成與保底共用同一份欄位。
+func _make_king_fish(from_left: bool, y_norm: float, spawn_x: float) -> Dictionary:
 	var t := _type_def(king_id)
 	if t.is_empty():
-		return false
+		return {}
 	var fish := {
 		"id": _next_id,
 		"type_id": king_id,
@@ -955,11 +976,58 @@ func _try_spawn_king() -> bool:
 	if ab.has("burst"):
 		fish["burst_t"] = 0.0
 		fish["burst_left"] = 0.0
+	return fish
+
+
+func _append_king(fish: Dictionary) -> void:
 	_next_id += 1
 	alive.append(fish)
 	fish_spawned.emit(fish)
 	fish_king_spot.emit(fish)
+
+
+## 保底觸發：不看機率、不看冷卻，直接從最遠處放一隻魚王。
+func _spawn_king_mercy() -> bool:
+	if king_id.is_empty() or fish_types.is_empty():
+		return false
+	var from_left := _rng.randf() < 0.5
+	var spawn_x := -40.0 if from_left else field_size.x + 40.0
+	var fish := _make_king_fish(from_left, 0.05, spawn_x)
+	if fish.is_empty():
+		return false
+	_append_king(fish)
 	return true
+
+
+func king_mercy_ready() -> bool:
+	return king_pity >= king_mercy_shots
+
+
+## 有效拋竿：未滿條就累積（釣到魚王也不重置）；滿條時僅「最遠距離」拋竿
+## 才觸發保底。當日額度用完則保留滿條，等隔日再觸發。
+func _mercy_note_throw(from_pos: Vector2, target_pos: Vector2) -> void:
+	if not king_mercy_ready():
+		king_pity = mini(king_mercy_shots, king_pity + 1)
+		king_mercy_changed.emit(king_pity, king_mercy_shots)
+		if _gm != null:
+			_gm.call("mark_dirty")
+		return
+
+	var diag := maxf(1.0, Vector2(field_size.x, field_size.y).length())
+	var dist_norm := clampf(from_pos.distance_to(target_pos) / diag, 0.0, 1.0)
+	if dist_norm < king_mercy_min_distance:
+		return
+	if king_daily_left() <= 0:
+		return
+	for fish: Dictionary in alive:
+		if str(fish.get("type_id", "")) == king_id:
+			return
+	if not _spawn_king_mercy():
+		return
+	king_pity = 0
+	king_mercy_changed.emit(king_pity, king_mercy_shots)
+	if _gm != null:
+		_gm.call("mark_dirty")
 
 
 func _spawn_logic(delta: float) -> void:
@@ -1420,6 +1488,7 @@ func fire_spear(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
 	_last_shot_at = float(Time.get_ticks_msec()) / 1000.0
 	spear_count = maxf(0.0, spear_count - 1.0)
 	shots += 1
+	_mercy_note_throw(from_pos, target_pos)
 	spears_changed.emit(get_spear_count(), get_spear_max())
 
 	var max_dist := maxf(240.0, field_size.length() * 1.05)
@@ -1451,6 +1520,7 @@ func throw_net(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
 
 	net_count = maxf(0.0, net_count - 1.0)
 	shots += 1
+	_mercy_note_throw(from_pos, target_pos)
 	nets_changed.emit(get_net_count(), get_net_max())
 
 	projectiles.append({
@@ -2055,6 +2125,7 @@ func _restore_from_save() -> void:
 	king_caught_today = maxi(0, int(_num(section, "king_caught_today", 0.0)))
 	king_day_id = str(section.get("king_day", ""))
 	king_cd_until = _num(section, "king_cd_until", 0.0)
+	king_pity = clampi(int(_num(section, "king_pity", 0.0)), 0, king_mercy_shots)
 	# 上限只限制自動回充；超買的數量（例如 28/20）要原樣保留，不能讀檔時被截掉。
 	spear_count = maxf(0.0, _num(section, "spear", cap_s))
 	net_count = maxf(0.0, _num(section, "net", cap_n))
@@ -2093,6 +2164,7 @@ func _push_save_section() -> void:
 		"king_caught_today": king_caught_today,
 		"king_day": king_day_id,
 		"king_cd_until": king_cd_until,
+		"king_pity": king_pity,
 		"net": net_count,
 		"ts": _now(),
 		"species": discovered_species.keys(),
