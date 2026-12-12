@@ -14,8 +14,14 @@ var _hero_placeholder: Label = null
 var _hero_num: Label = null
 var _hero_name: Label = null
 var _hero_status: Label = null
-var _hero_btn: Button = null
 var _detail_box: VBoxContainer = null
+## 左側「01草原」展開區：選關（上一關／下一關）與黃色總覽都收在這裡。
+var _stage_menu: VBoxContainer = null
+var _stage_menu_open: bool = false
+var _stage_menu_arrow: Label = null
+var _menu_prev: Button = null
+var _menu_next: Button = null
+var _menu_overview: Button = null
 var _carousel: Control = null
 var _action_box: VBoxContainer = null
 var _selected_index: int = 0
@@ -214,6 +220,7 @@ func _refresh() -> void:
 	_drop_bar.refresh(_stage.call("get_stage_by_index", _selected_index) as Dictionary if _stage != null else {})
 	_cards.refresh_detail()
 	_cards.refresh_carousel()
+	_cards.refresh_stage_menu()
 
 
 func _has_battle_stamina() -> bool:

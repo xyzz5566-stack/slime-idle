@@ -212,11 +212,6 @@ func build_top_block() -> Control:
 	right.add_theme_constant_override("separation", 10)
 	row.add_child(right)
 
-	host._hero_btn = UIStyle.button("選關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	host._hero_btn.custom_minimum_size = Vector2(0, 68)
-	host._hero_btn.pressed.connect(host._open_picker)
-	right.add_child(host._hero_btn)
-
 	var detail_card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
 	detail_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(detail_card)
@@ -361,30 +356,114 @@ func build_stage_hero() -> Control:
 	host._hero_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art_holder.add_child(host._hero_art)
 
+	# 左側「01草原」入口：整顆標題列就是開關，點一下展開選關／總覽。
+	var head_btn := Button.new()
+	head_btn.flat = true
+	head_btn.focus_mode = Control.FOCUS_NONE
+	head_btn.custom_minimum_size = Vector2(0, 72)
+	head_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	head_btn.pressed.connect(toggle_stage_menu)
+	box.add_child(head_btn)
+
 	var head := HBoxContainer.new()
+	head.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head_btn.add_child(head)
 	host._hero_num = UIStyle.title("", 44, UIStyle.MINT)
+	host._hero_num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host._hero_num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(host._hero_num)
 	host._hero_name = UIStyle.title("", 38, UIStyle.TEXT_LIGHT)
 	host._hero_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host._hero_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	host._hero_name.clip_text = false
 	host._hero_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	host._hero_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(host._hero_name)
+	host._stage_menu_arrow = UIStyle.title("▾", 32, UIStyle.TEXT_MUTED)
+	host._stage_menu_arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	host._stage_menu_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(host._stage_menu_arrow)
 
 	host._hero_status = UIStyle.label("", 24, UIStyle.TEXT_MUTED)
 	box.add_child(host._hero_status)
 	box.add_child(host._drop_bar.build())
 
+	host._stage_menu = VBoxContainer.new()
+	host._stage_menu.add_theme_constant_override("separation", 10)
+	host._stage_menu.visible = host._stage_menu_open
+	box.add_child(host._stage_menu)
+	build_stage_menu()
+
 	var catcher := Button.new()
 	catcher.flat = true
 	catcher.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	catcher.pressed.connect(host._open_picker)
+	catcher.pressed.connect(toggle_stage_menu)
 	art_holder.add_child(catcher)
 
 	return card
+
+
+## 「01草原」展開區：關卡切換（上一關／下一關）與總覽（黃色）都收在這裡。
+func build_stage_menu() -> void:
+	var host = page
+	if host._stage_menu == null:
+		return
+
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 8)
+	host._stage_menu.add_child(nav)
+
+	host._menu_prev = UIStyle.button("上一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	host._menu_prev.custom_minimum_size = Vector2(0, 56)
+	host._menu_prev.clip_text = false
+	host._menu_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host._menu_prev.pressed.connect(host._on_prev_stage_pressed)
+	nav.add_child(host._menu_prev)
+
+	host._menu_overview = UIStyle.button("總覽", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
+	host._menu_overview.custom_minimum_size = Vector2(0, 56)
+	host._menu_overview.clip_text = false
+	host._menu_overview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host._menu_overview.pressed.connect(host._open_picker)
+	nav.add_child(host._menu_overview)
+
+	host._menu_next = UIStyle.button("下一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	host._menu_next.custom_minimum_size = Vector2(0, 56)
+	host._menu_next.clip_text = false
+	host._menu_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host._menu_next.pressed.connect(host._on_next_stage_pressed)
+	nav.add_child(host._menu_next)
+
+	refresh_stage_menu()
+
+
+func toggle_stage_menu() -> void:
+	var host = page
+	host._stage_menu_open = not host._stage_menu_open
+	if host._stage_menu != null:
+		host._stage_menu.visible = host._stage_menu_open
+	if host._stage_menu_arrow != null:
+		host._stage_menu_arrow.text = "▴" if host._stage_menu_open else "▾"
+	refresh_stage_menu()
+
+
+func refresh_stage_menu() -> void:
+	var host = page
+	if host._menu_prev == null or host._menu_overview == null or host._menu_next == null:
+		return
+	if host._stage == null:
+		return
+	host._menu_overview.text = "第 %02d 關 總覽" % (int(host._selected_index) + 1)
+	var next_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, 1))
+	var prev_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, -1))
+	var next_unlocked := next_index >= 0 \
+		and bool(host._stage.call("is_stage_unlocked", next_index))
+	host._menu_prev.disabled = prev_index < 0 or host._busy
+	host._menu_next.disabled = not next_unlocked or host._busy
+	host._menu_overview.disabled = host._busy
 
 
 func refresh_hero() -> void:
@@ -517,41 +596,8 @@ func refresh_actions(stage_id: String, preview: Dictionary, ok_preview: bool) ->
 	var can_go := bool(gate.get("ok", false))
 	var free_stage: bool = host.stage_ignores_stamina(stage_id)
 
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 12)
-	host._action_box.add_child(nav)
-
-	# 左右切換只在主線關卡之間移動（深淵測試關不在清單內）。
-	var next_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, 1))
-	var prev_index := int(host._stage.call("get_adjacent_main_stage_index", host._selected_index, -1))
-	var next_unlocked := next_index >= 0 \
-		and bool(host._stage.call("is_stage_unlocked", next_index))
-
-	var prev_btn := UIStyle.button("上一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	prev_btn.custom_minimum_size = Vector2(0, 54)
-	prev_btn.clip_text = false
-	prev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prev_btn.disabled = prev_index < 0 or host._busy
-	prev_btn.pressed.connect(host._on_prev_stage_pressed)
-	nav.add_child(prev_btn)
-
-	var overview_btn := UIStyle.button("第 %02d 關 總覽" % (host._selected_index + 1),
-		UIStyle.GOLD, UIStyle.TEXT_DARK, 26)
-	overview_btn.custom_minimum_size = Vector2(0, 54)
-	overview_btn.clip_text = false
-	overview_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	overview_btn.disabled = host._busy
-	overview_btn.pressed.connect(host._open_picker)
-	nav.add_child(overview_btn)
-
-	var next_btn := UIStyle.button("下一關", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	next_btn.custom_minimum_size = Vector2(0, 54)
-	next_btn.clip_text = false
-	next_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	next_btn.disabled = not next_unlocked or host._busy
-	next_btn.pressed.connect(host._on_next_stage_pressed)
-	nav.add_child(next_btn)
-
+	# 關卡切換與總覽已收進左側「01草原」展開區，這裡只留出戰／掃蕩。
+	refresh_stage_menu()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	host._action_box.add_child(row)

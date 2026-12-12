@@ -172,7 +172,7 @@ func enable_scroll() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	# 內距由各卡片自己負責，这里不再加，避免雙重縮排。
+	# 內距由各卡片自己負責，這裡不再加，避免雙重縮排。
 	scroll.follow_focus = true
 	# 底部留白統一在這裡加：捲到底時最後一張卡片若緊貼導覽列，
 	# 看起來就像被切掉一半（而且按不到最下面那顆按鈕）。

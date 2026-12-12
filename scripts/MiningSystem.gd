@@ -1264,7 +1264,7 @@ func get_tool_price(kind: String) -> int:
 # 鎬子能量補充（每日金幣限購 + 愛心幣接續）
 # ---------------------------------------------------------------------------
 
-## 下一次補充要付什麼、付多少。UI 與購買共用這一份，避免顯示���實扣不同步。
+## 下一次補充要付什麼、付多少。UI 與購買共用這一份，避免顯示與實扣不同步。
 func get_refill_price() -> Dictionary:
 	return RefillShop.price_for(refill_bought_today)
 

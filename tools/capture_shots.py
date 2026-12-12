@@ -76,7 +76,7 @@ async def click_bottom(page, index):
 
 
 async def click_circle(page, index):
-    """右��四顆圓鍵：垂直排列於 x≈988。"""
+    """右側四顆圓鍵：垂直排列於 x≈988。"""
     y = 115 + index * 128
     await page.mouse.click(988, y)
 
