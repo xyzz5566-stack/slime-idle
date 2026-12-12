@@ -127,9 +127,14 @@ func _make_drop_chip(entry: Dictionary) -> Button:
 	var btn := Button.new()
 	btn.clip_text = false
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.custom_minimum_size = Vector2(116, 52)
-	btn.text = "%s· %s" % ["首通 " if first else "常規 ", page.resource_name(id)]
+	btn.custom_minimum_size = Vector2(150, 68)
+	btn.text = "%s\n%s · 持有 %d" % [
+		page.resource_name(id),
+		"首通掉落" if first else "常規掉落",
+		inventory_of(id),
+	]
 	btn.add_theme_font_size_override("font_size", 20)
+	btn.add_theme_constant_override("outline_size", 0)
 	btn.add_theme_color_override("font_color", UIStyle.TEXT_LIGHT)
 	btn.add_theme_color_override("font_hover_color", UIStyle.TEXT_LIGHT)
 	btn.add_theme_color_override("font_pressed_color", UIStyle.TEXT_LIGHT)

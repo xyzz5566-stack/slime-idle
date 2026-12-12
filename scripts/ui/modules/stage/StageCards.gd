@@ -81,7 +81,7 @@ func build_weekly_boss_card() -> void:
 	card.add_child(box)
 
 	var head := Button.new()
-	head.text = "每週 BOSS ▸"
+	head.text = "每週 BOSS ▶"
 	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	head.add_theme_font_override("font", UIStyle.get_bold_font())
 	head.add_theme_font_size_override("font_size", 30)
@@ -381,7 +381,7 @@ func build_stage_hero() -> Control:
 	host._hero_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	host._hero_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(host._hero_name)
-	host._stage_menu_arrow = UIStyle.title("▾", 32, UIStyle.TEXT_MUTED)
+	host._stage_menu_arrow = UIStyle.title("▼", 32, UIStyle.TEXT_MUTED)
 	host._stage_menu_arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	host._stage_menu_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(host._stage_menu_arrow)
@@ -446,7 +446,7 @@ func toggle_stage_menu() -> void:
 	if host._stage_menu != null:
 		host._stage_menu.visible = host._stage_menu_open
 	if host._stage_menu_arrow != null:
-		host._stage_menu_arrow.text = "▴" if host._stage_menu_open else "▾"
+		host._stage_menu_arrow.text = "▲" if host._stage_menu_open else "▼"
 	refresh_stage_menu()
 
 
