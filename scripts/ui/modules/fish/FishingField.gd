@@ -31,6 +31,9 @@ var _muzzle: Vector2 = Vector2.ZERO
 var _aim: Vector2 = Vector2(-999, -999)
 var _show_aim: bool = false
 var _time: float = 0.0
+## 魚王保底過場計時（<0 表示沒在播）；播 1.2 秒金色水波＋暗角＋橫幅。
+var _mercy_cutscene_t: float = -1.0
+const MERCY_CUTSCENE_LEN: float = 1.2
 
 ## 目前為「撒網模式」：下一次點擊是丟網而非射魚叉
 var net_mode: bool = false
@@ -72,6 +75,10 @@ func _recalc() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _mercy_cutscene_t >= 0.0:
+		_mercy_cutscene_t += delta
+		if _mercy_cutscene_t >= MERCY_CUTSCENE_LEN:
+			_mercy_cutscene_t = -1.0
 
 	var pops: Array[Dictionary] = []
 	for p: Dictionary in _pops:
@@ -257,6 +264,37 @@ func _draw() -> void:
 	_draw_pops()
 	_draw_aim()
 	_draw_gun()
+	_draw_mercy_cutscene()
+
+
+## 保底過場：金色水波由中心擴散、暗角收縮、中央橫幅。
+func play_mercy_cutscene() -> void:
+	_mercy_cutscene_t = 0.0
+
+
+func _draw_mercy_cutscene() -> void:
+	if _mercy_cutscene_t < 0.0:
+		return
+	var t := clampf(_mercy_cutscene_t / MERCY_CUTSCENE_LEN, 0.0, 1.0)
+	var fade := sin(t * PI)
+	var center := size * 0.5
+	# 暗角閃光
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.06, 0.55 * fade))
+	# 金色水波
+	for i in range(3):
+		var r := 40.0 + (t * 1.15 + float(i) * 0.28) * size.x * 0.7
+		draw_arc(center, r, 0.0, TAU, 64, Color(1.0, 0.84, 0.35, 0.55 * fade), 4.0)
+	# 橫幅
+	var font := UIStyle.get_bold_font()
+	var msg := "海流劇烈翻湧……魚王的憐憫降臨！"
+	var fs := 34
+	var w := font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var band := Rect2(0, center.y - 34, size.x, 68)
+	draw_rect(band, Color(0.05, 0.08, 0.10, 0.72 * fade))
+	draw_line(Vector2(0, band.position.y), Vector2(size.x, band.position.y), Color(1.0, 0.84, 0.35, 0.9 * fade), 2.0)
+	draw_line(Vector2(0, band.end.y), Vector2(size.x, band.end.y), Color(1.0, 0.84, 0.35, 0.9 * fade), 2.0)
+	draw_string(font, Vector2((size.x - w) * 0.5, center.y + 12),
+		msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.9, 0.6, fade))
 
 
 func _draw_water() -> void:
@@ -397,6 +435,9 @@ func _draw_pops() -> void:
 		var color: Color = p["color"]
 		var text := str(p["text"])
 		if text.is_empty():
+			# 空拋／0 分不飄「+0」，避免沒命中卻跳數字。
+			if int(p["score"]) <= 0:
+				continue
 			text = "+%d" % int(p["score"])
 		draw_string(
 			font,

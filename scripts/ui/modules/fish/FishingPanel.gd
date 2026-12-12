@@ -57,17 +57,7 @@ func _build_cards(container: VBoxContainer) -> void:
 	_king_label = UIStyle.label("", 26, UIStyle.TEXT_MUTED)
 	_king_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	species_box.add_child(_king_label)
-	_mercy_label = UIStyle.label("", 26, UIStyle.CARD_GOLD)
-	_mercy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	species_box.add_child(_mercy_label)
-	_mercy_bar = ProgressBar.new()
-	_mercy_bar.custom_minimum_size = Vector2(0, 16)
-	_mercy_bar.show_percentage = false
-	_mercy_bar.max_value = 1.0
-	_mercy_bar.value = 0.0
-	_mercy_bar.add_theme_stylebox_override("background", UIStyle.panel(UIStyle.BG_DEEP, 8))
-	_mercy_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 8))
-	species_box.add_child(_mercy_bar)
+	# 魚王的憐憫改為純背景累積，不再顯示進度條與文字。
 	container.add_child(species_card)
 
 
@@ -98,19 +88,9 @@ func _refresh_king() -> void:
 	_refresh_mercy(st)
 
 
-## 魚王的憐憫：累積進度條 + 文字（滿條待觸發時特別標示）。
-func _refresh_mercy(st: Dictionary) -> void:
-	if _mercy_bar == null or _mercy_label == null:
-		return
-	var cur := int(st.get("mercy", 0))
-	var cap := maxi(1, int(st.get("mercy_cap", 1)))
-	_mercy_bar.max_value = float(cap)
-	_mercy_bar.value = float(clampi(cur, 0, cap))
-	var tail := ""
-	if bool(st.get("mercy_ready", false)):
-		tail = "　·　滿條！下次最遠拋竿必出魚王" if int(st.get("daily_left", 0)) > 0 \
-			else "　·　滿條（今日額度已盡，待明日）"
-	_mercy_label.text = "魚王的憐憫 %d / %d%s" % [clampi(cur, 0, cap), cap, tail]
+## 魚王的憐憫：純背景累積，UI 不顯示任何進度（保留函式供呼叫端沿用）。
+func _refresh_mercy(_st: Dictionary) -> void:
+	pass
 
 
 func _refresh_auto() -> void:

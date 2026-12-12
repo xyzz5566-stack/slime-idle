@@ -276,13 +276,15 @@ func _refresh_status() -> void:
 			"已滿" if spear_full <= 0 else UIStyle.fmt_clock(float(next_spear)),
 		]
 		if _spear_count_big != null:
-			_spear_count_big.text = "%d" % cur
+			# 大字直接顯示「目前 / 上限」，玩家一眼看到額度。
+			_spear_count_big.text = "%d / %d" % [cur, cap]
 			# 剩不到 1/3 就轉紅，玩家不用讀數字也知道快沒了。
 			var low := cap > 0 and float(cur) <= float(cap) * 0.34
 			_spear_count_big.add_theme_color_override(
 				"font_color", UIStyle.CORAL if low else UIStyle.GOLD
 			)
 		if _spear_cd_hint != null:
+			# 上限已併入左側大字，右上角不再重複顯示分離的暗色上限小字。
 			var cd := float(_fishing.call("cooldown_left"))
 			if cur < 1:
 				_spear_cd_hint.text = "用完了"
@@ -291,8 +293,7 @@ func _refresh_status() -> void:
 				_spear_cd_hint.text = "冷卻 %.2fs" % cd
 				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 			else:
-				_spear_cd_hint.text = "／ %d 支" % cap
-				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.MINT)
+				_spear_cd_hint.text = ""
 	_refresh_refill()
 	if _net_label != null:
 		var net_full := int(_fishing.call("seconds_to_net_full"))

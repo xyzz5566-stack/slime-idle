@@ -34,6 +34,8 @@ signal fish_king_spot(fish: Dictionary)
 signal fish_king_caught(report: Dictionary, gained: Dictionary)
 ## 「魚王的憐憫」保底條變動（目前值, 滿條值）。
 signal king_mercy_changed(pity: int, cap: int)
+## 保底觸發的短過場：UI 在水域播 1.2 秒金色水波／暗角＋橫幅。
+signal king_mercy_cutscene
 
 const CONFIG_PATH: String = "res://data/fishing.json"
 const SAVE_SECTION_ID: String = "fishing"
@@ -113,10 +115,10 @@ var king_caught_today: int = 0
 var king_day_id: String = ""
 var king_cd_until: float = 0.0
 var king_badge_owned: bool = false
-## 魚王的憐憫：有效拋竿累積，滿條後最遠距離拋竿必出魚王。
+## 魚王的憐憫：純背景累積（命中才 +1），滿條後任意有效拋竿必出魚王。
 ## 中途自然遇到或釣到魚王都「不重置」，只有保底觸發才歸零。
-var king_mercy_shots: int = 12
-var king_mercy_min_distance: float = 0.82
+var king_mercy_shots: int = 100
+var king_mercy_min_distance: float = 0.0
 var king_pity: int = 0
 
 # --- 稀有度（距離權重）------------------------------------------------------
@@ -1003,19 +1005,21 @@ func king_mercy_ready() -> bool:
 	return king_pity >= king_mercy_shots
 
 
-## 有效拋竿：未滿條就累積（釣到魚王也不重置）；滿條時僅「最遠距離」拋竿
-## 才觸發保底。當日額度用完則保留滿條，等隔日再觸發。
-func _mercy_note_throw(from_pos: Vector2, target_pos: Vector2) -> void:
-	if not king_mercy_ready():
-		king_pity = mini(king_mercy_shots, king_pity + 1)
-		king_mercy_changed.emit(king_pity, king_mercy_shots)
-		if _gm != null:
-			_gm.call("mark_dirty")
+## 命中累積：只有拋投實際命中至少 1 條魚才呼叫（空拋不加）。
+## 已滿條就不再累加，等觸發。
+func _mercy_accumulate_hit() -> void:
+	if king_mercy_ready():
 		return
+	king_pity = mini(king_mercy_shots, king_pity + 1)
+	king_mercy_changed.emit(king_pity, king_mercy_shots)
+	if _gm != null:
+		_gm.call("mark_dirty")
 
-	var diag := maxf(1.0, Vector2(field_size.x, field_size.y).length())
-	var dist_norm := clampf(from_pos.distance_to(target_pos) / diag, 0.0, 1.0)
-	if dist_norm < king_mercy_min_distance:
+
+## 有效拋竿：滿條時不看距離門檻，任意拋竿直接觸發保底。
+## 當日額度用完則保留滿條，等隔日再觸發。
+func _mercy_note_throw(_from_pos: Vector2, _target_pos: Vector2) -> void:
+	if not king_mercy_ready():
 		return
 	if king_daily_left() <= 0:
 		return
@@ -1026,6 +1030,7 @@ func _mercy_note_throw(from_pos: Vector2, target_pos: Vector2) -> void:
 		return
 	king_pity = 0
 	king_mercy_changed.emit(king_pity, king_mercy_shots)
+	king_mercy_cutscene.emit()
 	if _gm != null:
 		_gm.call("mark_dirty")
 
@@ -1561,6 +1566,7 @@ func _move_projectiles(delta: float) -> void:
 		if not hit.is_empty():
 			if str(proj["kind"]) == "spear":
 				_resolve_catch(hit, 1.0, proj["pos"] as Vector2)
+				_mercy_accumulate_hit()
 				_charge_fever()
 			else:
 				# 網子碰到第一隻魚 → 以「那隻魚」為圓心張網，整圈撈。
@@ -1608,6 +1614,8 @@ func _explode_net(center: Vector2, radius: float) -> Dictionary:
 	# 每條魚各自飄一個小分數，再加一個「整網合計」；只飄單魚的話，
 	# 一網八條會疊在同一點看不出總共賺多少。
 	net_resolved.emit(center, radius, caught.size(), total)
+	if caught.size() > 0:
+		_mercy_accumulate_hit()
 	_track_net_achievement(caught.size())
 	return {"caught": caught.size(), "gained": gained_total, "score": total}
 
