@@ -1265,17 +1265,34 @@ func _remaining_absolute_room(stat_key: String, current: float) -> float:
 # 資源 / 外觀操作
 # ============================================================================
 
+## 釣魚額外獎勵：稀有魚掉的跨系統素材與愛心幣，不受 producers 白名單限制。
+const FISHING_BONUS_RESOURCES: Array[String] = [
+	"heart_coins",
+	"starlight_essence",
+	"moon_gel",
+	"starlight_roe",
+	"abyss_essence",
+	"deep_fish_oil",
+	"golden_scale",
+]
+
+
 ## 帶產地檢查的加資源：系統呼叫這個，越界會被告知而不是默默寫進背包。
 ## source_id 對應 data/resource_rules.json 的 producers key。
 func add_resource_from(source_id: String, resource_key: String, amount: int) -> void:
 	var db := _resource_db()
 	if db != null and not bool(db.call("can_produce", source_id, resource_key)):
-		push_warning("GameManager: %s 不該產出 %s，已忽略 %d。" % [source_id, resource_key, amount])
-		return
+		# 釣魚的魚種獎勵（愛心幣／料理素材／突破精華）一律放行。
+		if not (source_id == "fishing" and FISHING_BONUS_RESOURCES.has(resource_key)):
+			push_warning("GameManager: %s 不該產出 %s，已忽略 %d。" % [source_id, resource_key, amount])
+			return
 	add_resource(resource_key, amount)
 
 
 func add_resource(resource_key: String, amount: int) -> void:
+	if not inventory.has(resource_key) and FISHING_BONUS_RESOURCES.has(resource_key):
+		# 釣魚專屬素材尚未登記在 resources.json，首次取得時直接開欄位。
+		inventory[resource_key] = 0
 	if not inventory.has(resource_key):
 		# 舊存檔／舊資料可能還在用已廢除的 key（stage_drops）。
 		# 先試著用遷移表換成新資源，不行才警告並丟棄。

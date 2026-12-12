@@ -102,6 +102,11 @@ func _refresh_species() -> void:
 	]
 
 
+## species_discovered 等子系統訊號帶 3 個參數，這裡全部吞掉，只做刷新。
+func _on_system_event(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
+	refresh()
+
+
 func _on_collect_auto() -> void:
 	if _fishing == null:
 		return
