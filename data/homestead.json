@@ -1,242 +1,242 @@
 {
-  "_comment": "農莊（原家園）：8 段時程作物（中心 1 小時效率最高）、農地 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。建築只產農作。",
-  "plots": {
-    "_comment": "農地格數不再跟著建築等級跑：3 格免費，愛心幣可擴到 9 格（價格與料理台共用 data/timers.json）。",
-    "base_unlock": 3,
-    "max": 9
+ "_comment": "農莊（原家園）：8 段時程作物（中心 1 小時效率最高）、農地 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。建築只產農作。",
+ "plots": {
+  "_comment": "農地擴充：前 3 格免費；第 4~9 格（3x3）吃金幣漸進；第 10~16 格（4x4）吃愛心幣漸進。實際價格見 HomesteadSystem.GOLD_PLOT_COSTS / HEART_PLOT_COSTS。",
+  "base_unlock": 3,
+  "max": 16
+ },
+ "crops": [
+  {
+   "id": "wheat",
+   "name": "小麥",
+   "unlock_level": 1,
+   "tier": "t5m",
+   "seed_cost": {
+    "gold": 18
+   },
+   "yield": {
+    "crops": 5
+   },
+   "_comment": "5 分鐘段的練功作物：金幣換農作，效率最低但不用等。",
+   "grow_minutes": 5,
+   "seed_id": "seed_wheat"
   },
-  "crops": [
-    {
-      "id": "wheat",
-      "name": "小麥",
-      "unlock_level": 1,
-      "tier": "t5m",
-      "seed_cost": {
-        "gold": 18
-      },
-      "yield": {
-        "crops": 5
-      },
-      "_comment": "5 分鐘段的練功作物：金幣換農作，效率最低但不用等。",
-      "grow_minutes": 5,
-      "seed_id": "seed_wheat"
-    },
-    {
-      "id": "carrot",
-      "name": "胡蘿蔔",
-      "unlock_level": 1,
-      "tier": "t15m",
-      "seed_cost": {
-        "gold": 40
-      },
-      "yield": {
-        "crops": 16
-      },
-      "grow_minutes": 15,
-      "seed_id": "seed_carrot"
-    },
-    {
-      "id": "berry",
-      "name": "莓果",
-      "unlock_level": 2,
-      "tier": "t30m",
-      "seed_cost": {
-        "gold": 70
-      },
-      "yield": {
-        "crops": 40
-      },
-      "grow_minutes": 30,
-      "seed_id": "seed_berry"
-    },
-    {
-      "id": "pumpkin",
-      "name": "南瓜",
-      "unlock_level": 3,
-      "tier": "t1h",
-      "seed_cost": {
-        "gold": 130
-      },
-      "yield": {
-        "crops": 100
-      },
-      "_comment": "1 小時＝效率 100%，是整條曲線的中心；想穩穩賺就種這個。",
-      "grow_minutes": 60,
-      "seed_id": "seed_pumpkin"
-    },
-    {
-      "id": "golden_melon",
-      "name": "黃金瓜",
-      "unlock_level": 5,
-      "tier": "t2h",
-      "seed_cost": {
-        "gold": 240
-      },
-      "yield": {
-        "crops": 250
-      },
-      "grow_minutes": 120,
-      "seed_id": "seed_golden_melon"
-    },
-    {
-      "id": "starfruit",
-      "name": "星星果",
-      "unlock_level": 7,
-      "tier": "t4h",
-      "seed_cost": {
-        "gold": 420
-      },
-      "yield": {
-        "crops": 560
-      },
-      "grow_minutes": 240,
-      "seed_id": "seed_starfruit"
-    },
-    {
-      "id": "moonflower",
-      "name": "月光花",
-      "unlock_level": 9,
-      "tier": "t8h",
-      "seed_cost": {
-        "gold": 700
-      },
-      "yield": {
-        "crops": 1200
-      },
-      "grow_minutes": 480,
-      "seed_id": "seed_moonflower"
-    },
-    {
-      "id": "world_tree_fruit",
-      "name": "世界樹之果",
-      "unlock_level": 11,
-      "tier": "t12h",
-      "seed_cost": {
-        "gold": 1100
-      },
-      "yield": {
-        "crops": 2400
-      },
-      "_comment": "最高階：12 小時，效率 81% 但總量接近 1 小時的 9.7 倍。",
-      "grow_minutes": 720,
-      "seed_id": "seed_world_tree_fruit"
-    }
-  ],
-  "buildings": [
-    {
-      "id": "well",
-      "name": "水井",
-      "unlock_level": 1,
-      "base_cost": {
-        "gold": 150,
-        "crops": 20
-      },
-      "cost_growth": 1.55,
-      "max_level": 10,
-      "per_hour": {
-        "crops": 8
-      },
-      "_comment": "每小時產出，離線也累積（上限見 collect_cap_hours）。"
-    },
-    {
-      "id": "granary",
-      "name": "穀倉",
-      "unlock_level": 1,
-      "base_cost": {
-        "gold": 220,
-        "crops": 30
-      },
-      "cost_growth": 1.6,
-      "max_level": 10,
-      "per_hour": {
-        "crops": 6
-      },
-      "_comment": "穀倉只產農作物：家園不產礦石（礦石只在礦場）。"
-    },
-    {
-      "id": "greenhouse",
-      "name": "溫室",
-      "unlock_level": 2,
-      "base_cost": {
-        "gold": 400,
-        "crops": 25
-      },
-      "cost_growth": 1.65,
-      "max_level": 8,
-      "per_hour": {
-        "crops": 5
-      },
-      "_comment": "溫室只產農作物：魚獲只在出海產出。"
-    },
-    {
-      "id": "market",
-      "name": "市集",
-      "unlock_level": 3,
-      "base_cost": {
-        "gold": 800,
-        "crops": 60
-      },
-      "cost_growth": 1.7,
-      "max_level": 8,
-      "per_hour": {},
-      "sell_bonus_per_level": 0.05,
-      "_comment": "市集本身不產資源，它是把農作／魚／礦石／肉賣成金幣的地方；每升一級賣價 +5%。"
-    },
-    {
-      "id": "training_ground",
-      "name": "訓練場",
-      "unlock_level": 2,
-      "base_cost": {
-        "gold": 600,
-        "crops": 50
-      },
-      "cost_growth": 1.65,
-      "max_level": 10,
-      "per_hour": {},
-      "_comment": "訓練場不產資源，提供 atk 百分比永久加成（見 data/progression.json）。"
-    }
-  ],
-  "collect": {
-    "_comment": "被動產出最多累積幾小時，避免離線一週回來爆量。",
-    "cap_hours": 12
+  {
+   "id": "carrot",
+   "name": "胡蘿蔔",
+   "unlock_level": 1,
+   "tier": "t15m",
+   "seed_cost": {
+    "gold": 40
+   },
+   "yield": {
+    "crops": 16
+   },
+   "grow_minutes": 15,
+   "seed_id": "seed_carrot"
   },
-  "auto": {
-    "_comment": "自動耕種：佃農等級決定自動播種/收成的間隔；只種已解鎖作物，收成直接進背包。離線只結算建築產出＋自動耕種的作物。",
-    "enabled": true,
-    "cap_hours": 8,
-    "farmer": {
-      "base_level": 1,
-      "max_level": 15,
-      "base_interval_seconds": 420,
-      "interval_decay": 0.93,
-      "min_interval_seconds": 90,
-      "base_upgrade_cost": {
-        "gold": 240,
-        "crops": 30,
-        "ore": 10
-      },
-      "cost_growth": 1.55,
-      "_plot_comment": "佃農自動耕作的額外虛擬農地數（不佔玩家手動農地）。",
-      "virtual_plots": 3
-    }
+  {
+   "id": "berry",
+   "name": "莓果",
+   "unlock_level": 2,
+   "tier": "t30m",
+   "seed_cost": {
+    "gold": 70
+   },
+   "yield": {
+    "crops": 40
+   },
+   "grow_minutes": 30,
+   "seed_id": "seed_berry"
   },
-  "crop_levels": {
-    "_comment": "作物等級：只吃『該作物收成（crops）＋金幣』，不碰跨系統素材。每級基礎產量 +10%；每 5 級提升收成時稀有變異物的伴生機率。",
-    "max_level": 20,
-    "yield_percent_per_level": 0.1,
-    "rare_node_every": 5,
-    "rare_bonus_per_node": 0.05,
-    "_rare_comment": "每 5 級 +5 個百分點的稀有伴生機率（加在 data/rare_drops.json 的 homestead chance 上）。",
-    "cost_growth": 1.32,
-    "base_cost_gold": 3.0,
-    "base_cost_crops": 1.6,
-    "_cost_comment": "升到等級 N 的價格 = 該作物基礎收成 × 係數 × cost_growth^(N-1)；只花金幣與農作。"
+  {
+   "id": "pumpkin",
+   "name": "南瓜",
+   "unlock_level": 3,
+   "tier": "t1h",
+   "seed_cost": {
+    "gold": 130
+   },
+   "yield": {
+    "crops": 100
+   },
+   "_comment": "1 小時＝效率 100%，是整條曲線的中心；想穩穩賺就種這個。",
+   "grow_minutes": 60,
+   "seed_id": "seed_pumpkin"
   },
-  "seed_shop": {
-    "_comment": "種子商店：金幣直購價＝作物成熟產值換算（約 1.1 倍種子成本）。exchange_in/out＝低換高（3 換 1）；exchange_down_out＝高換低（1 換 2，保留 1 個折損防刷）。",
-    "gold_price_mult": 1.1,
-    "exchange_in": 3,
-    "exchange_out": 1,
-    "exchange_down_out": 2
+  {
+   "id": "golden_melon",
+   "name": "黃金瓜",
+   "unlock_level": 5,
+   "tier": "t2h",
+   "seed_cost": {
+    "gold": 240
+   },
+   "yield": {
+    "crops": 250
+   },
+   "grow_minutes": 120,
+   "seed_id": "seed_golden_melon"
+  },
+  {
+   "id": "starfruit",
+   "name": "星星果",
+   "unlock_level": 7,
+   "tier": "t4h",
+   "seed_cost": {
+    "gold": 420
+   },
+   "yield": {
+    "crops": 560
+   },
+   "grow_minutes": 240,
+   "seed_id": "seed_starfruit"
+  },
+  {
+   "id": "moonflower",
+   "name": "月光花",
+   "unlock_level": 9,
+   "tier": "t8h",
+   "seed_cost": {
+    "gold": 700
+   },
+   "yield": {
+    "crops": 1200
+   },
+   "grow_minutes": 480,
+   "seed_id": "seed_moonflower"
+  },
+  {
+   "id": "world_tree_fruit",
+   "name": "世界樹之果",
+   "unlock_level": 11,
+   "tier": "t12h",
+   "seed_cost": {
+    "gold": 1100
+   },
+   "yield": {
+    "crops": 2400
+   },
+   "_comment": "最高階：12 小時，效率 81% 但總量接近 1 小時的 9.7 倍。",
+   "grow_minutes": 720,
+   "seed_id": "seed_world_tree_fruit"
   }
+ ],
+ "buildings": [
+  {
+   "id": "well",
+   "name": "水井",
+   "unlock_level": 1,
+   "base_cost": {
+    "gold": 150,
+    "crops": 20
+   },
+   "cost_growth": 1.55,
+   "max_level": 10,
+   "per_hour": {
+    "crops": 8
+   },
+   "_comment": "每小時產出，離線也累積（上限見 collect_cap_hours）。"
+  },
+  {
+   "id": "granary",
+   "name": "穀倉",
+   "unlock_level": 1,
+   "base_cost": {
+    "gold": 220,
+    "crops": 30
+   },
+   "cost_growth": 1.6,
+   "max_level": 10,
+   "per_hour": {
+    "crops": 6
+   },
+   "_comment": "穀倉只產農作物：家園不產礦石（礦石只在礦場）。"
+  },
+  {
+   "id": "greenhouse",
+   "name": "溫室",
+   "unlock_level": 2,
+   "base_cost": {
+    "gold": 400,
+    "crops": 25
+   },
+   "cost_growth": 1.65,
+   "max_level": 8,
+   "per_hour": {
+    "crops": 5
+   },
+   "_comment": "溫室只產農作物：魚獲只在出海產出。"
+  },
+  {
+   "id": "market",
+   "name": "市集",
+   "unlock_level": 3,
+   "base_cost": {
+    "gold": 800,
+    "crops": 60
+   },
+   "cost_growth": 1.7,
+   "max_level": 8,
+   "per_hour": {},
+   "sell_bonus_per_level": 0.05,
+   "_comment": "市集本身不產資源，它是把農作／魚／礦石／肉賣成金幣的地方；每升一級賣價 +5%。"
+  },
+  {
+   "id": "training_ground",
+   "name": "訓練場",
+   "unlock_level": 2,
+   "base_cost": {
+    "gold": 600,
+    "crops": 50
+   },
+   "cost_growth": 1.65,
+   "max_level": 10,
+   "per_hour": {},
+   "_comment": "訓練場不產資源，提供 atk 百分比永久加成（見 data/progression.json）。"
+  }
+ ],
+ "collect": {
+  "_comment": "被動產出最多累積幾小時，避免離線一週回來爆量。",
+  "cap_hours": 12
+ },
+ "auto": {
+  "_comment": "自動耕種：佃農等級決定自動播種/收成的間隔；只種已解鎖作物，收成直接進背包。離線只結算建築產出＋自動耕種的作物。",
+  "enabled": true,
+  "cap_hours": 8,
+  "farmer": {
+   "base_level": 1,
+   "max_level": 15,
+   "base_interval_seconds": 420,
+   "interval_decay": 0.93,
+   "min_interval_seconds": 90,
+   "base_upgrade_cost": {
+    "gold": 240,
+    "crops": 30,
+    "ore": 10
+   },
+   "cost_growth": 1.55,
+   "_plot_comment": "佃農自動耕作的額外虛擬農地數（不佔玩家手動農地）。",
+   "virtual_plots": 3
+  }
+ },
+ "crop_levels": {
+  "_comment": "作物等級：只吃『該作物收成（crops）＋金幣』，不碰跨系統素材。每級基礎產量 +10%；每 5 級提升收成時稀有變異物的伴生機率。",
+  "max_level": 20,
+  "yield_percent_per_level": 0.1,
+  "rare_node_every": 5,
+  "rare_bonus_per_node": 0.02,
+  "_rare_comment": "每 5 級 +2 個百分點，滿級 20 級共 4 節點 = +8%（加進變異率，總上限 40%）。",
+  "cost_growth": 1.32,
+  "base_cost_gold": 3.0,
+  "base_cost_crops": 1.6,
+  "_cost_comment": "升到等級 N 的價格 = 該作物基礎收成 × 係數 × cost_growth^(N-1)；只花金幣與農作。"
+ },
+ "seed_shop": {
+  "_comment": "種子商店：金幣直購價＝作物成熟產值換算（約 1.1 倍種子成本）。exchange_in/out＝低換高（3 換 1）；exchange_down_out＝高換低（1 換 2，保留 1 個折損防刷）。",
+  "gold_price_mult": 1.1,
+  "exchange_in": 3,
+  "exchange_out": 1,
+  "exchange_down_out": 2
+ }
 }

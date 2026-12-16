@@ -241,7 +241,10 @@ DISPLAY=:99 $GODOT --path <tmp> --rendering-driver opengl3 --resolution 1080x192
 
 - 跨系統稀有掉落：`data/rare_drops.json` ＋ Autoload `RareDropTable`（roll / ids_for / special_cells）。
   八種稀有物在 `resources.json`（`show_in_bar:false`、`sell_price:0`），`resource_rules.json` producers 已開放。
-- 作物等級（`homestead.json` → `crop_levels`）：只吃 crops＋gold，每級 +10% 產量，每 5 級 +5% 稀有伴生。
+- 作物等級（`homestead.json` → `crop_levels`）：只吃 crops＋gold，每級 +10% 產量，每 5 級 +2% 變異率（滿級 +8%）。
+- 家園平衡定案：農地 3 免費 → 4~9 金幣（500/1500/4000/10000/25000/60000）→ 10~16 愛心幣（40/60/90/130/180/250/350）；
+  變異總上限 40%（基礎 2%＋變異研究社 15 級 +18%＋異作交配 +12%＋等級節點 +8%）；
+  地力衰減 100/70/40/15%，自然成熟回滿、每 30 分鐘回 1 層；變異精華 `mutation_essence` 與分場地圖鑑。
 - 配方等級（`recipes.json` → `recipe_levels`）：masteries 陣列自動升級，breakthroughs 每 5 級吃稀有物＋金幣；
   每級屬性／體型經驗 +6%（`get_recipe_mult`）。
 - 體型成長：`SlimeLevelSystem.get_body_scale()` = 1.0 + 0.6×等級進度 + 0.2×餵食進度（上限 1.8）；

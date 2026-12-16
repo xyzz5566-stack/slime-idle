@@ -1,15 +1,18 @@
 extends Node
 
 ## ============================================================================
-## HomesteadSystem.gd — 家園（資料層）
+## HomesteadSystem.gd — 家園（資料層：定案平衡版）
 ## 建議 Autoload 名稱：HomesteadSystem（必須排在 GameManager 之後）
 ##
-## 兩套獨立機制：
+## 核心機制：
 ##   1. 建築被動產出 —— 每棟建築有等級，每小時產資源，最多累積 cap_hours。
-##   2. 農地種植 —— 每格種一種作物，成熟後收成。
-##
-## 家園等級（homestead_level）由「建築總等級」推算，解鎖更多農地與作物。
-## 不含 UI。所有數值來自 res://data/homestead.json。
+##   2. 農地種植 ——
+##      - 3x3（前 9 格：免費 3 格 + 金幣漸進 6 格）-> 4x4（第 10~16 格：愛心幣漸進 7 格）。
+##      - 相鄰連動：同作連作每鄰 +3% 產量（上限 +12%）；異作交配每種 +3% 變異（上限 +12%）。
+##      - 變異總上限 40%：基礎 2% + 愛心幣變異研究社 15 級（+18%）+ 異作交配（+12%）+ 作物等級節點（+8%）。
+##      - 地力衰減（防狂刷）：連續加速遞減變異率與變異精華（100% -> 70% -> 40% -> 15%），
+##        一般作物與金幣仍給 100%；自然成熟 1 輪立即回滿，或每 30 分鐘恢復 1 層。
+##      - 統一「變異精華」資源與「分場地變異圖鑑」。
 ## ============================================================================
 
 signal homestead_changed()
@@ -24,61 +27,77 @@ signal level_changed(new_level: int)
 signal farmer_changed(level: int, interval_seconds: float)
 signal auto_progress_changed(pending: Dictionary, rate_per_hour: Dictionary)
 signal crop_level_changed(crop_id: String, level: int)
-## 循環播種：自動收成補種或暫停時通知 UI。
 signal plot_cycle_changed(plot_index: int, state: Dictionary)
+signal mutation_discovered(field_id: String, crop_id: String, variant_id: String)
+signal mutation_lab_changed(level: int, bonus: float)
 
 const CONFIG_PATH: String = "res://data/homestead.json"
 const SAVE_SECTION_ID: String = "homestead"
+const MUTATION_ESSENCE_ID: String = "mutation_essence"
+const DEFAULT_FIELD_ID: String = "default_farm"
 
 ## 農地格狀態
 const PLOT_EMPTY: int = 0
 const PLOT_GROWING: int = 1
 const PLOT_READY: int = 2
 
-## 農地格數：3 格免費，愛心幣可擴到 9 格（價格與料理台共用 data/timers.json）。
+## 農地擴充階梯：前 3 格免費；第 4~9 格（3x3）吃金幣；第 10~16 格（4x4）吃愛心幣
+const GOLD_PLOT_COSTS: Array[int] = [500, 1500, 4000, 10000, 25000, 60000]
+const HEART_PLOT_COSTS: Array[int] = [40, 60, 90, 130, 180, 250, 350]
+
 var plot_base_unlock: int = 3
-var plot_max: int = 9
-## 已購買的擴充格數（存檔）。
+var plot_max: int = 16
 var plot_bought: int = 0
-## 歷史累計收成次數（成就數字，看得到自己玩多久）。
 var harvest_total: int = 0
-## 曾經收成過的作物 id（圖鑑永久解鎖用，只增不減）。
 var harvested_crops: Array[String] = []
-## 曾經種下過的作物 id（圖鑑「種子」分頁用；只增不減）。
-## 與 harvested_crops 分開：玩家可能種了卻還沒收成，圖鑑也該記得。
 var planted_seeds: Array[String] = []
 
+## --- 變異機率與愛心幣變異研究社（硬上限 40%）------------------------------
+const BASE_MUTATION_CHANCE: float = 0.02       ## 基礎 2%
+const MUTATION_HARD_CAP: float = 0.40          ## 總變異硬上限 40%
+const ADJ_CROSS_MUTATION_BONUS: float = 0.03   ## 異作交配：每種不同鄰居 +3%（4 鄰上限 +12%）
+const ADJ_MONO_YIELD_BONUS: float = 0.03       ## 同作連作：每格相同鄰居 +3%（4 鄰上限 +12%）
+
+var mutation_lab_level: int = 0                ## 0 ~ 15 級
+const MUTATION_LAB_MAX_LEVEL: int = 15
+const MUTATION_LAB_BONUS_PER_LEVEL: float = 0.012  ## 每級 +1.2%，15 級滿 +18%
+const MUTATION_LAB_BASE_COST: int = 40
+const MUTATION_LAB_COST_GROWTH: float = 1.32
+
+## --- 地力衰減系統（連續加速防狂刷）----------------------------------------
+const FERTILITY_TABLE: Array[float] = [1.0, 0.70, 0.40, 0.15]
+const FERTILITY_RECOVER_SECONDS: float = 1800.0  ## 每 30 分鐘自然恢復 1 層
+
+var current_field_id: String = DEFAULT_FIELD_ID
+## field_id -> { crop_id -> { "count": int, "first_ts": float, "variant_name": String } }
+var mutation_codex: Dictionary = {}
+
 ## --- 作物等級（自給自足升級）--------------------------------------------
-## 只吃「該作物本身的收成」＋金幣，不碰跨系統素材。
-## 每級基礎產量 +10%；每 5 級提高稀有變異物的伴生機率。
-var crop_levels: Dictionary = {}            ## crop_id -> level（1 起算）
+var crop_levels: Dictionary = {}
 var crop_max_level: int = 20
 var crop_yield_per_level: float = 0.10
 var crop_rare_node_every: int = 5
-var crop_rare_bonus_per_node: float = 0.05
+var crop_rare_bonus_per_node: float = 0.02     ## 每 5 級 +2%，滿級 20 級共 4 節點 = +8%
 var crop_cost_growth: float = 1.32
 var crop_base_cost_gold: float = 3.0
 var crop_base_cost_crops: float = 1.6
 
-var crops: Array[Dictionary] = []           ## 依 JSON 順序
-var crop_by_id: Dictionary = {}             ## id -> Dictionary
+var crops: Array[Dictionary] = []
+var crop_by_id: Dictionary = {}
 
-## 種子商店（data/homestead.json 的 seed_shop 區塊）。
-## 種子本身是資源 id（seed_<crop_id>），種植時先扣種子、沒有才扣金幣。
 var seed_gold_price_mult: float = 1.1
 var seed_exchange_in: int = 3
 var seed_exchange_out: int = 1
-## 高階換低階：1 個高階換 2 個低階（保留 1 個折損，避免來回兌換刷種子）。
 var seed_exchange_down_out: int = 2
-var buildings: Array[Dictionary] = []       ## 定義
-var building_by_id: Dictionary = {}         ## id -> 定義
+var buildings: Array[Dictionary] = []
+var building_by_id: Dictionary = {}
 var collect_cap_hours: float = 12.0
 
-## 單塊農田「循環播種」永久解鎖價（愛心幣）。
 const CYCLE_UNLOCK_COST: int = 50
 
-var plots: Array[Dictionary] = []           ## {crop_id, ready_at, cycle, cycle_unlocked, cycle_paused}
-var building_levels: Dictionary = {}        ## id -> level
+## plots[i] = { crop_id, ready_at, notified, cycle, cycle_unlocked, cycle_paused, rush_streak, last_rush_ts }
+var plots: Array[Dictionary] = []
+var building_levels: Dictionary = {}
 var last_collect_ts: float = 0.0
 
 ## --- 自動耕種（佃農）------------------------------------------------------
@@ -120,6 +139,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_tick_fertility_recovery()
 	_check_crops_ready()
 
 
@@ -135,9 +155,8 @@ func _load_config() -> void:
 		push_warning("HomesteadSystem: 找不到 %s，使用預設值。" % CONFIG_PATH)
 		return
 
-	var p: Dictionary = _dict(cfg, "plots")
-	plot_base_unlock = maxi(1, int(_num(p, "base_unlock", 3)))
-	plot_max = maxi(plot_base_unlock, int(_num(p, "max", 9)))
+	plot_base_unlock = 3
+	plot_max = 16
 
 	crops.clear()
 	crop_by_id.clear()
@@ -147,7 +166,6 @@ func _load_config() -> void:
 			if typeof(item) != TYPE_DICTIONARY:
 				continue
 			var c: Dictionary = item as Dictionary
-			# 時程：作物只寫 tier（例如 t1h），分鐘數與效率由 TimerData 決定。
 			var grow_minutes := _num(c, "grow_minutes", 0.0)
 			var tier_id := str(c.get("tier", ""))
 			if not tier_id.is_empty():
@@ -207,7 +225,6 @@ func _load_config() -> void:
 	_load_auto_config(cfg)
 
 
-## 作物等級參數（data/homestead.json 的 crop_levels 區塊）。
 func _load_crop_level_config(cfg: Dictionary) -> void:
 	var c: Dictionary = _dict(cfg, "crop_levels")
 	if c.is_empty():
@@ -215,7 +232,6 @@ func _load_crop_level_config(cfg: Dictionary) -> void:
 	crop_max_level = maxi(1, int(_num(c, "max_level", float(crop_max_level))))
 	crop_yield_per_level = maxf(0.0, _num(c, "yield_percent_per_level", crop_yield_per_level))
 	crop_rare_node_every = maxi(1, int(_num(c, "rare_node_every", float(crop_rare_node_every))))
-	crop_rare_bonus_per_node = maxf(0.0, _num(c, "rare_bonus_per_node", crop_rare_bonus_per_node))
 	crop_cost_growth = maxf(1.01, _num(c, "cost_growth", crop_cost_growth))
 	crop_base_cost_gold = maxf(0.0, _num(c, "base_cost_gold", crop_base_cost_gold))
 	crop_base_cost_crops = maxf(0.0, _num(c, "base_cost_crops", crop_base_cost_crops))
@@ -251,7 +267,6 @@ func _build_default_state() -> void:
 		if not building_levels.has(str(b["id"])):
 			building_levels[str(b["id"])] = 1 if str(b["id"]) == "well" else 0
 
-	# 農地：至少 1 格（well 起始就有 1 級，家園等級 = 1 + 其他建築）
 	var target := get_plot_count()
 	while plots.size() < target:
 		plots.append(_empty_plot())
@@ -260,10 +275,253 @@ func _build_default_state() -> void:
 
 
 # ============================================================================
-# 等級 / 農地數量
+# 3x3 / 4x4 格網、相鄰連動、愛心幣變異研究社與地力衰減
 # ============================================================================
 
-## 家園等級 = 1 + 所有建築等級總和（不含初始贈送的水井 1 級）。
+## 目前農地格網邊長：<=9 格為 3x3（9 格盤面），>9 格起換成 4x4（16 格盤面）。
+## 注意：9 格剛好塞滿 3x3，所以要到第 10 格才換盤面（規格寫 >=9，這裡修正為 >9）。
+func get_grid_dimension() -> int:
+	return 4 if get_plot_count() > 9 else 3
+
+
+## 查詢指定格子（0~15）的擴充資訊：{ currency: "gold"|"heart_coins"|"free", cost: int, is_first_heart: bool }
+func get_slot_unlock_info(index: int) -> Dictionary:
+	if index < plot_base_unlock:
+		return {"currency": "free", "cost": 0, "is_first_heart": false}
+	if index < 9:
+		var g_idx := index - plot_base_unlock
+		var cost := GOLD_PLOT_COSTS[clampi(g_idx, 0, GOLD_PLOT_COSTS.size() - 1)]
+		return {"currency": "gold", "cost": cost, "is_first_heart": false}
+	var h_idx := index - 9
+	var h_cost := HEART_PLOT_COSTS[clampi(h_idx, 0, HEART_PLOT_COSTS.size() - 1)]
+	return {"currency": "heart_coins", "cost": h_cost, "is_first_heart": index == 9}
+
+
+## 取得指定格子「上下左右」相鄰格子索引（只含已解鎖範圍內的格子）。
+func get_adjacent_indices(index: int) -> Array[int]:
+	var out: Array[int] = []
+	var count := get_plot_count()
+	if index < 0 or index >= count:
+		return out
+	var dim := get_grid_dimension()
+	var row := index / dim
+	var col := index % dim
+	var dirs: Array[Vector2i] = [
+		Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)
+	]
+	for d: Vector2i in dirs:
+		var nr := row + d.y
+		var nc := col + d.x
+		if nr < 0 or nr >= dim or nc < 0 or nc >= dim:
+			continue
+		var n_idx := nr * dim + nc
+		if n_idx >= 0 and n_idx < count:
+			out.append(n_idx)
+	return out
+
+
+## 計算該格相鄰連動：
+## - 同作連作：每鄰 +3% 產量（4 鄰上限 +12%）
+## - 異作交配：每種 +3% 變異（4 鄰上限 +12%）
+func get_plot_adjacency_info(index: int) -> Dictionary:
+	var result := {
+		"same_count": 0,
+		"diff_species": 0,
+		"yield_bonus": 0.0,
+		"mutation_bonus": 0.0,
+		"short_tag": "",
+	}
+	if index < 0 or index >= plots.size():
+		return result
+	var crop_id := str(plots[index].get("crop_id", ""))
+	if crop_id.is_empty():
+		return result
+
+	var same := 0
+	var diff_set: Dictionary = {}
+	for adj_idx: int in get_adjacent_indices(index):
+		if adj_idx >= plots.size():
+			continue
+		var adj_crop := str(plots[adj_idx].get("crop_id", ""))
+		if adj_crop.is_empty():
+			continue
+		if adj_crop == crop_id:
+			same += 1
+		else:
+			diff_set[adj_crop] = true
+
+	var diff_count := diff_set.size()
+	var y_bonus := float(same) * ADJ_MONO_YIELD_BONUS
+	var m_bonus := float(diff_count) * ADJ_CROSS_MUTATION_BONUS
+	result["same_count"] = same
+	result["diff_species"] = diff_count
+	result["yield_bonus"] = y_bonus
+	result["mutation_bonus"] = m_bonus
+
+	var tags: Array[String] = []
+	if same > 0:
+		tags.append("產+%d%%" % int(round(y_bonus * 100.0)))
+	if diff_count > 0:
+		tags.append("變+%d%%" % int(round(m_bonus * 100.0)))
+	result["short_tag"] = " ".join(tags)
+	return result
+
+
+## 愛心幣變異研究社（15 級，每級 +1.2%，滿級 +18%）
+func get_mutation_lab_level() -> int:
+	return clampi(mutation_lab_level, 0, MUTATION_LAB_MAX_LEVEL)
+
+
+func get_mutation_lab_bonus() -> float:
+	return float(get_mutation_lab_level()) * MUTATION_LAB_BONUS_PER_LEVEL
+
+
+func get_mutation_lab_upgrade_cost() -> int:
+	if mutation_lab_level >= MUTATION_LAB_MAX_LEVEL:
+		return -1
+	var raw := float(MUTATION_LAB_BASE_COST) * pow(MUTATION_LAB_COST_GROWTH, float(mutation_lab_level))
+	return maxi(5, int(round(raw / 5.0)) * 5)
+
+
+func can_upgrade_mutation_lab() -> Dictionary:
+	var cost := get_mutation_lab_upgrade_cost()
+	if cost < 0:
+		return {"ok": false, "reason": "研究社已滿級"}
+	if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": cost})):
+		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func upgrade_mutation_lab() -> Dictionary:
+	var check := can_upgrade_mutation_lab()
+	if not bool(check.get("ok", false)):
+		return check
+	var cost := int(check.get("cost", 0))
+	if not bool(_gm.call("spend_resource", "heart_coins", cost)):
+		return {"ok": false, "reason": "愛心幣不足"}
+	mutation_lab_level += 1
+	_gm.call("mark_dirty")
+	mutation_lab_changed.emit(mutation_lab_level, get_mutation_lab_bonus())
+	homestead_changed.emit()
+	return {"ok": true, "level": mutation_lab_level, "bonus": get_mutation_lab_bonus()}
+
+
+## 地力衰減：連續加速次數 streak -> 倍率（1.0 -> 0.70 -> 0.40 -> 0.15）
+func get_plot_fertility_mult(index: int) -> float:
+	if index < 0 or index >= plots.size():
+		return 1.0
+	var streak := clampi(int(plots[index].get("rush_streak", 0)), 0, FERTILITY_TABLE.size() - 1)
+	return FERTILITY_TABLE[streak]
+
+
+## 預測若再加速 1 次後的地力倍率
+func get_plot_next_rush_fertility_mult(index: int) -> float:
+	if index < 0 or index >= plots.size():
+		return 1.0
+	var next_streak := clampi(int(plots[index].get("rush_streak", 0)) + 1, 0, FERTILITY_TABLE.size() - 1)
+	return FERTILITY_TABLE[next_streak]
+
+
+func _tick_fertility_recovery() -> void:
+	var now := _now()
+	var changed := false
+	for i in range(plots.size()):
+		var p: Dictionary = plots[i]
+		var streak := int(p.get("rush_streak", 0))
+		if streak <= 0:
+			continue
+		var last_ts := float(p.get("last_rush_ts", 0.0))
+		if last_ts <= 0.0:
+			p["last_rush_ts"] = now
+			continue
+		var elapsed := now - last_ts
+		if elapsed >= FERTILITY_RECOVER_SECONDS:
+			var recover_steps := int(floor(elapsed / FERTILITY_RECOVER_SECONDS))
+			p["rush_streak"] = maxi(0, streak - recover_steps)
+			p["last_rush_ts"] = now if int(p["rush_streak"]) > 0 else 0.0
+			changed = true
+	if changed:
+		crops_changed.emit()
+
+
+## 取得該格完整變異機率拆解（硬上限 40%，再乘以地力倍率）：
+## 回傳 { base, lab, adj, level, raw_total, capped_total, fertility, final_chance }
+func get_plot_mutation_breakdown(index: int, crop_id: String = "") -> Dictionary:
+	var cid := crop_id
+	if cid.is_empty() and index >= 0 and index < plots.size():
+		cid = str(plots[index].get("crop_id", ""))
+	var base := BASE_MUTATION_CHANCE
+	var lab := get_mutation_lab_bonus()
+	var adj_info := get_plot_adjacency_info(index)
+	var adj := float(adj_info.get("mutation_bonus", 0.0))
+	var lv_bonus := get_crop_rare_bonus(cid) if not cid.is_empty() else 0.0
+	var raw_total := base + lab + adj + lv_bonus
+	var capped := minf(MUTATION_HARD_CAP, raw_total)
+	var fertility := get_plot_fertility_mult(index)
+	var final_chance := capped * fertility
+	return {
+		"base": base,
+		"lab": lab,
+		"adj": adj,
+		"level": lv_bonus,
+		"raw_total": raw_total,
+		"capped_total": capped,
+		"fertility": fertility,
+		"final_chance": final_chance,
+	}
+
+
+## UI 用：該格目前的實際變異率（0~0.40）。
+func get_plot_mutation_chance(index: int) -> float:
+	return float(get_plot_mutation_breakdown(index).get("final_chance", 0.0))
+
+
+func set_current_field(field_id: String) -> void:
+	var clean := field_id.strip_edges()
+	if clean.is_empty():
+		clean = DEFAULT_FIELD_ID
+	if current_field_id == clean:
+		return
+	current_field_id = clean
+	if _gm != null:
+		_gm.call("mark_dirty")
+	homestead_changed.emit()
+
+
+func get_mutation_codex(field_id: String = "") -> Dictionary:
+	var fid := field_id if not field_id.is_empty() else current_field_id
+	return (mutation_codex.get(fid, {}) as Dictionary).duplicate(true)
+
+
+func get_all_mutation_codex() -> Dictionary:
+	return mutation_codex.duplicate(true)
+
+
+func _record_mutation(field_id: String, crop_id: String) -> Dictionary:
+	var fid := field_id if not field_id.is_empty() else DEFAULT_FIELD_ID
+	if not mutation_codex.has(fid):
+		mutation_codex[fid] = {}
+	var field_book: Dictionary = mutation_codex[fid] as Dictionary
+	var is_new := not field_book.has(crop_id)
+	var entry: Dictionary = field_book.get(crop_id, {}) as Dictionary
+	var count := int(entry.get("count", 0)) + 1
+	var crop_name := str((crop_by_id.get(crop_id, {}) as Dictionary).get("name", crop_id))
+	var variant_name := "變異・%s" % crop_name
+	field_book[crop_id] = {
+		"count": count,
+		"first_ts": float(entry.get("first_ts", _now())),
+		"variant_name": variant_name,
+	}
+	mutation_codex[fid] = field_book
+	if is_new:
+		mutation_discovered.emit(fid, crop_id, "%s:%s" % [fid, crop_id])
+	return {"is_new": is_new, "variant_name": variant_name, "count": count}
+
+
+# ============================================================================
+# 等級 / 農地數量（雙貨幣階梯擴充）
+# ============================================================================
+
 func get_level() -> int:
 	var total := 0
 	for id: Variant in building_levels.keys():
@@ -275,39 +533,53 @@ func get_plot_count() -> int:
 	return clampi(plot_base_unlock + plot_bought, plot_base_unlock, plot_max)
 
 
-## 下一塊農地價格（愛心幣）；已滿回 -1。
+func get_next_plot_unlock() -> Dictionary:
+	var next_idx := get_plot_count()
+	if next_idx >= plot_max:
+		return {"currency": "none", "cost": -1, "is_first_heart": false}
+	return get_slot_unlock_info(next_idx)
+
+
 func get_plot_upgrade_cost() -> int:
-	if get_plot_count() >= plot_max:
-		return -1
-	var td := get_node_or_null("/root/TimerData")
-	if td == null:
-		return -1
-	return int(td.call("next_slot_cost", get_plot_count()))
+	return int(get_next_plot_unlock().get("cost", -1))
+
+
+## 資源價格字典（currency 是變數，不能直接寫成 {currency: cost} 的靜態字面值）。
+func _resource_cost(currency: String, cost: int) -> Dictionary:
+	var out: Dictionary = {}
+	out[currency] = cost
+	return out
 
 
 func can_buy_plot() -> Dictionary:
-	var cost := get_plot_upgrade_cost()
+	var info := get_next_plot_unlock()
+	var cost := int(info.get("cost", -1))
+	var currency := str(info.get("currency", "none"))
 	if cost < 0:
 		return {"ok": false, "reason": "農地已滿（%d 格）" % plot_max}
-	if _gm != null and not bool(_gm.call("has_resources", {"heart_coins": cost})):
-		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
-	return {"ok": true, "reason": "", "cost": cost}
+	if _gm != null and not bool(_gm.call("has_resources", _resource_cost(currency, cost))):
+		var label := "愛心幣" if currency == "heart_coins" else "金幣"
+		return {"ok": false, "reason": "%s不足（需 %d）" % [label, cost], "cost": cost, "currency": currency}
+	return {
+		"ok": true, "reason": "", "cost": cost, "currency": currency,
+		"is_first_heart": bool(info.get("is_first_heart", false)),
+	}
 
 
-## 用愛心幣擴一塊農地。
 func buy_plot() -> Dictionary:
 	var check := can_buy_plot()
 	if not bool(check.get("ok", false)):
 		return check
 	var cost := int(check.get("cost", 0))
-	if not bool(_gm.call("spend_resource", "heart_coins", cost)):
-		return {"ok": false, "reason": "愛心幣不足"}
+	var currency := str(check.get("currency", "gold"))
+	if not bool(_gm.call("spend_resource", currency, cost)):
+		return {"ok": false, "reason": "資源不足"}
 	plot_bought += 1
 	_sync_plots()
 	_gm.call("mark_dirty")
 	homestead_changed.emit()
 	crops_changed.emit()
-	return {"ok": true, "plots": get_plot_count(), "spent": cost}
+	return {"ok": true, "plots": get_plot_count(), "spent": cost, "currency": currency}
 
 
 func _sync_plots() -> void:
@@ -317,7 +589,7 @@ func _sync_plots() -> void:
 	# 只增不減：縮減會讓種好的作物消失
 
 
-## 空地預設值（含循環播種欄位；舊存檔會自動補齊）。
+## 空地預設值（含循環播種與地力欄位；舊存檔會自動補齊）。
 func _empty_plot(prev: Dictionary = {}) -> Dictionary:
 	return {
 		"crop_id": "",
@@ -326,6 +598,9 @@ func _empty_plot(prev: Dictionary = {}) -> Dictionary:
 		"cycle": bool(prev.get("cycle", false)),
 		"cycle_unlocked": bool(prev.get("cycle_unlocked", false)),
 		"cycle_paused": bool(prev.get("cycle_paused", false)),
+		"rush_streak": int(prev.get("rush_streak", 0)),
+		"last_rush_ts": float(prev.get("last_rush_ts", 0.0)),
+		"was_rushed": false,
 	}
 
 
@@ -346,7 +621,6 @@ func is_plot_cycle_paused(index: int) -> bool:
 	return bool(plots[index].get("cycle_paused", false))
 
 
-## 永久解鎖循環播種（50 愛心幣）。
 func unlock_plot_cycle(index: int) -> Dictionary:
 	if index < 0 or index >= plots.size():
 		return {"ok": false, "reason": "沒有這塊農地"}
@@ -365,7 +639,6 @@ func unlock_plot_cycle(index: int) -> Dictionary:
 	return {"ok": true, "spent": CYCLE_UNLOCK_COST}
 
 
-## 切換循環開關（需先解鎖）。
 func set_plot_cycle(index: int, enabled: bool) -> Dictionary:
 	if index < 0 or index >= plots.size():
 		return {"ok": false, "reason": "沒有這塊農地"}
@@ -387,7 +660,6 @@ func _emit_plot_cycle(index: int) -> void:
 	plot_cycle_changed.emit(index, p.duplicate(true))
 
 
-## 循環播種：收成 → 扣 1 顆同款種子補種；種子不足則暫停（保留空地）。
 func _run_plot_cycle(index: int) -> Dictionary:
 	if index < 0 or index >= plots.size():
 		return {"ok": false, "reason": "沒有這塊農地"}
@@ -426,7 +698,7 @@ func _run_plot_cycle(index: int) -> Dictionary:
 
 
 # ============================================================================
-# 作物等級（自給自足升級）
+# 作物等級
 # ============================================================================
 
 func get_crop_level(crop_id: String) -> int:
@@ -463,7 +735,7 @@ func get_crop_yield_mult(crop_id: String) -> float:
 	return mult
 
 
-## 已達成的稀有節點數（每 5 級 1 個）→ 額外加給稀有掉落機率。
+## 已達成的稀有節點數（每 5 級 1 個）→ 額外加給變異機率。
 func get_crop_rare_bonus(crop_id: String) -> float:
 	return crop_rare_bonus_per_node * float(get_crop_node_count(crop_id))
 
@@ -473,7 +745,6 @@ func get_crop_node_count(crop_id: String) -> int:
 
 
 ## 升到下一級的價格：只吃金幣與「該作物本身的收成」。
-## 價格 = 基礎收成 × 係數 × cost_growth^(目前等級-1)。
 func get_crop_upgrade_cost(crop_id: String) -> Dictionary:
 	var crop: Dictionary = crop_by_id.get(crop_id, {}) as Dictionary
 	if crop.is_empty():
@@ -583,6 +854,9 @@ func plant(index: int, crop_id: String) -> Dictionary:
 		"cycle": bool(keep.get("cycle", false)),
 		"cycle_unlocked": bool(keep.get("cycle_unlocked", false)),
 		"cycle_paused": false,
+		"rush_streak": int(keep.get("rush_streak", 0)),
+		"last_rush_ts": float(keep.get("last_rush_ts", 0.0)),
+		"was_rushed": false,
 	}
 	# 圖鑑「種子」分頁的歷史紀錄：種過就算，不需等到收成。
 	if not crop_id.is_empty() and not planted_seeds.has(crop_id):
@@ -631,7 +905,6 @@ func _consume_seed_or_gold(crop: Dictionary) -> bool:
 
 
 ## 一鍵種滿：把所有空地都種上指定作物，種子不足就種到用完／金幣不足為止。
-## 回傳 {ok, planted, crop, reason?}。
 func plant_all(crop_id: String) -> Dictionary:
 	if not crop_by_id.has(crop_id):
 		return {"ok": false, "reason": "未知作物", "planted": 0}
@@ -707,7 +980,6 @@ func buy_seed(crop_id: String, count: int = 1) -> Dictionary:
 
 
 ## 種子兌換：把 N 個「A 作物種子」換成 1 個「下一階作物種子」。
-## 讓刷關溢出的低階種子有地方去。
 func get_next_crop_id(crop_id: String) -> String:
 	for i in range(crops.size() - 1):
 		if str(crops[i]["id"]) == crop_id:
@@ -731,11 +1003,7 @@ func exchange_seeds(from_crop_id: String) -> Dictionary:
 	return {"ok": true, "to": to_crop_id}
 
 
-## 反向兌換：1 個高階種子換 2 個低階種子。
-##
-## 為什麼不給 1:3（等值退回）：低階種子成熟快、又能再換上去，
-## 1:3 就等於「高階換低階再換回高階」零成本洗種子。
-## 折損 1 個（3 進 2 出）讓兌換永遠是虧的，只能當「缺低階材料」的急救。
+## 反向兌換：1 個高階種子換 2 個低階種子（保留折損，避免來回兌換刷種子）。
 func get_prev_crop_id(crop_id: String) -> String:
 	for i in range(1, crops.size()):
 		if str(crops[i]["id"]) == crop_id:
@@ -757,6 +1025,10 @@ func exchange_seeds_down(from_crop_id: String) -> Dictionary:
 	return {"ok": true, "to": to_crop_id, "gained": seed_exchange_down_out}
 
 
+# ============================================================================
+# 收成
+# ============================================================================
+
 func harvest(index: int) -> Dictionary:
 	if get_plot_state(index) != PLOT_READY:
 		return {"ok": false, "reason": "還沒成熟"}
@@ -768,9 +1040,18 @@ func harvest(index: int) -> Dictionary:
 		plots[index] = _empty_plot(plots[index])
 		return {"ok": false, "reason": "作物資料遺失"}
 
+	# 自然成熟（非加速）收成一次就把地力補滿；加速連刷則保留衰減層數。
+	if not bool(p.get("was_rushed", false)):
+		p["rush_streak"] = 0
+		p["last_rush_ts"] = 0.0
+	var fertility := get_plot_fertility_mult(index)
+
 	var gained: Dictionary = {}
 	var y: Dictionary = crop["yield"] as Dictionary
 	var mult := get_crop_yield_mult(crop_id)
+	# 相鄰同作連作：每鄰 +3%（4 鄰上限 +12%）。
+	var adj_info := get_plot_adjacency_info(index)
+	mult *= 1.0 + float(adj_info.get("yield_bonus", 0.0))
 	# 黃金時間：收成數量 +50%。
 	var fever_on := _fever_active()
 	if fever_on:
@@ -782,7 +1063,20 @@ func harvest(index: int) -> Dictionary:
 		for key: Variant in gained.keys():
 			_gm.call("add_resource_from", "homestead", str(key), int(gained[key]))
 
-	# 稀有變異伴生：機率 = 基礎機率 + 作物等級節點加成。
+	# 變異判定：基礎 + 研究社 + 異作交配 + 作物等級節點，硬上限 40%，再乘地力。
+	var breakdown := get_plot_mutation_breakdown(index, crop_id)
+	var mutated := _rng.randf() < float(breakdown.get("final_chance", 0.0))
+	var mutation_report: Dictionary = {}
+	if mutated and _gm != null:
+		# 變異精華：基礎 1 顆，每 5 級節點再 +1（滿級最多 5 顆）；地力低時同步打折。
+		var essence := 1 + get_crop_node_count(crop_id)
+		essence = maxi(1, int(round(float(essence) * fertility)))
+		_gm.call("add_resource_from", "homestead", MUTATION_ESSENCE_ID, essence)
+		gained[MUTATION_ESSENCE_ID] = int(gained.get(MUTATION_ESSENCE_ID, 0)) + essence
+		mutation_report = _record_mutation(current_field_id, crop_id)
+		mutation_report["essence"] = essence
+
+	# 稀有變異伴生（變異黃金果實／香草葉）：地力不影響，只看作物等級。
 	var rare := _roll_rare_drops(crop_id)
 	for key: Variant in rare.keys():
 		gained[str(key)] = int(gained.get(str(key), 0)) + int(rare[key])
@@ -790,16 +1084,19 @@ func harvest(index: int) -> Dictionary:
 	harvest_total += 1
 	if not crop_id.is_empty() and not harvested_crops.has(crop_id):
 		harvested_crops.append(crop_id)
-	# 工匠成就：收成後場產物累計（只在工匠狀態下計）。
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null and ach.has_method("bump_job"):
 		ach.call("bump_job", "artisan_harvests", "artisan")
-	plots[index] = _empty_plot(plots[index])
+	plots[index] = _empty_plot(p)
 	crop_harvested.emit(index, crop_id, gained)
 	crops_changed.emit()
 	homestead_changed.emit()
 	_charge_fever()
-	return {"ok": true, "gained": gained, "crop": crop, "fever": fever_on}
+	return {
+		"ok": true, "gained": gained, "crop": crop, "fever": fever_on,
+		"mutated": mutated, "mutation": mutation_report,
+		"adjacency_bonus": float(adj_info.get("yield_bonus", 0.0)),
+	}
 
 
 ## 黃金時間狀態（測試專案沒有 FeverSystem 時一律 false）。
@@ -892,20 +1189,25 @@ func get_rush_cost(index: int) -> int:
 
 
 ## 加速券：把所有生長中的作物往前推 seconds 秒（不扣愛心幣）。
+## 加速券是寶箱自動發放、玩家沒有選擇權，所以不計入地力衰減（只有手動加速才扣）。
 func apply_speed_boost(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
+	var now := _now()
 	var changed := false
 	for i in range(plots.size()):
 		var p: Dictionary = plots[i]
 		if str(p.get("crop_id", "")).is_empty():
 			continue
+		if float(p.get("ready_at", 0.0)) <= now:
+			continue
 		p["ready_at"] = float(p.get("ready_at", 0.0)) - seconds
-		if _now() >= float(p["ready_at"]):
+		if now >= float(p["ready_at"]):
 			p["notified"] = false
 		changed = true
 	if changed:
-		_gm.call("mark_dirty")
+		if _gm != null:
+			_gm.call("mark_dirty")
 		crops_changed.emit()
 
 
@@ -928,12 +1230,20 @@ func rush_plot(index: int) -> Dictionary:
 
 	p["ready_at"] = _now()
 	p["notified"] = false
+	# 地力衰減：每次加速掉一層（最多第 4 層），變異率與精華同步打折。
+	p["rush_streak"] = clampi(int(p.get("rush_streak", 0)) + 1, 0, FERTILITY_TABLE.size() - 1)
+	p["last_rush_ts"] = _now()
+	p["was_rushed"] = true
 	plots[index] = p
-	_gm.call("mark_dirty")
+	if _gm != null:
+		_gm.call("mark_dirty")
 	_check_crops_ready()
 	crops_changed.emit()
 	_charge_fever()
-	return {"ok": true, "spent": cost}
+	return {
+		"ok": true, "spent": cost,
+		"fertility": get_plot_fertility_mult(index),
+	}
 
 
 func seconds_to_ready(index: int) -> int:
@@ -950,8 +1260,6 @@ func seconds_to_ready(index: int) -> int:
 # ============================================================================
 
 ## 舊存檔的建築 id 對應到新 id。
-## 經濟分區後「礦工小屋」「魚塘」不再產礦／魚（那違反一區一產），
-## 改成產農作物的穀倉與溫室；舊玩家的等級直接沿用，不沒收。
 const LEGACY_BUILDING_IDS: Dictionary = {
 	"mine_shed": "granary",
 	"fish_pond": "greenhouse",
@@ -1040,8 +1348,7 @@ func get_hourly_output() -> Dictionary:
 	return out
 
 
-## 市集帶來的賣價加成：所有 sell_bonus_per_level 建築的等級加成總和。
-## 市集本身不產資源——它的價值就是把礦石／魚／農作／肉賣成金幣時能多換一點。
+## 市集帶來的賣價加成。
 func get_sell_bonus() -> float:
 	var bonus := 0.0
 	for b: Dictionary in buildings:
@@ -1087,14 +1394,13 @@ func collect_passive() -> Dictionary:
 
 
 ## 統一離線介面：被動建築產出（受 collect_cap_hours 限制）。
-## 只回報產出，不寫入背包——入庫統一到離線彈窗按下「領取」時做。
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	if elapsed_seconds <= 0.0:
 		return {}
 	var hourly := get_hourly_output()
 	var hours := minf(elapsed_seconds / 3600.0, collect_cap_hours)
 	var out: Dictionary = {}
-	# 圖鑑套裝的產出加成：離線也要吃，否則「掛機」反而比手動少。
+	# 圖鑑套裝的產出加成：離線也要吃。
 	var codex_mult := 1.0
 	if _gm != null and _gm.has_method("codex_yield_mult"):
 		codex_mult = float(_gm.call("codex_yield_mult", "farm"))
@@ -1103,9 +1409,6 @@ func process_offline_time(elapsed_seconds: float) -> Dictionary:
 		if amount > 0:
 			out[str(key)] = int(round(float(amount) * codex_mult))
 
-	# 佃農自動耕作：額外作物（虛擬農地，不佔玩家手動農地）。
-	# 自動作業分級只擋「自動」那一段：上面的建築被動產出免費版照給，
-	# 免費版少的是「離線時佃農繼續幫你種」。
 	if not _offline_auto_allowed():
 		return out
 	var auto_rate := get_auto_rate_per_hour()
@@ -1191,7 +1494,6 @@ func get_auto_rate_per_hour() -> Dictionary:
 	if crop.is_empty():
 		return {}
 	var grow_seconds := maxf(60.0, float(crop["grow_minutes"]) * 60.0)
-	# 特權＝全自動托管：同樣時間內能跑更多輪。
 	grow_seconds /= _auto_privilege_mult()
 	var cycles_per_hour := 3600.0 / grow_seconds
 	var out: Dictionary = {}
@@ -1233,14 +1535,11 @@ func collect_auto() -> Dictionary:
 
 
 ## 工匠【戰場工程師】的另一半條件：後場收成次數。
-## 成就只有一個 metric，所以和砲台部署共用同一個計數（見 achievements.json 說明）。
 func _record_artisan_harvest() -> void:
 	var slime := get_node_or_null("/root/SlimeLevelSystem")
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if slime == null or ach == null:
 		return
-	# 用圖鑑判定曾經轉職過工匠：收成時玩家可能已重置職業，
-	# 但成就是「歷史累計」，不該因為重置而停止計數。
 	var codex := get_node_or_null("/root/CodexSystem")
 	var is_artisan := str(slime.get("job_id")) == "artisan"
 	if not is_artisan and codex != null and codex.has_method("is_unlocked"):
@@ -1293,9 +1592,12 @@ func _restore_from_save() -> void:
 				"cycle": bool(p.get("cycle", false)),
 				"cycle_unlocked": bool(p.get("cycle_unlocked", false)),
 				"cycle_paused": bool(p.get("cycle_paused", false)),
+				"rush_streak": clampi(int(_num(p, "rush_streak", 0.0)), 0, FERTILITY_TABLE.size() - 1),
+				"last_rush_ts": _num(p, "last_rush_ts", 0.0),
+				"was_rushed": bool(p.get("was_rushed", false)),
 			})
 
-	# 舊存檔的農地是「建築等級解鎖」，換季後改成愛心幣擴充，已解鎖的直接換算。
+	# 舊存檔的農地是「建築等級解鎖」，換季後改成金幣／愛心幣擴充。
 	crop_levels.clear()
 	var saved_crop_levels: Variant = section.get("crop_levels", {})
 	if typeof(saved_crop_levels) == TYPE_DICTIONARY:
@@ -1311,8 +1613,6 @@ func _restore_from_save() -> void:
 		if not cid.is_empty() and not harvested_crops.has(cid):
 			harvested_crops.append(cid)
 
-	# 圖鑑「種子」分頁的歷史紀錄。舊存檔沒有這個欄位，
-	# 用已收成清單回填（收成過的一定種過），避免老玩家圖鑑突然掉格。
 	planted_seeds.clear()
 	for item2: Variant in (section.get("planted_seeds", []) as Array):
 		var pid := str(item2)
@@ -1326,6 +1626,20 @@ func _restore_from_save() -> void:
 		plot_bought = clampi((saved_plots as Array).size() - plot_base_unlock,
 			0, plot_max - plot_base_unlock)
 
+	mutation_lab_level = clampi(int(_num(section, "mutation_lab_level", 0.0)), 0, MUTATION_LAB_MAX_LEVEL)
+	current_field_id = str(section.get("current_field_id", DEFAULT_FIELD_ID))
+	if current_field_id.is_empty():
+		current_field_id = DEFAULT_FIELD_ID
+
+	mutation_codex.clear()
+	var saved_codex: Variant = section.get("mutation_codex", {})
+	if typeof(saved_codex) == TYPE_DICTIONARY:
+		for field_key: Variant in (saved_codex as Dictionary).keys():
+			var book: Variant = (saved_codex as Dictionary)[field_key]
+			if typeof(book) != TYPE_DICTIONARY:
+				continue
+			mutation_codex[str(field_key)] = (book as Dictionary).duplicate(true)
+
 	last_collect_ts = _num(section, "collect_ts", _now())
 
 	farmer_level = clampi(int(_num(section, "farmer_level", float(farmer_level))), 1, farmer_max_level)
@@ -1333,6 +1647,7 @@ func _restore_from_save() -> void:
 	if auto_last_ts <= 0.0:
 		auto_last_ts = _now()
 	farmer_changed.emit(farmer_level, get_farmer_interval())
+	mutation_lab_changed.emit(mutation_lab_level, get_mutation_lab_bonus())
 
 	_build_default_state()
 	_sync_plots()
@@ -1354,6 +1669,9 @@ func _push_save_section() -> void:
 			"cycle": bool(p.get("cycle", false)),
 			"cycle_unlocked": bool(p.get("cycle_unlocked", false)),
 			"cycle_paused": bool(p.get("cycle_paused", false)),
+			"rush_streak": int(p.get("rush_streak", 0)),
+			"last_rush_ts": float(p.get("last_rush_ts", 0.0)),
+			"was_rushed": bool(p.get("was_rushed", false)),
 		})
 
 	_gm.call("set_save_section", SAVE_SECTION_ID, {
@@ -1367,6 +1685,9 @@ func _push_save_section() -> void:
 		"harvested_crops": harvested_crops.duplicate(),
 		"planted_seeds": planted_seeds.duplicate(),
 		"crop_levels": crop_levels.duplicate(),
+		"mutation_lab_level": mutation_lab_level,
+		"mutation_codex": mutation_codex.duplicate(true),
+		"current_field_id": current_field_id,
 	})
 
 
@@ -1376,7 +1697,6 @@ func _push_save_section() -> void:
 
 func _now() -> float:
 	# 一律走 GameManager 的 now_unix()：開發時的時間加速才會全系統一致。
-	# GameManager 缺席（單獨測某系統）時退回系統時間。
 	if _gm != null and _gm.has_method("now_unix"):
 		return float(_gm.call("now_unix"))
 	return Time.get_unix_time_from_system()

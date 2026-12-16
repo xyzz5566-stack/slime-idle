@@ -9,7 +9,7 @@ const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
 ## ============================================================================
 ## home_stead/page.gd — 農莊頁（原「家園」）
 ##
-## 兩區：建築（被動產出、升級）與農地（種植、收成、愛心幣擴地／加速）。
+## 兩區：建築（被動產出、升級）與農地（種植、收成、金幣／愛心幣擴地、變異研究社）。
 ## 所有數值來自 HomesteadSystem，本頁不自己算成本或產出。
 ## ============================================================================
 
@@ -31,6 +31,8 @@ var _seed_info_visible: bool = false
 var _crop_buttons: Dictionary = {}      ## crop_id -> Button
 var _plant_all_btn: Button = null
 var _harvest_all_btn: Button = null
+var _mutation_lab_label: Label = null
+var _mutation_lab_btn: Button = null
 
 
 func _build_body() -> void:
@@ -223,6 +225,7 @@ func _build_plots_card() -> void:
 
 	# 農地一多就放不下一排 → 改成自動換行的格狀排列。
 	_plot_grid = GridContainer.new()
+	# 盤面 3x3（前 9 格）→ 4x4（第 10 格起），欄數跟著 HomesteadSystem 的格網走。
 	_plot_grid.columns = 3
 	_plot_grid.add_theme_constant_override("h_separation", 8)
 	_plot_grid.add_theme_constant_override("v_separation", 8)
@@ -230,6 +233,72 @@ func _build_plots_card() -> void:
 
 	_plot_info = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
 	box.add_child(_plot_info)
+
+	_build_mutation_lab(box)
+
+
+## 變異研究社：愛心幣升級，每級 +1.2%，滿 15 級 +18%（總變異上限 40%）。
+func _build_mutation_lab(parent_box: VBoxContainer) -> void:
+	if _homestead == null or not _homestead.has_method("get_mutation_lab_level"):
+		return
+	var panel := UIStyle.card_container(UIStyle.BG_DEEP, 10)
+	parent_box.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+
+	_mutation_lab_label = UIStyle.label("", 22, UIStyle.TEXT_LIGHT)
+	_mutation_lab_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_mutation_lab_label)
+
+	_mutation_lab_btn = UIStyle.button("升級", UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, 22)
+	_mutation_lab_btn.custom_minimum_size = Vector2(150, 52)
+	_mutation_lab_btn.pressed.connect(_on_mutation_lab_pressed)
+	row.add_child(_mutation_lab_btn)
+
+
+func _refresh_mutation_lab() -> void:
+	if _homestead == null or _mutation_lab_label == null:
+		return
+	var level := int(_homestead.call("get_mutation_lab_level"))
+	# 常數不是屬性，get() 讀不到；上限固定 15 級（與 HomesteadSystem 一致）。
+	var max_level := 15
+	var bonus := float(_homestead.call("get_mutation_lab_bonus")) * 100.0
+	var cost := int(_homestead.call("get_mutation_lab_upgrade_cost"))
+	var cost_text := "已滿級" if cost < 0 else "%d 愛心幣" % cost
+	_mutation_lab_label.text = "變異研究社 %d/%d　+%.1f%%　·　%s" % [level, max_level, bonus, cost_text]
+	var can_up := cost >= 0 and gm() != null and bool(gm().call("has_resources", {"heart_coins": cost}))
+	_mutation_lab_btn.disabled = cost < 0
+	if can_up:
+		UIStyle.apply_button_style(_mutation_lab_btn, UIStyle.GOLD, UIStyle.TEXT_DARK, true)
+	else:
+		UIStyle.apply_button_style(_mutation_lab_btn, UIStyle.ACTION_OFF, UIStyle.TEXT_MUTED, true)
+
+
+func _on_mutation_lab_pressed() -> void:
+	if _homestead == null:
+		return
+	var cost := int(_homestead.call("get_mutation_lab_upgrade_cost"))
+	if cost < 0:
+		toast("變異研究社已滿級")
+		return
+	var level := int(_homestead.call("get_mutation_lab_level"))
+	confirm_hearts(
+		"升級變異研究社",
+		["等級 %d → %d" % [level, level + 1],
+		 "每級 +1.2% 變異率（滿 15 級 +18%）"],
+		cost,
+		_do_upgrade_mutation_lab
+	)
+
+
+func _do_upgrade_mutation_lab() -> void:
+	var result: Dictionary = _homestead.call("upgrade_mutation_lab") as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "升級失敗")))
+		return
+	toast("變異研究社 Lv.%d（+%.1f%%）" % [int(result.get("level", 0)), float(result.get("bonus", 0.0)) * 100.0])
+	_refresh()
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +338,7 @@ func _refresh() -> void:
 	_refresh_seed_row()
 	_refresh_plots()
 	_refresh_action_buttons()
+	_refresh_mutation_lab()
 
 
 ## 一鍵種滿：有空地＋種子足夠才亮亮色塊，否則維持深灰（冷卻／不可按）。
@@ -383,6 +453,9 @@ func _refresh_plots() -> void:
 		child.queue_free()
 	_plot_widgets.clear()
 
+	if _homestead.has_method("get_grid_dimension"):
+		_plot_grid.columns = int(_homestead.call("get_grid_dimension"))
+
 	var count := int(_homestead.call("get_plot_count"))
 	for i in range(count):
 		var cell := _build_plot_cell(i)
@@ -390,7 +463,7 @@ func _refresh_plots() -> void:
 		_plot_widgets.append(cell)
 
 	# 沒買的地也畫出來（灰框、不可點）：只看得到 3 格時玩家不會知道
-	# 「上限是 9 格、擴地是往哪長」，補上佔位格才看得出 3×3 的目標。
+	# 「上限是 16 格、擴地是往哪長」，補上佔位格才看得出 3x3 → 4x4 的目標。
 	var max_plots := int(_homestead.get("plot_max"))
 	for i in range(count, max_plots):
 		_plot_grid.add_child(_build_locked_plot_cell(i))
@@ -418,11 +491,14 @@ func _build_locked_plot_cell(index: int) -> Control:
 	locked_sb.set_corner_radius_all(12)
 	box.add_theme_stylebox_override("panel", locked_sb)
 
-	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	# 每一格自己帶價格：第 4~9 格吃金幣，第 10 格起吃愛心幣。
+	var slot: Dictionary = _homestead.call("get_slot_unlock_info", index) as Dictionary
+	var currency := str(slot.get("currency", "free"))
+	var cost := int(slot.get("cost", -1))
 	var next_index := int(_homestead.call("get_plot_count"))
 	var is_next := index == next_index
 	var affordable := is_next and cost >= 0 and gm() != null \
-		and bool(gm().call("has_resources", {"heart_coins": cost}))
+		and bool(gm().call("has_resources", _resource_cost(currency, cost)))
 
 	var label := UIStyle.label("", 22, UIStyle.LOCKED)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -433,7 +509,8 @@ func _build_locked_plot_cell(index: int) -> Control:
 	if is_next and cost >= 0:
 		# 買得起才標金色；買不起也照樣可點，點了直接說「還差多少」，
 		# 比做成死格子好——玩家會一直戳它，沒反應會以為壞了。
-		label.text = "未開墾\n消耗 %d 愛心幣" % cost
+		var price_label := "愛心幣" if currency == "heart_coins" else "金幣"
+		label.text = "未開墾\n消耗 %d %s" % [cost, price_label]
 		if affordable:
 			label.add_theme_color_override("font_color", UIStyle.GOLD)
 		var btn := Button.new()
@@ -456,27 +533,43 @@ func _refresh_plot_expand() -> void:
 	if cur >= max_plots:
 		_plot_info.text = "農地 %d / %d 格（已全開）" % [cur, max_plots]
 		return
-	var cost := int(_homestead.call("get_plot_upgrade_cost"))
-	_plot_info.text = "農地 %d / %d 格　·　點「未開墾」格子開墾（下一格 %d 愛心幣）" % [
-		cur, max_plots, cost
+	var info: Dictionary = _homestead.call("get_next_plot_unlock") as Dictionary
+	var cost := int(info.get("cost", -1))
+	var price_label := "愛心幣" if str(info.get("currency", "")) == "heart_coins" else "金幣"
+	_plot_info.text = "農地 %d / %d 格　·　點「未開墾」格子開墾（下一格 %d %s）" % [
+		cur, max_plots, cost, price_label
 	]
 
 
 ## 開墾下一塊農地。愛心幣要先過二次確認——這是本作最貴的單筆支出之一。
+## 資源價格字典（currency 是變數，避免把變數當字面 key 寫死）。
+func _resource_cost(currency: String, cost: int) -> Dictionary:
+	var out: Dictionary = {}
+	out[currency] = cost
+	return out
+
+
 func _on_expand_plots() -> void:
 	if _homestead == null:
 		return
-	var cost := int(_homestead.call("get_plot_upgrade_cost"))
+	var info: Dictionary = _homestead.call("get_next_plot_unlock") as Dictionary
+	var cost := int(info.get("cost", -1))
+	var currency := str(info.get("currency", "gold"))
 	if cost < 0:
 		toast("農地已經全開了")
 		return
 	if gm() == null:
 		return
-	if not bool(gm().call("has_resources", {"heart_coins": cost})):
-		var have := int((gm().get("inventory") as Dictionary).get("heart_coins", 0))
-		toast("愛心幣不足：需要 %d，目前 %d" % [cost, have])
+	if not bool(gm().call("has_resources", _resource_cost(currency, cost))):
+		var have := int((gm().get("inventory") as Dictionary).get(currency, 0))
+		var label := "愛心幣" if currency == "heart_coins" else "金幣"
+		toast("%s不足：需要 %d，目前 %d" % [label, cost, have])
 		return
 	var next_index := int(_homestead.call("get_plot_count")) + 1
+	# 金幣擴地是日常支出，直接買；愛心幣才走二次確認。
+	if currency != "heart_coins":
+		_do_expand_plots()
+		return
 	confirm_hearts(
 		"開墾農地",
 		["第 %d 格農地" % next_index, "開墾後可種植作物，永久保留。"],
@@ -524,10 +617,12 @@ func _build_plot_cell(index: int) -> Dictionary:
 		_apply_plot_state_style(btn, Color("#173B30"), Color("#34D399"), Color("#A7F3D0"))
 	elif state == int(_homestead.get("PLOT_GROWING")):
 		var secs := int(_homestead.call("seconds_to_ready", index))
-		btn.text = "%s %s\n%s" % [crop_name, output_text, UIStyle.fmt_clock(float(secs))]
+		btn.text = "%s %s\n%s\n%s" % [
+			crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
+		]
 		_apply_plot_state_style(btn, Color("#3D2A10"), Color("#FBBF24"), Color("#FDE68A"))
 	else:
-		btn.text = "%s\n收成" % crop_name
+		btn.text = "%s\n收成\n%s" % [crop_name, _adjacency_line(index)]
 		_apply_plot_state_style(btn, Color("#3B1D5E"), Color("#C084FC"), Color("#E9D5FF"))
 
 	# 循環播種開關：未解鎖顯示價錢，解鎖後可切換；缺種暫停顯示紅字。
@@ -541,6 +636,22 @@ func _build_plot_cell(index: int) -> Dictionary:
 		cycle.visible = true
 	return {"root": root, "title": null, "sub": null, "btn": btn,
 		"cycle_btn": cycle, "index": index}
+
+
+## 相鄰連動與變異率的一行摘要（空地不顯示）。
+func _adjacency_line(index: int) -> String:
+	if _homestead == null or not _homestead.has_method("get_plot_adjacency_info"):
+		return ""
+	var info: Dictionary = _homestead.call("get_plot_adjacency_info", index) as Dictionary
+	var tags: Array[String] = []
+	var tag := str(info.get("short_tag", ""))
+	if not tag.is_empty():
+		tags.append(tag)
+	if _homestead.has_method("get_plot_mutation_chance"):
+		var chance := float(_homestead.call("get_plot_mutation_chance", index)) * 100.0
+		if chance > 0.0:
+			tags.append("變異 %.1f%%" % chance)
+	return "　".join(tags)
 
 
 func _update_plot_timers() -> void:
@@ -632,6 +743,7 @@ func _on_harvest_all() -> void:
 	var ready_state := int(_homestead.get("PLOT_READY"))
 	var harvested := 0
 	var total: Dictionary = {}
+	var mutated_count := 0
 	for i in range(int(_homestead.call("get_plot_count"))):
 		if int(_homestead.call("get_plot_state", i)) != ready_state:
 			continue
@@ -639,6 +751,8 @@ func _on_harvest_all() -> void:
 		if not bool(res.get("ok", false)):
 			continue
 		harvested += 1
+		if bool(res.get("mutated", false)):
+			mutated_count += 1
 		var gained: Dictionary = res.get("gained", {}) as Dictionary
 		for key: Variant in gained.keys():
 			total[key] = int(total.get(key, 0)) + int(gained[key])
@@ -649,6 +763,8 @@ func _on_harvest_all() -> void:
 	var parts: Array[String] = []
 	for key: Variant in total.keys():
 		parts.append("%s +%d" % [resource_name(str(key)), int(total[key])])
+	if mutated_count > 0:
+		parts.append("變異 ×%d" % mutated_count)
 	if parts.is_empty():
 		toast("一鍵收成 %d 格" % harvested)
 	else:
