@@ -853,6 +853,7 @@ func _on_cycle_pressed(slot_index: int) -> void:
 		return
 	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	var confirm: Control = ConfirmModalScript.new()
+	# 低於 100 愛心幣由 ConfirmModal 自動放行（confirmed 會自動發射）。
 	confirm.setup("解鎖循環排程", [
 		"第 %d 格料理台" % (slot_index + 1),
 		"開啟後料理完成會自動收成並重煮",

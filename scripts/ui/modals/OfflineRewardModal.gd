@@ -10,6 +10,9 @@ extends UIModal
 
 var _report: Dictionary = {}
 
+# 註：雙倍離線獎勵的愛心幣扣款實際在 OfflineRewardPopup 執行；
+# 全域低於 100 愛心幣免二次確認（排除農田第 10 格開墾），此處只負責顯示。
+
 
 func setup(report: Dictionary) -> OfflineRewardModal:
 	_report = report

@@ -1134,6 +1134,7 @@ func rush_slot(slot_index: int, free: bool = false) -> Dictionary:
 		return {"ok": false, "reason": "已經完成了"}
 
 	var cost := get_rush_cost(slot_index)
+	# 加速烹飪扣款：低於 100 愛心幣直接扣（全域免二次確認），不另開彈窗。
 	if cost > 0 and not free:
 		if _gm == null or not bool(_gm.call("has_resources", {"heart_coins": cost})):
 			return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost}

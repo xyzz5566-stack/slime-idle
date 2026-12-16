@@ -24,6 +24,7 @@ var _lines: Array[String] = []
 var _cost: int = 0
 var _currency_label: String = "愛心幣"
 var _confirm_text: String = "確認花費"
+var _auto_confirmed: bool = false
 
 
 func setup(title: String, lines: Array, cost: int, currency_label: String = "愛心幣") -> ConfirmModal:
@@ -33,7 +34,30 @@ func setup(title: String, lines: Array, cost: int, currency_label: String = "愛
 		_lines.append(str(line))
 	_cost = cost
 	_currency_label = currency_label
+	# 全域低於 100 愛心幣免二次確認：掛上場景後直接視同按了「確認」。
+	if _should_auto_confirm_hearts(_title, _lines, _cost, _currency_label):
+		# 延後一格：等 show_modal 把節點加進場景樹，signal 才發得出去。
+		_auto_confirmed = true
+		call_deferred("_emit_auto_confirm")
 	return self
+
+
+# 全域低於 100 愛心幣免二次確認（排除農田第 10 格開墾）
+func _should_auto_confirm_hearts(title: String, lines: Array[String], cost: int, currency_label: String) -> bool:
+	if currency_label != "愛心幣" or cost <= 0 or cost >= 100:
+		return false
+	var combined := title + " " + " ".join(lines)
+	if combined.find("農田") != -1 and (combined.find("10") != -1 or combined.find("開墾") != -1):
+		return false
+	return true
+
+
+func _emit_auto_confirm() -> void:
+	if not _auto_confirmed:
+		return
+	_auto_confirmed = false
+	confirmed.emit()
+	close()
 
 
 func _build_content(box: VBoxContainer) -> void:

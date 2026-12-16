@@ -224,6 +224,13 @@ func _on_claim_pressed(multiplier: int) -> void:
 
 	if multiplier > 1:
 		var cost := DOUBLE_COST_HEART_COINS * (multiplier - 1)
+		# 全域低於 100 愛心幣免二次確認：直接領取，不疊確認彈窗。
+		if cost > 0 and cost < 100:
+			if not bool(_gm.call("has_resources", {"heart_coins": cost})):
+				_refresh_double_button()
+				return
+			_do_claim(multiplier)
+			return
 		if cost > 0:
 			if not bool(_gm.call("has_resources", {"heart_coins": cost})):
 				_refresh_double_button()
