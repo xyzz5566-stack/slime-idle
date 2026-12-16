@@ -24,7 +24,8 @@ var _lines: Array[String] = []
 var _cost: int = 0
 var _currency_label: String = "愛心幣"
 var _confirm_text: String = "確認花費"
-var _auto_confirmed: bool = false
+## 是否已排入自動確認（防重入，避免延遲幀重複扣款）。
+var _auto_pending: bool = false
 
 
 func setup(title: String, lines: Array, cost: int, currency_label: String = "愛心幣") -> ConfirmModal:
@@ -35,27 +36,34 @@ func setup(title: String, lines: Array, cost: int, currency_label: String = "愛
 	_cost = cost
 	_currency_label = currency_label
 	# 全域低於 100 愛心幣免二次確認：掛上場景後直接視同按了「確認」。
-	if _should_auto_confirm_hearts(_title, _lines, _cost, _currency_label):
-		# 延後一格：等 show_modal 把節點加進場景樹，signal 才發得出去。
-		_auto_confirmed = true
-		call_deferred("_emit_auto_confirm")
+	_apply_auto_confirm_if_eligible()
 	return self
 
 
-# 全域低於 100 愛心幣免二次確認（排除農田第 10 格開墾）
-func _should_auto_confirm_hearts(title: String, lines: Array[String], cost: int, currency_label: String) -> bool:
+# 判斷是否為低於 100 愛心幣且可免二次確認（排除農田第 10 格開墾）
+func _is_auto_confirm_hearts(title: String, lines: Array[String], cost: int, currency_label: String) -> bool:
 	if currency_label != "愛心幣" or cost <= 0 or cost >= 100:
 		return false
-	var combined := title + " " + " ".join(lines)
-	if combined.find("農田") != -1 and (combined.find("10") != -1 or combined.find("開墾") != -1):
+	var text := title + " " + " ".join(lines)
+	if text.find("農田") != -1 and (text.find("10") != -1 or text.find("開墾") != -1):
 		return false
 	return true
 
 
-func _emit_auto_confirm() -> void:
-	if not _auto_confirmed:
+# 符合免確認門檻時延遲一幀發出確認並關閉彈窗
+func _apply_auto_confirm_if_eligible() -> bool:
+	if _is_auto_confirm_hearts(_title, _lines, _cost, _currency_label):
+		_auto_pending = true
+		call_deferred("_emit_and_close_auto")
+		return true
+	return false
+
+
+func _emit_and_close_auto() -> void:
+	# 防重入：延遲幀期間若已被關閉或已發過，就不再重複扣款。
+	if not _auto_pending or not is_inside_tree():
 		return
-	_auto_confirmed = false
+	_auto_pending = false
 	confirmed.emit()
 	close()
 
