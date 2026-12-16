@@ -70,6 +70,12 @@ static func battle_result(
 static func confirm_hearts(
 	from: Node, title: String, lines: Array, cost: int, on_confirm: Callable
 ) -> bool:
+	# 小額（< 100 愛心幣）免彈窗直接執行，避免每次買小東西都卡一層。
+	# 例外：「金幣改以愛心幣」的首次開墾仍要確認，玩家得知道貨幣換了。
+	if cost > 0 and cost < 100 and not _is_currency_switch_notice(title, lines):
+		if on_confirm.is_valid():
+			on_confirm.call()
+		return true
 	var shell := _shell(from)
 	if shell == null or not shell.has_method("show_modal"):
 		return false
@@ -78,6 +84,16 @@ static func confirm_hearts(
 	modal.confirmed.connect(on_confirm)
 	shell.call("show_modal", modal)
 	return true
+
+
+## 是否為「此格起改以愛心幣」的貨幣切換提示（小額免確認的例外）。
+static func _is_currency_switch_notice(title: String, lines: Array) -> bool:
+	if title.contains("改以愛心幣"):
+		return true
+	for line: Variant in lines:
+		if str(line).contains("改以愛心幣"):
+			return true
+	return false
 
 
 ## 頁面切換（例如戰敗後跳去料理）。外殼不在時靜默失敗。
