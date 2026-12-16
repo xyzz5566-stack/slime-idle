@@ -66,6 +66,48 @@ var _sets_box: VBoxContainer = null
 var _tab_progress: Dictionary = {}   ## tab_id -> Label（分頁上的 x/y）
 
 
+# ----------------------------------------------------------------------------
+# 安全存取：CodexSystem 可能尚未註冊、方法可能不存在、回傳可能是 null。
+# 只要任何一處直接 .call() / as Dictionary 爆掉，_build_body 之後的卡片迴圈
+# 就不會跑完，畫面看起來就是「整個分頁全空白」。
+# ----------------------------------------------------------------------------
+
+func _codex_node() -> Node:
+	if _codex != null and is_instance_valid(_codex):
+		return _codex
+	_codex = get_node_or_null("/root/CodexSystem")
+	if _codex == null and is_inside_tree():
+		var root := get_tree().root
+		if root != null:
+			_codex = root.get_node_or_null("CodexSystem")
+	return _codex
+
+
+func _call_codex(method: StringName, args: Array = []) -> Variant:
+	var node := _codex_node()
+	if node == null or not node.has_method(method):
+		return null
+	return node.callv(method, args)
+
+
+func _as_dict(value: Variant) -> Dictionary:
+	if value is Dictionary:
+		return value as Dictionary
+	return {}
+
+
+func _as_array(value: Variant) -> Array:
+	if value is Array:
+		return value as Array
+	return []
+
+
+func _num(value: Variant) -> float:
+	if value is int or value is float:
+		return float(value)
+	return 0.0
+
+
 func _build_body() -> void:
 	_codex = get_node_or_null("/root/CodexSystem")
 	build_header()
@@ -212,12 +254,15 @@ func _source_of(key: String) -> String:
 # ----------------------------------------------------------------------------
 
 func _block_of(tab_id: String) -> Dictionary:
-	if _codex == null:
+	if _codex_node() == null:
 		return {"id": tab_id, "name": tab_id, "total": 0, "unlocked": 0, "entries": []}
 	if LEGACY_TABS.has(tab_id):
 		var source_id := "gathering" if tab_id == "crop" else tab_id
 		var entries: Array = []
-		for e: Dictionary in (_codex.call("entries_of", source_id) as Array):
+		for raw_entry: Variant in _as_array(_call_codex("entries_of", [source_id])):
+			if not (raw_entry is Dictionary):
+				continue
+			var e: Dictionary = raw_entry as Dictionary
 			# 農作分頁只收作物；魚／礦各有自己的分頁，不能重複列。
 			if tab_id == "crop" and not str(e.get("id", "")).begins_with("crop:"):
 				continue
@@ -228,11 +273,24 @@ func _block_of(tab_id: String) -> Dictionary:
 				got += 1
 		return {"id": tab_id, "name": _tab_title(tab_id),
 			"total": entries.size(), "unlocked": got, "entries": entries}
-	return _codex.call("category_entries", tab_id) as Dictionary
+	var block: Dictionary = _as_dict(_call_codex("category_entries", [tab_id]))
+	if block.is_empty():
+		return {"id": tab_id, "name": _tab_title(tab_id), "total": 0, "unlocked": 0, "entries": []}
+	if not (block.get("entries", []) is Array):
+		block["entries"] = []
+	if not block.has("total"):
+		block["total"] = (block.get("entries", []) as Array).size()
+	if not block.has("unlocked"):
+		var unlocked := 0
+		for raw_entry: Variant in (block.get("entries", []) as Array):
+			if raw_entry is Dictionary and bool((raw_entry as Dictionary).get("unlocked", false)):
+				unlocked += 1
+		block["unlocked"] = unlocked
+	return block
 
 
 func _refresh_summary() -> void:
-	if _codex == null or _summary_label == null:
+	if _summary_label == null:
 		return
 	var total := 0
 	var got := 0
@@ -241,7 +299,10 @@ func _refresh_summary() -> void:
 		var block := _block_of(str(tab.get("id", "")))
 		total += int(block.get("total", 0))
 		got += int(block.get("unlocked", 0))
-		for entry: Dictionary in (block.get("entries", []) as Array):
+		for raw_entry: Variant in _as_array(block.get("entries", [])):
+			if not (raw_entry is Dictionary):
+				continue
+			var entry: Dictionary = raw_entry as Dictionary
 			if bool(entry.get("unlocked", false)) and not bool(entry.get("claimed", false)):
 				claimable += 1
 	var text := "圖鑑進度 %d / %d" % [got, total]
@@ -249,14 +310,16 @@ func _refresh_summary() -> void:
 		text += "　·　🔴 %d 項可領取" % claimable
 	_summary_label.text = text
 
-	var sets := _codex.call("active_sets") as Array
+	var sets := _as_array(_call_codex("active_sets"))
 	if sets.is_empty():
 		_set_label.text = "尚未啟動任何套裝加成"
 		_set_label.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	else:
 		var names: Array[String] = []
-		for s: Variant in sets:
-			names.append("【%s】" % str((s as Dictionary).get("name", "")))
+		for raw_set: Variant in sets:
+			if not (raw_set is Dictionary):
+				continue
+			names.append("【%s】" % str((raw_set as Dictionary).get("name", "")))
 		_set_label.text = "已啟動：%s" % "".join(names)
 		_set_label.add_theme_color_override("font_color", UIStyle.MINT)
 
@@ -310,14 +373,16 @@ func _build_sets_panel() -> void:
 
 
 func _refresh_sets() -> void:
-	if _sets_box == null or _codex == null:
+	if _sets_box == null:
 		return
 	for child in _sets_box.get_children():
 		child.queue_free()
 
-	var filter: Dictionary = TAB_SET_FILTERS.get(_active_tab, {}) as Dictionary
+	var filter: Dictionary = _as_dict(TAB_SET_FILTERS.get(_active_tab, {}))
 	var shown := 0
-	for raw: Variant in (_codex.call("set_progress") as Array):
+	for raw: Variant in _as_array(_call_codex("set_progress")):
+		if not (raw is Dictionary):
+			continue
 		var st: Dictionary = raw as Dictionary
 		if not _set_matches(st, filter):
 			continue
@@ -386,13 +451,16 @@ func _set_row(st: Dictionary) -> Control:
 
 
 func _refresh_list() -> void:
-	if _list_box == null or _codex == null:
+	if _list_box == null:
 		return
 	for child in _list_box.get_children():
 		child.queue_free()
 
 	var block := _block_of(_active_tab)
-	var entries: Array = block.get("entries", []) as Array
+	var entries: Array = []
+	for raw_entry: Variant in _as_array(block.get("entries", [])):
+		if raw_entry is Dictionary:
+			entries.append(raw_entry)
 	if entries.is_empty():
 		_list_box.add_child(UIStyle.label("這一頁還沒有資料", 26, UIStyle.TEXT_MUTED))
 		return
@@ -402,7 +470,9 @@ func _refresh_list() -> void:
 		_list_box.add_child(_permanent_summary_card(entries))
 
 	# 有可領取的排前面：玩家一打開就看到「有事可做」。
-	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+	entries.sort_custom(func(a: Variant, b: Variant) -> bool:
+		if not (a is Dictionary) or not (b is Dictionary):
+			return false
 		var ca := bool(a.get("unlocked", false)) and not bool(a.get("claimed", false))
 		var cb := bool(b.get("unlocked", false)) and not bool(b.get("claimed", false))
 		if ca != cb:
@@ -413,8 +483,9 @@ func _refresh_list() -> void:
 	)
 
 	var source := _source_of(_active_tab)
-	for entry: Dictionary in entries:
-		_list_box.add_child(_entry_row(entry, source))
+	for raw_entry: Variant in entries:
+		if raw_entry is Dictionary:
+			_list_box.add_child(_entry_row(raw_entry as Dictionary, source))
 
 
 func _entry_row(entry: Dictionary, source_hint: String) -> Control:
@@ -488,8 +559,8 @@ func _entry_row(entry: Dictionary, source_hint: String) -> Control:
 			col.add_child(bl)
 
 	# 技能條目顯示歷史最高等級。
-	var progress := int(entry.get("progress", 0))
-	var max_progress := int(entry.get("max_progress", 1))
+	var progress := int(_num(entry.get("progress", 0)))
+	var max_progress := int(_num(entry.get("max_progress", 1)))
 	if max_progress > 1:
 		var bar := ProgressBar.new()
 		bar.custom_minimum_size = Vector2(0, 12)
@@ -501,7 +572,7 @@ func _entry_row(entry: Dictionary, source_hint: String) -> Control:
 		col.add_child(bar)
 
 	# 右：領取鍵 / 紅點
-	var reward := int(entry.get("reward", 0))
+	var reward := int(_num(entry.get("reward", 0)))
 	if unlocked:
 		if claimed:
 			row.add_child(UIStyle.label("已領取", 22, UIStyle.TEXT_MUTED))
@@ -551,7 +622,7 @@ func _format_stats(values: Dictionary) -> String:
 	var keys: Array = values.keys()
 	keys.sort()
 	for k: Variant in keys:
-		var v := float(values[k])
+		var v := _num(values[k])
 		if is_zero_approx(v):
 			continue
 		parts.append(_format_stat(str(k), v))
@@ -591,13 +662,15 @@ func _permanent_summary_card(entries: Array) -> Control:
 	var texts: Array[String] = []
 	var count := 0
 	for raw: Variant in entries:
+		if not (raw is Dictionary):
+			continue
 		var entry: Dictionary = raw as Dictionary
 		if not bool(entry.get("unlocked", false)):
 			continue
 		count += 1
 		var values := _entry_bonus_values(entry)
 		for k: Variant in values.keys():
-			totals[str(k)] = float(totals.get(str(k), 0.0)) + float(values[k])
+			totals[str(k)] = _num(totals.get(str(k), 0.0)) + _num(values[k])
 		if values.is_empty():
 			var t := _entry_bonus_text(entry)
 			if not t.is_empty():
@@ -626,9 +699,7 @@ func _permanent_summary_card(entries: Array) -> Control:
 
 
 func _on_claim(entry_id: String, reward: int) -> void:
-	if _codex == null:
-		return
-	var result: Dictionary = _codex.call("claim", entry_id) as Dictionary
+	var result: Dictionary = _as_dict(_call_codex("claim", [entry_id]))
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "領取失敗")))
 		return
@@ -644,7 +715,7 @@ func _on_claim(entry_id: String, reward: int) -> void:
 # ----------------------------------------------------------------------------
 
 func _open_bonus_modal() -> void:
-	if _codex == null:
+	if _codex_node() == null:
 		return
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.72)
@@ -672,10 +743,10 @@ func _open_bonus_modal() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
+	var mods: Dictionary = _as_dict(_call_codex("get_stat_modifiers"))
 	var any := false
 	for key: Variant in mods.keys():
-		var v := float(mods[key])
+		var v := _num(mods[key])
 		if v <= 0.0:
 			continue
 		any = true
@@ -690,7 +761,7 @@ func _open_bonus_modal() -> void:
 	box.add_child(hint)
 
 	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.1)))
-	for line: Variant in (_codex.call("summary_lines") as Array):
+	for line: Variant in _as_array(_call_codex("summary_lines")):
 		var l := UIStyle.label(str(line), 22, UIStyle.TEXT_LIGHT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(l)
