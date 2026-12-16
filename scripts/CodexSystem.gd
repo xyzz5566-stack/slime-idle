@@ -716,6 +716,65 @@ func get_stat_modifiers() -> Dictionary:
 	return out
 
 
+# ============================================================================
+# 圖鑑永久加成（core／clothes／accessories）
+# ============================================================================
+
+## 這三類條目屬「取得即永久生效」：只要解鎖過就一直算加成，
+## 與目前是否穿戴／裝配完全無關，所以這裡只讀 unlocked。
+const PERMANENT_CODEX_SECTIONS: Array[String] = ["core", "clothes", "accessories"]
+
+## 加總已解鎖的 core（核心）／clothes（衣服）／accessories（飾品）條目，
+## 回傳永久生命值與基礎屬性加成的 Dictionary（只含實際出現的鍵）。
+## 例：{"max_hp": 120, "attack": 8, "defense_percent": 0.05}
+func get_permanent_codex_bonuses() -> Dictionary:
+	var out: Dictionary = {}
+	for s: Dictionary in sections:
+		var sid := str(s.get("id", ""))
+		if not PERMANENT_CODEX_SECTIONS.has(sid):
+			continue
+		for raw: Variant in (s.get("entries", []) as Array):
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = raw as Dictionary
+			if not _permanent_entry_unlocked(sid, entry):
+				continue
+			var block: Variant = entry.get("bonus", null)
+			if typeof(block) != TYPE_DICTIONARY:
+				block = entry.get("stats", null)
+			if typeof(block) == TYPE_DICTIONARY:
+				for key: Variant in (block as Dictionary).keys():
+					_add_bonus_value(out, str(key), (block as Dictionary)[key])
+			else:
+				# 條目也可以直接把生命值／屬性寫在頂層。
+				for key2: String in ["max_hp", "hp", "attack", "defense", "speed"]:
+					_add_bonus_value(out, key2, entry.get(key2, null))
+	return out
+
+
+func _permanent_entry_unlocked(section_id: String, entry: Dictionary) -> bool:
+	var explicit := str(entry.get("codex_id", ""))
+	if not explicit.is_empty() and bool(unlocked.get(explicit, false)):
+		return true
+	var iid := str(entry.get("id", ""))
+	if iid.is_empty():
+		return false
+	return bool(unlocked.get("%s:%s" % [section_id, iid], false))
+
+
+func _add_bonus_value(out: Dictionary, key: String, value: Variant) -> void:
+	if key.is_empty() or (typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT):
+		return
+	if not out.has(key):
+		out[key] = value
+		return
+	var prev: Variant = out[key]
+	if typeof(prev) == TYPE_INT and typeof(value) == TYPE_INT:
+		out[key] = int(prev) + int(value)
+	else:
+		out[key] = float(prev) + float(value)
+
+
 ## 每組套裝的進度（UI 進度條與總覽面板共用這一份計算）。
 ## 回傳 [{id,name,desc,category,section_id,have,need,ratio,active,bonus_text,bonus}]。
 ## 為什麼不放在 UI：套裝的 have／need 跟 _set_active() 是同一套規則，
