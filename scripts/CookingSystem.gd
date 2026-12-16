@@ -2022,3 +2022,228 @@ func _number_dict(source: Dictionary, key: String) -> Dictionary:
 	if typeof(value) != TYPE_DICTIONARY:
 		return {}
 	return value as Dictionary
+
+
+# ============================================================================
+# 三格神秘研究、暗黑料理餵食、圖鑑食補鍋與稀有素材貼補
+# ============================================================================
+
+var research_fail_streak: int = 0
+var research_repeat_warn_date: String = ""
+var dark_dish_eaten_count: int = 0
+var essence_stew_used_total: int = 0
+var essence_trade_date: String = ""
+var essence_trade_count_today: int = 0
+
+const RESEARCH_PITY_MAX: int = 5
+const ESSENCE_STEW_TOTAL_CAP: int = 1000
+const ESSENCE_TRADE_DAILY_CAP: int = 3
+const ESSENCE_TRADE_COST: int = 5
+
+
+func get_unlocked_hidden_recipes() -> Array[String]:
+	var out: Array[String] = []
+	for rid: String in unlocked_recipes:
+		var r: Dictionary = recipes.get(rid, {}) as Dictionary
+		if bool(r.get("hidden", false)) and not bool(r.get("is_dark", false)):
+			out.append(rid)
+	return out
+
+
+func get_total_hidden_recipe_count() -> int:
+	var n := 0
+	for rid: String in recipe_order:
+		var r: Dictionary = recipes.get(rid, {}) as Dictionary
+		if bool(r.get("hidden", false)) and not bool(r.get("is_dark", false)):
+			n += 1
+	return n
+
+
+func is_all_hidden_unlocked() -> bool:
+	var total := get_total_hidden_recipe_count()
+	return total > 0 and get_unlocked_hidden_recipes().size() >= total
+
+
+func should_warn_repeat_research() -> bool:
+	var today := Time.get_date_string_from_system()
+	return research_repeat_warn_date != today
+
+
+func mark_repeat_research_warned() -> void:
+	research_repeat_warn_date = Time.get_date_string_from_system()
+	if _gm != null:
+		_gm.call("mark_dirty")
+
+
+## 匹配三格材料組合（忽略順序）：命中回傳 recipe_id，否則回傳 ""
+func match_mystery_combo(items: Array[String]) -> String:
+	var sorted_in := items.duplicate()
+	sorted_in.sort()
+	for rid: String in recipe_order:
+		var r: Dictionary = recipes.get(rid, {}) as Dictionary
+		if not bool(r.get("hidden", false)) or bool(r.get("is_dark", false)):
+			continue
+		var raw_combo: Variant = r.get("research_combo", [])
+		if typeof(raw_combo) != TYPE_ARRAY or (raw_combo as Array).size() != sorted_in.size():
+			continue
+		var target: Array[String] = []
+		for x: Variant in (raw_combo as Array):
+			target.append(str(x))
+		target.sort()
+		if target == sorted_in:
+			return rid
+	return ""
+
+
+## 執行三格神秘研究（inputs 為 {item_id: amount}，總共 3 格投入）
+func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Dictionary:
+	if _gm == null or slot_items.size() != 3:
+		return {"ok": false, "reason": "請放入 3 格研究食材"}
+	if not bool(_gm.call("has_resources", amounts)):
+		return {"ok": false, "reason": "投入素材不足"}
+
+	var matched_id := match_mystery_combo(slot_items)
+	# 若已解鎖過此隱藏配方，直接按常規配方開始烹飪
+	if not matched_id.is_empty() and unlocked_recipes.has(matched_id):
+		return start_cooking(matched_id, -1)
+
+	for k: Variant in amounts.keys():
+		var amt := int(amounts[k])
+		if amt > 0:
+			_gm.call("spend_resource", str(k), amt)
+
+	if not matched_id.is_empty():
+		unlock_recipe(matched_id)
+		dish_stock[matched_id] = int(dish_stock.get(matched_id, 0)) + 1
+		research_fail_streak = 0
+		_gm.call("mark_dirty")
+		return {"ok": true, "discovered": true, "recipe_id": matched_id}
+
+	# 未命中：退還 90% 稀有素材/變異精華（最低保底 1 個，第 5 次連敗全額退還）
+	research_fail_streak += 1
+	var pity_triggered := research_fail_streak >= RESEARCH_PITY_MAX
+	var refunded: Dictionary = {}
+	var basic_keys := ["crops", "fish", "ore", "meat", "leather", "gold"]
+	for k: Variant in amounts.keys():
+		var key := str(k)
+		var amt := int(amounts[k])
+		if amt <= 0 or basic_keys.has(key):
+			continue
+		var ret := amt if pity_triggered else maxi(1, int(floor(float(amt) * 0.9)))
+		_gm.call("add_resource_from", "cooking_refund", key, ret)
+		refunded[key] = ret
+
+	dish_stock["recipe_dark_dish"] = int(dish_stock.get("recipe_dark_dish", 0)) + 1
+	var clue_text := ""
+	if pity_triggered:
+		research_fail_streak = 0
+		for rid: String in recipe_order:
+			var r: Dictionary = recipes.get(rid, {}) as Dictionary
+			if bool(r.get("hidden", false)) and not bool(r.get("is_dark", false)) and not unlocked_recipes.has(rid):
+				var combo: Array = r.get("research_combo", []) as Array
+				if not combo.is_empty():
+					clue_text = "史萊姆在鍋底翻到紙條：【%s】需要放入 %s！" % [str(r.get("name", rid)), str(combo[0])]
+				break
+		if clue_text.is_empty():
+			clue_text = "史萊姆幫你撿回了全部稀有素材（100% 退還）！"
+
+	_gm.call("mark_dirty")
+	return {
+		"ok": true, "discovered": false, "dark_dish": true,
+		"refunded": refunded, "streak": research_fail_streak, "clue": clue_text
+	}
+
+
+## 餵食暗黑料理：方案 A 雙段遞減永久屬性（1~30 次 +3，31~100 次 +1，100 次後給金幣）
+## 註：base_stats 只認 max_hp / attack / attack_speed / crit_rate，"defense" 不在其中，
+##     因此每次隨機挑一項，並按該屬性的量級縮放（+3 → HP 60 / 攻擊 3 / 攻速 0.03）。
+func feed_dark_dish(count: int = 1) -> Dictionary:
+	var have := get_dish_amount("recipe_dark_dish")
+	if have <= 0 or count <= 0:
+		return {"ok": false, "reason": "沒有暗黑料理"}
+	var use := mini(count, have)
+	dish_stock["recipe_dark_dish"] = have - use
+	if int(dish_stock["recipe_dark_dish"]) <= 0:
+		dish_stock.erase("recipe_dark_dish")
+
+	var gain: Dictionary = {}
+	var stat_keys := ["max_hp", "attack", "attack_speed"]
+	for _i in range(use):
+		dark_dish_eaten_count += 1
+		var bonus := 3 if dark_dish_eaten_count <= 30 else (1 if dark_dish_eaten_count <= 100 else 0)
+		if bonus > 0:
+			var pick: String = stat_keys[_rng.randi() % stat_keys.size()]
+			var add := float(bonus) * (20.0 if pick == "max_hp" else (1.0 if pick == "attack" else 0.01))
+			gain[pick] = float(gain.get(pick, 0.0)) + add
+		elif _gm != null:
+			_gm.call("add_resource_from", "dark_dish", "gold", 50)
+
+	if not gain.is_empty() and _gm != null:
+		_gm.call("apply_cooking_gain", gain)
+	_gm.call("mark_dirty")
+	var report := {"ok": true, "recipe_id": "recipe_dark_dish", "count": use, "gain": gain, "dark_reaction": true, "total_eaten": dark_dish_eaten_count}
+	slime_fed.emit(report)
+	return report
+
+
+## 圖鑑驅動・變異食補鍋參數：{ max_essence, efficiency, time_mult, remaining_cap }
+func get_essence_stew_profile() -> Dictionary:
+	var k := get_unlocked_hidden_recipes().size()
+	var max_e := 2
+	var eff := 1.0
+	var t_mult := 1.0
+	if is_all_hidden_unlocked():
+		max_e = 20; eff = 1.6; t_mult = 0.5
+	elif k >= 6:
+		max_e = 10; eff = 1.4; t_mult = 0.7
+	elif k >= 3:
+		max_e = 5; eff = 1.2; t_mult = 0.85
+	return {
+		"unlocked_count": k,
+		"max_essence": max_e,
+		"efficiency": eff,
+		"time_mult": t_mult,
+		"remaining_cap": maxi(0, ESSENCE_STEW_TOTAL_CAP - essence_stew_used_total),
+	}
+
+
+## 一鍵製作圖鑑食補鍋（預設保留至少 3 顆變異精華給研究用，除非已全解鎖）
+func cook_essence_stew(use_essence: int) -> Dictionary:
+	if _gm == null:
+		return {"ok": false, "reason": "系統未就緒"}
+	var prof := get_essence_stew_profile()
+	var inv := _gm.get("inventory") as Dictionary
+	var owned := int(inv.get("mutation_essence", 0))
+	var reserve := 0 if is_all_hidden_unlocked() else 3
+	var avail := maxi(0, owned - reserve)
+	var cap_left := int(prof["remaining_cap"])
+	var spend := mini(use_essence, mini(int(prof["max_essence"]), mini(avail, cap_left)))
+	if spend <= 0:
+		return {"ok": false, "reason": "可用變異精華不足（未全解鎖前預設保留 3 顆研究用）"}
+	if not bool(_gm.call("spend_resource", "mutation_essence", spend)):
+		return {"ok": false, "reason": "變異精華不足"}
+
+	essence_stew_used_total += spend
+	var total_pts := int(ceil(float(spend) * 2.0 * float(prof["efficiency"])))
+	var gain := {"max_hp": float(total_pts * 5), "attack": float(total_pts)}
+	_gm.call("apply_cooking_gain", gain)
+	_gm.call("mark_dirty")
+	return {"ok": true, "spent": spend, "gain": gain, "remaining_cap": maxi(0, ESSENCE_STEW_TOTAL_CAP - essence_stew_used_total)}
+
+
+## 全圖鑑解鎖後：每日限 3 次以 5 變異精華兌換 1 個指定稀有素材
+func trade_essence_for_rare(target_item_id: String) -> Dictionary:
+	if not is_all_hidden_unlocked():
+		return {"ok": false, "reason": "需先 100% 解鎖隱藏食譜圖鑑"}
+	var today := Time.get_date_string_from_system()
+	if essence_trade_date != today:
+		essence_trade_date = today
+		essence_trade_count_today = 0
+	if essence_trade_count_today >= ESSENCE_TRADE_DAILY_CAP:
+		return {"ok": false, "reason": "今日兌換次數已達上限（3/3）"}
+	if _gm == null or not bool(_gm.call("spend_resource", "mutation_essence", ESSENCE_TRADE_COST)):
+		return {"ok": false, "reason": "變異精華不足（需 5 顆）"}
+	essence_trade_count_today += 1
+	_gm.call("add_resource_from", "essence_trade", target_item_id, 1)
+	_gm.call("mark_dirty")
+	return {"ok": true, "item_id": target_item_id, "remaining_today": ESSENCE_TRADE_DAILY_CAP - essence_trade_count_today}
