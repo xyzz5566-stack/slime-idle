@@ -33,10 +33,13 @@ func _ready() -> void:
 	_dim.color = Color(0, 0, 0, 0.72)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dim.gui_input.connect(_on_dim_gui_input)
 	add_child(_dim)
 
 	_center = CenterContainer.new()
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 置中層本身不吃事件，點擊才會穿到 _dim；卡片自己是 STOP，仍攔得住。
+	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_center)
 
 	_card = UIStyle.card_container(UIStyle.CARD, 40)
@@ -53,6 +56,12 @@ func _ready() -> void:
 ## 子類別在這裡塞內容。
 func _build_content(_box: VBoxContainer) -> void:
 	pass
+
+
+## 點擊卡片外的半透明遮罩即關閉彈窗。
+func _on_dim_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		close()
 
 
 ## 關閉並釋放自己。所有彈窗都走這條路，避免漏掉 _dim 變成卡死的黑幕。
