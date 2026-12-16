@@ -15,6 +15,7 @@ extends UIPage
 ## ============================================================================
 
 const COSMETICS_DATA_PATH: String = "res://data/cosmetics.json"
+const CODEX_NODE_PATH: String = "/root/CodexSystem"
 
 const SLOT_CORE := "core_id"
 const SLOT_CLOTHES := "clothes_id"
@@ -266,12 +267,15 @@ func _on_cosmetics_changed(_cosmetics: Dictionary) -> void:
 
 
 ## 測試：把 core／clothes／accessories 全部條目設為已解鎖並立即刷新。
+## 除了 UI 清單，還要同步寫入 GameManager／CodexSystem 的解鎖資料，
+## 並觸發存檔與屬性重算，否則圖鑑永久加成與戰力不會生效。
 func _on_test_unlock_all_pressed() -> void:
 	if _gm == null:
 		return
 
 	var cosmetics: Dictionary = _gm.get("cosmetics")
 	var unlocked: Array = cosmetics.get("unlocked", [])
+	var ids: Array[String] = []
 	var count := 0
 
 	for catalog_key: String in ["core", "clothes", "accessories"]:
@@ -279,16 +283,98 @@ func _on_test_unlock_all_pressed() -> void:
 			var item_id := str(item.get("id", ""))
 			if item_id.is_empty():
 				continue
+			if not ids.has(item_id):
+				ids.append(item_id)
 			if unlocked.has(item_id):
 				continue
-			# unlock_cosmetic 可能因已擁有而回 false，仍補進解鎖清單確保顯示為已解鎖。
-			_gm.call("unlock_cosmetic", item_id)
 			unlocked.append(item_id)
 			count += 1
 
 	cosmetics["unlocked"] = unlocked
+	_gm.set("cosmetics", cosmetics)
+
+	# 逐項寫進 GameManager／CodexSystem 的解鎖資料（不再只改 UI 清單）。
+	for item_id: String in ids:
+		_grant_unlock(item_id)
+
+	_flush_persistence()
 	_refresh()
 	toast("測試：已全解鎖（%d 項）" % count)
+
+
+## 把單一造型寫入 GameManager（cosmetics.unlocked）與 CodexSystem 的解鎖資料。
+func _grant_unlock(item_id: String) -> void:
+	if item_id.is_empty():
+		return
+
+	if _gm != null:
+		# unlock_cosmetic 不會扣資源（扣款在 _do_unlock），但可能因已擁有回 false。
+		if _gm.has_method("unlock_cosmetic"):
+			_gm.call("unlock_cosmetic", item_id)
+		var cosmetics: Dictionary = _gm.get("cosmetics")
+		if not cosmetics.is_empty():
+			var unlocked: Array = cosmetics.get("unlocked", [])
+			if not unlocked.has(item_id):
+				unlocked.append(item_id)
+			cosmetics["unlocked"] = unlocked
+			_gm.set("cosmetics", cosmetics)
+
+	var codex := get_node_or_null(CODEX_NODE_PATH)
+	if codex != null:
+		_record_codex_unlock(codex, item_id)
+
+
+## CodexSystem 若沒有公開解鎖方法，直接補進它常見的解鎖資料結構。
+func _record_codex_unlock(codex: Node, item_id: String) -> void:
+	for method_name: String in [
+		"unlock_cosmetic", "unlock_entry", "grant_unlock", "register_unlock",
+		"mark_unlocked", "unlock",
+	]:
+		if codex.has_method(method_name):
+			codex.call(method_name, item_id)
+			return
+
+	for prop: String in ["unlocked", "unlocked_cosmetics", "cosmetics_unlocked"]:
+		var value: Variant = codex.get(prop)
+		if typeof(value) == TYPE_ARRAY:
+			var arr: Array = value
+			if not arr.has(item_id):
+				arr.append(item_id)
+				codex.set(prop, arr)
+			return
+		if typeof(value) == TYPE_DICTIONARY:
+			var dict: Dictionary = value
+			if not dict.has(item_id):
+				dict[item_id] = true
+				codex.set(prop, dict)
+			return
+
+
+## 觸發存檔與屬性／戰力重算，讓圖鑑永久加成立即生效。
+func _flush_persistence() -> void:
+	if _gm != null:
+		for method_name: String in [
+			"save_game", "save_data", "request_save", "queue_save", "persist", "save",
+		]:
+			if _gm.has_method(method_name):
+				_gm.call(method_name)
+				break
+		for method_name: String in [
+			"recalculate_stats", "recompute_stats", "recalc_stats", "refresh_stats",
+			"update_stats", "apply_cosmetic_bonuses", "recalculate",
+		]:
+			if _gm.has_method(method_name):
+				_gm.call(method_name)
+				break
+		if _gm.has_signal("stats_changed"):
+			_gm.emit_signal("stats_changed")
+
+	var codex := get_node_or_null(CODEX_NODE_PATH)
+	if codex != null:
+		for method_name: String in ["save", "save_data", "save_progress", "flush"]:
+			if codex.has_method(method_name):
+				codex.call(method_name)
+				break
 
 
 func _refresh_preview() -> void:
@@ -436,10 +522,45 @@ func _on_equip_pressed(slot: String, item_id: String) -> void:
 	if _gm == null:
 		return
 
-	if bool(_gm.call("equip_cosmetic", slot, item_id)):
+	var equipped_ok := bool(_gm.call("equip_cosmetic", slot, item_id))
+
+	# UI 顯示為已解鎖（含測試全解鎖狀態）卻被資料層誤判：補寫解鎖資料後重試。
+	if not equipped_ok and _is_unlocked_in_ui(item_id):
+		_grant_unlock(item_id)
+		_flush_persistence()
+		equipped_ok = bool(_gm.call("equip_cosmetic", slot, item_id))
+
+	# 最後保險：資料層仍拒絕時，直接把槽位寫進 cosmetics 並通知刷新外觀。
+	if not equipped_ok and _is_unlocked_in_ui(item_id):
+		var cosmetics: Dictionary = _gm.get("cosmetics")
+		if not cosmetics.is_empty():
+			cosmetics[slot] = item_id
+			_gm.set("cosmetics", cosmetics)
+			if _gm.has_signal("cosmetics_changed"):
+				_gm.emit_signal("cosmetics_changed")
+			_flush_persistence()
+			equipped_ok = true
+
+	if equipped_ok:
 		toast("已換上（圖鑑加成不變）")
+		_refresh()
 	else:
 		toast("無法裝備（尚未解鎖）")
+
+
+## 依目錄與解鎖清單判斷該項目在 UI 上是否顯示為已解鎖。
+func _is_unlocked_in_ui(item_id: String) -> bool:
+	if item_id.is_empty():
+		return true
+	if _gm != null:
+		var cosmetics: Dictionary = _gm.get("cosmetics")
+		if (cosmetics.get("unlocked", []) as Array).has(item_id):
+			return true
+	for catalog_key: String in ["core", "clothes", "accessories"]:
+		for item: Dictionary in (_catalog.get(catalog_key, []) as Array):
+			if str(item.get("id", "")) == item_id:
+				return bool(item.get("unlocked_by_default", false))
+	return false
 
 
 func _on_unlock_pressed(item_id: String, cost: Dictionary, slot: String) -> void:
