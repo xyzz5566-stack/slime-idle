@@ -1073,7 +1073,17 @@ func get_player_combat_stats() -> Dictionary:
 	# 介面先預留：解鎖新的裝備／外觀時把永久加成寫進 equipment.codex_bonus，
 	# 這裡每次都重算，因此換穿／卸下都不會讓這份加成消失或重複疊加。
 	# 穿戴槽位只影響主動技、單一被動技與角色外觀，不影響這一段。
+	# 直接向 CodexSystem 取得已解鎖裝備／外觀的永久生命與屬性加成，
+	# 再與本機 equipment.codex_bonus 合併（同鍵取較大值，不重複疊加）。
 	var equip_codex: Dictionary = get_codex_permanent_bonus()
+	if codex != null and codex.has_method("get_permanent_codex_bonuses"):
+		var sys_bonus_value: Variant = codex.call("get_permanent_codex_bonuses")
+		if typeof(sys_bonus_value) == TYPE_DICTIONARY:
+			for stat_key: String in (sys_bonus_value as Dictionary).keys():
+				var sys_val := _read_number(sys_bonus_value as Dictionary, stat_key, 0.0)
+				var cur_val := _read_number(equip_codex, stat_key, 0.0)
+				if absf(sys_val) > absf(cur_val):
+					equip_codex[stat_key] = sys_val
 	if not equip_codex.is_empty():
 		max_hp += _read_number(equip_codex, "max_hp", 0.0)
 		max_hp += _read_number(equip_codex, "max_hp_flat", 0.0)
@@ -1096,18 +1106,11 @@ func get_player_combat_stats() -> Dictionary:
 		if e_hp_pct > 0.0:
 			max_hp *= (1.0 + e_hp_pct)
 
-	# --- 飾品功能性數值加成（只有 accessories 的 stat_bonus 進面板）----------
+	# --- 穿戴槽位（core / clothes / accessories）不套用基礎屬性 --------------
+	# 槽位僅決定主動技、單一被動技與外觀顯示；圖鑑永久加成已在上方計入，
+	# 此處不再讀取 accessories.stat_bonus，避免重複疊加穿戴中的基礎屬性。
 	if equipment.is_empty():
 		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
-	var acc_bonus: Dictionary = _read_dict(equipment["accessories"], "stat_bonus")
-	max_hp += _read_number(acc_bonus, "max_hp", 0.0)
-	atk += _read_number(acc_bonus, "attack", 0.0)
-	atk_speed += _read_number(acc_bonus, "atk_speed", 0.0)
-	move_speed += _read_number(acc_bonus, "move_speed", 0.0)
-	crit_rate += _read_number(acc_bonus, "crit_rate", 0.0)
-	crit_dmg += _read_number(acc_bonus, "crit_dmg", 0.0)
-	damage_reduction += _read_number(acc_bonus, "damage_reduction", 0.0)
-	hp_regen += _read_number(acc_bonus, "hp_regen", 0.0)
 
 	# --- 上限夾制 -----------------------------------------------------------
 	crit_rate = clampf(crit_rate, 0.0, _read_number(caps, "crit_rate", 1.0))
