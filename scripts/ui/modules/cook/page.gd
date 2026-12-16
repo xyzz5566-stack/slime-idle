@@ -29,6 +29,29 @@ var _highlight_recipe: String = ""
 var _recipe_card_nodes: Dictionary = {}
 var _recommended_id: String = ""
 
+## 神祕研究的 3 個材料槽（空字串 = 該槽未選）。
+var _research_slots: Array[String] = ["", "", ""]
+var _research_slot_btns: Array[Button] = []
+var _research_btn: Button = null
+var _research_hint: Label = null
+## 「今天第一次重複研究已解鎖配方」的兩段式確認狀態。
+var _research_confirm_pending: bool = false
+
+var _stew_label: Label = null
+var _stew_btn: Button = null
+var _trade_btn: Button = null
+var _trade_pick_btn: Button = null
+var _trade_target: String = ""
+
+const RESEARCH_CANDIDATES: Array[String] = [
+	"crops", "fish", "meat", "herb_leaf", "salt_crystal",
+	"magma_core", "mutant_fruit", "crown_shard", "mutation_essence",
+]
+const TRADE_CANDIDATES: Array[String] = [
+	"herb_leaf", "salt_crystal", "magma_core", "mutant_fruit",
+	"crown_shard", "golden_scale", "fish_king_scale",
+]
+
 
 func _build_body() -> void:
 	_cooking = get_node_or_null("/root/CookingSystem")
@@ -40,6 +63,7 @@ func _build_body() -> void:
 
 	_build_fever_bar()
 	_build_collect_card()
+	_build_mystery_section()
 
 	# 配方材料看不見就得憑記憶猜，直接在頁面上給資源列。
 
@@ -231,6 +255,271 @@ func _refresh() -> void:
 	_rebuild_recipes()
 	_refresh_rank()
 	_refresh_collect_button()
+	_refresh_mystery()
+
+
+# ============================================================================
+# 神秘研究 & 圖鑑食補
+# ============================================================================
+
+func _build_mystery_section() -> void:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	card.add_child(box)
+
+	box.add_child(UIStyle.title("三格神秘研究", 30, Color("#c084fc")))
+	var desc := UIStyle.label(
+		"投入 3 種材料賭一道隱藏食譜。失敗退還 90% 稀有素材（保底 1 個）並產出暗黑料理；"
+		+ "連續失敗 5 次史萊姆會幫忙找線索。",
+		20, UIStyle.TEXT_MUTED)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(desc)
+
+	var slot_row := HBoxContainer.new()
+	slot_row.add_theme_constant_override("separation", 10)
+	box.add_child(slot_row)
+
+	_research_slot_btns.clear()
+	for i in range(3):
+		var slot_btn := UIStyle.button("＋材料", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+		slot_btn.custom_minimum_size = Vector2(0, 72)
+		slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot_btn.pressed.connect(_on_research_slot_pressed.bind(i))
+		slot_row.add_child(slot_btn)
+		_research_slot_btns.append(slot_btn)
+
+	_research_hint = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
+	_research_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_research_hint)
+
+	_research_btn = UIStyle.button("開始研究", Color("#8b5cf6"), UIStyle.TEXT_LIGHT, 26)
+	_research_btn.custom_minimum_size = Vector2(0, 80)
+	_research_btn.pressed.connect(_on_research_pressed)
+	box.add_child(_research_btn)
+
+	# --- 圖鑑食補鍋 -------------------------------------------------------
+	var stew_card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
+	content().add_child(stew_card)
+	var stew_box := VBoxContainer.new()
+	stew_box.add_theme_constant_override("separation", 10)
+	stew_card.add_child(stew_box)
+	stew_box.add_child(UIStyle.title("圖鑑驅動・變異食補鍋", 30, UIStyle.MINT))
+	_stew_label = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
+	_stew_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stew_box.add_child(_stew_label)
+	_stew_btn = UIStyle.button("一鍵最大投入", UIStyle.MINT, UIStyle.TEXT_DARK, 26)
+	_stew_btn.custom_minimum_size = Vector2(0, 80)
+	_stew_btn.pressed.connect(_on_stew_pressed)
+	stew_box.add_child(_stew_btn)
+
+	var trade_row := HBoxContainer.new()
+	trade_row.add_theme_constant_override("separation", 10)
+	stew_box.add_child(trade_row)
+	_trade_pick_btn = UIStyle.button("選擇素材", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+	_trade_pick_btn.custom_minimum_size = Vector2(0, 72)
+	_trade_pick_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_pick_btn.pressed.connect(_on_trade_pick_pressed)
+	trade_row.add_child(_trade_pick_btn)
+	_trade_btn = UIStyle.button("稀有素材貼補", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	_trade_btn.custom_minimum_size = Vector2(0, 72)
+	_trade_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_btn.pressed.connect(_on_trade_pressed)
+	trade_row.add_child(_trade_btn)
+
+
+func _refresh_mystery() -> void:
+	if _research_btn == null or _cooking == null:
+		return
+	var inv: Dictionary = {}
+	if gm() != null:
+		inv = gm().get("inventory") as Dictionary
+
+	for i in range(_research_slot_btns.size()):
+		var btn := _research_slot_btns[i]
+		var key := _research_slots[i]
+		if key.is_empty():
+			btn.text = "＋材料"
+			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+		else:
+			btn.text = "%s ×%d" % [ResourceNames.short(key), int(inv.get(key, 0))]
+			UIStyle.apply_button_style(btn, Color("#4c1d95"), UIStyle.TEXT_LIGHT)
+
+	var filled := 0
+	for key in _research_slots:
+		if not key.is_empty():
+			filled += 1
+	if filled < 3:
+		_research_hint.text = "還要選 %d 格材料" % (3 - filled)
+		_research_btn.disabled = true
+	else:
+		var amounts := _research_slot_amounts()
+		# has_resources 在 GameManager 上，不是 CookingSystem。
+		var can := bool(gm().call("has_resources", amounts)) if gm() != null else false
+		_research_btn.disabled = not can
+		if gm() != null and not bool(can):
+			_research_hint.text = "材料不足，先確認背包數量"
+		elif _research_confirm_pending:
+			_research_hint.text = "這組今天已中過：再按一次「確定重做」才會扣材料"
+		else:
+			_research_hint.text = "材料齊全，可以開火"
+	_research_btn.text = "確定重做" if _research_confirm_pending else "開始研究"
+
+	_refresh_stew(inv)
+
+
+func _refresh_stew(inv: Dictionary) -> void:
+	if _cooking == null or _stew_label == null:
+		return
+	var prof: Dictionary = _cooking.call("get_essence_stew_profile") as Dictionary
+	var owned := int(inv.get("mutation_essence", 0))
+	# 常數不在執行期屬性表上，要用 script 的 constant map 讀，否則 get() 只會拿到 null。
+	var consts: Dictionary = {}
+	var script: Variant = _cooking.get_script()
+	if script != null and script.has_method("get_script_constant_map"):
+		consts = script.call("get_script_constant_map") as Dictionary
+	var total_cap := int(consts.get("ESSENCE_STEW_TOTAL_CAP", 1000))
+	var trade_cap := int(consts.get("ESSENCE_TRADE_DAILY_CAP", 3))
+	_stew_label.text = "目前上限 %d 精華／次　·　性價比 ×%.2f　·　耗時 ×%.2f　·　剩餘總量 %d／%d　·　持有 %d" % [
+		int(prof.get("max_essence", 2)), float(prof.get("efficiency", 1.0)),
+		float(prof.get("time_mult", 1.0)), int(prof.get("remaining_cap", 0)),
+		total_cap, owned,
+	]
+	_stew_btn.text = "一鍵最大投入（%d 精華）" % int(prof.get("max_essence", 2))
+
+	var all_unlocked := bool(_cooking.call("is_all_hidden_unlocked"))
+	_trade_pick_btn.visible = all_unlocked
+	_trade_btn.visible = all_unlocked
+	if not all_unlocked:
+		return
+	if _trade_target.is_empty():
+		_trade_target = TRADE_CANDIDATES[0]
+	_trade_pick_btn.text = ResourceNames.short(_trade_target)
+	var used := int(_cooking.get("essence_trade_count_today"))
+	_trade_btn.text = "5 精華換 1 個（今日剩 %d/%d）" % [maxi(0, trade_cap - used), trade_cap]
+	_trade_btn.disabled = used >= trade_cap
+
+
+func _research_slot_amounts() -> Dictionary:
+	var amounts: Dictionary = {}
+	for key in _research_slots:
+		if key.is_empty():
+			continue
+		amounts[key] = int(amounts.get(key, 0)) + 1
+	return amounts
+
+
+## 點材料槽循環切換：只列背包裡有的候選素材，最後一輪回到「未選」。
+func _on_research_slot_pressed(index: int) -> void:
+	if index < 0 or index >= _research_slots.size() or gm() == null:
+		return
+	var inv: Dictionary = gm().get("inventory") as Dictionary
+	var owned: Array[String] = []
+	for key in RESEARCH_CANDIDATES:
+		if int(inv.get(key, 0)) > 0:
+			owned.append(key)
+	if owned.is_empty():
+		toast("背包裡沒有可研究的素材")
+		return
+	var cur := _research_slots[index]
+	var next := ""
+	if cur.is_empty():
+		next = owned[0]
+	else:
+		var at := owned.find(cur)
+		next = owned[at + 1] if at >= 0 and at + 1 < owned.size() else ""
+	# 同一種素材最多重複兩格，避免三格全同而浪費。
+	var same := 0
+	for j in range(_research_slots.size()):
+		if j != index and _research_slots[j] == next:
+			same += 1
+	if not next.is_empty() and same >= 2:
+		next = ""
+	_research_slots[index] = next
+	_research_confirm_pending = false
+	_refresh_mystery()
+
+
+func _on_research_pressed() -> void:
+	if _cooking == null:
+		return
+	for key in _research_slots:
+		if key.is_empty():
+			toast("請先選滿 3 格材料")
+			return
+	var slots: Array[String] = []
+	for key in _research_slots:
+		slots.append(key)
+
+	# 命中已解鎖配方：當天第一次要確認，免得手滑把材料再花一次。
+	if not _research_confirm_pending and bool(_cooking.call("should_warn_repeat_research")):
+		var matched := str(_cooking.call("match_mystery_combo", slots))
+		if not matched.is_empty() and bool(_cooking.call("is_unlocked", matched)):
+			_research_confirm_pending = true
+			_refresh_mystery()
+			toast("這組已經解鎖過了，再按一次確認重做")
+			return
+
+	# 只有在「重做已解鎖配方」時才消耗當天的警告額度；
+	# 首次發現若也吃掉額度，同一天之後重做就不會再提醒。
+	var repeating := _research_confirm_pending
+	var result: Dictionary = _cooking.call("research_mystery", slots, _research_slot_amounts()) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "研究失敗")))
+		return
+
+	_research_confirm_pending = false
+	if repeating:
+		_cooking.call("mark_repeat_research_warned")
+	for i in range(_research_slots.size()):
+		_research_slots[i] = ""
+
+	if bool(result.get("discovered", false)):
+		var rid := str(result.get("recipe_id", ""))
+		var recipe: Dictionary = _cooking.call("get_recipe", rid) as Dictionary
+		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+		FloatingText.spawn_center_top(shell, "解鎖隱藏食譜：%s" % str(recipe.get("name", rid)), Color("#c084fc"))
+		toast("研究成功！已解鎖「%s」" % str(recipe.get("name", rid)))
+	else:
+		var clue := str(result.get("clue", ""))
+		toast(clue if not clue.is_empty() else "沒中，但拿到一份暗黑料理")
+	_refresh()
+
+
+func _on_stew_pressed() -> void:
+	if _cooking == null:
+		return
+	var prof: Dictionary = _cooking.call("get_essence_stew_profile") as Dictionary
+	var result: Dictionary = _cooking.call("cook_essence_stew", int(prof.get("max_essence", 2))) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法開鍋")))
+		return
+	toast("投入 %d 精華：最大生命 +%d、攻擊 +%d" % [
+		int(result.get("spent", 0)),
+		int((result.get("gain", {}) as Dictionary).get("max_hp", 0.0)),
+		int((result.get("gain", {}) as Dictionary).get("attack", 0.0)),
+	])
+	_refresh()
+
+
+func _on_trade_pick_pressed() -> void:
+	var at := TRADE_CANDIDATES.find(_trade_target)
+	_trade_target = TRADE_CANDIDATES[(at + 1) % TRADE_CANDIDATES.size()] if at >= 0 else TRADE_CANDIDATES[0]
+	_refresh_mystery()
+
+
+func _on_trade_pressed() -> void:
+	if _cooking == null or _trade_target.is_empty():
+		return
+	var result: Dictionary = _cooking.call("trade_essence_for_rare", _trade_target) as Dictionary
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("reason", "無法兌換")))
+		return
+	toast("已兌換 %s ×1（今日還可 %d 次）" % [
+		ResourceNames.short(_trade_target), int(result.get("remaining_today", 0))])
+	_refresh()
 
 
 ## 有煮好的料理才亮薄荷並顯示鍋數；沒有就壓暗不可點。

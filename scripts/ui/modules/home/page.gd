@@ -11,6 +11,10 @@ extends UIPage
 ## ============================================================================
 
 var _slime: SlimeView = null
+## 暗黑料理台詞輪替用（每次餵食換一句）。
+var _taunt_index: int = 0
+## 試毒演出前的體色，用來還原。
+var _slime_color_before: Color = Color("#6ee7b7")
 var _rank_label: Label = null
 var _level_label: Label = null
 var _exp_bar: ProgressBar = null
@@ -464,6 +468,8 @@ func _build_feed_section() -> Control:
 	_feed_shelf.set("cooking", get_node_or_null("/root/CookingSystem"))
 	_feed_shelf.connect("feed_one", _on_feed_one)
 	_feed_shelf.connect("feed_hold", _on_feed_one)
+	# 暗黑料理由 FeedShelf 直接呼叫 feed_dark_dish，這裡只接收結果做演出。
+	_feed_shelf.connect("dark_fed", _on_dark_fed)
 	box.add_child(_feed_shelf)
 	return card
 
@@ -474,6 +480,41 @@ func _on_feed_one(recipe_id: String) -> void:
 		return
 	var report: Dictionary = cooking.call("feed_slime", recipe_id, 1) as Dictionary
 	_after_feed(report)
+
+
+## 暗黑料理：紫色→綠色的「試毒」演出，再走一般餵食結算顯示。
+func _on_dark_fed(report: Dictionary) -> void:
+	if not bool(report.get("ok", false)):
+		toast(str(report.get("reason", "沒有暗黑料理")))
+		return
+	if _slime != null:
+		# 記下原本體色（可能來自外觀），演出結束要還原而不是硬設白色。
+		_slime_color_before = _slime.body_color
+		_slime.set_body_color(Color("#8b5cf6"))
+		_slime.play_bounce(1.0)
+		var tw := create_tween()
+		tw.tween_callback(func() -> void:
+			if _slime != null:
+				_slime.set_body_color(Color("#4ade80"))
+		).set_delay(0.35)
+		tw.tween_callback(_restore_slime_color).set_delay(0.9)
+	var taunts := [
+		"史萊姆：這味道……我好像看到祖先了。",
+		"史萊姆：沒事，只是舌頭暫時失去記憶。",
+		"史萊姆：好吃！……大概吧。",
+		"史萊姆：身體在發光，這算好事嗎？",
+	]
+	if _slime != null:
+		FloatingText.spawn_center_top(
+			get_tree().get_first_node_in_group(UIBridge.GROUP),
+			taunts[_taunt_index % taunts.size()], Color("#c084fc"))
+	_taunt_index += 1
+	_after_feed(report)
+
+
+func _restore_slime_color() -> void:
+	if _slime != null and _slime.has_method("set_body_color"):
+		_slime.set_body_color(_slime_color_before)
 
 
 func _on_feed_all() -> void:
