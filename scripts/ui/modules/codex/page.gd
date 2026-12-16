@@ -24,10 +24,29 @@ const CATEGORY_TABS: Array[Dictionary] = [
 	{"id": "crop", "name": "農作", "source": "收成取得"},
 	{"id": "jobs", "name": "職業", "source": "轉職解鎖"},
 	{"id": "skills", "name": "技能", "source": "戰鬥取得"},
+	{"id": "core", "name": "核心", "source": "取得解鎖"},
+	{"id": "clothes", "name": "衣服", "source": "取得解鎖"},
+	{"id": "accessories", "name": "飾品", "source": "取得解鎖"},
 ]
 
-## 走舊 entries_of 的分頁；其餘一律走四大分類查詢。
+## 走舊 entries_of 的分頁；其餘一律走分類查詢。
 const LEGACY_TABS: Array[String] = ["jobs", "skills", "crop"]
+
+## 取得即永久生效的裝備分類：這一頁要顯示每件的永久屬性加成與累計總加成。
+const PERMANENT_TABS: Array[String] = ["core", "clothes", "accessories"]
+
+## 永久屬性加成文字表（與面板上的 key 對應；查不到就原樣顯示 key）。
+const STAT_NAMES: Dictionary = {
+	"attack_percent": "攻擊力",
+	"max_hp_percent": "最大生命",
+	"defense_percent": "防禦（減傷）",
+	"battle_exp_percent": "戰鬥經驗",
+	"battle_loot_percent": "戰鬥掉落",
+	"cooking_gain_percent": "料理效果",
+	"farm_yield_percent": "農莊產出",
+	"fish_yield_percent": "漁場產出",
+	"mine_yield_percent": "礦場產出",
+}
 
 const RARITY_COLORS: Dictionary = {
 	"N": "#9aa7b4",
@@ -99,6 +118,12 @@ func _build_top() -> void:
 	_set_label = UIStyle.label("", 22, UIStyle.MINT)
 	_set_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_set_label)
+
+	# 玩家最常問的一句：這要不要穿上？答案是不要。
+	var note := UIStyle.label("取得即永久生效，無需手動穿戴", 18, UIStyle.TEXT_MUTED)
+	note.name = "PermanentNote"
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(note)
 
 	# 按鈕往左收：右上角有四顆圓形快捷鍵（每日/地盤/市集/商店），
 	# 貼齊右緣會被蓋掉（實測截圖就是這樣）。
@@ -253,6 +278,9 @@ const TAB_SET_FILTERS: Dictionary = {
 	"crop": {"domain": "farm"},
 	"jobs": {"sections": ["jobs"]},
 	"skills": {"sections": ["skills"]},
+	"core": {"category": "core"},
+	"clothes": {"category": "clothes"},
+	"accessories": {"category": "accessories"},
 }
 
 
@@ -369,6 +397,10 @@ func _refresh_list() -> void:
 		_list_box.add_child(UIStyle.label("這一頁還沒有資料", 26, UIStyle.TEXT_MUTED))
 		return
 
+	# 裝備分類先給一張「累計永久加成」卡：玩家不必逐件加總。
+	if PERMANENT_TABS.has(_active_tab):
+		_list_box.add_child(_permanent_summary_card(entries))
+
 	# 有可領取的排前面：玩家一打開就看到「有事可做」。
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var ca := bool(a.get("unlocked", false)) and not bool(a.get("claimed", false))
@@ -445,6 +477,16 @@ func _entry_row(entry: Dictionary, source_hint: String) -> Control:
 		src.name = "EntrySource"
 		col.add_child(src)
 
+	# 裝備分類：顯示這一件的永久屬性加成（未解鎖不洩漏數值）。
+	if PERMANENT_TABS.has(_active_tab):
+		var bonus_line := _entry_bonus_line(entry, unlocked)
+		if not bonus_line.is_empty():
+			var bl := UIStyle.label(bonus_line, 18,
+				UIStyle.GOLD if unlocked else UIStyle.TEXT_MUTED)
+			bl.name = "EntryBonus"
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(bl)
+
 	# 技能條目顯示歷史最高等級。
 	var progress := int(entry.get("progress", 0))
 	var max_progress := int(entry.get("max_progress", 1))
@@ -474,6 +516,112 @@ func _entry_row(entry: Dictionary, source_hint: String) -> Control:
 			dot.custom_minimum_size = Vector2(16, 16)
 			dot.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.CORAL, 8))
 			btn.add_child(dot)
+	return card
+
+
+## ----------------------------------------------------------------------------
+## 永久屬性加成（core / clothes / accessories）
+## ----------------------------------------------------------------------------
+
+func _stat_label(key: String) -> String:
+	return str(STAT_NAMES.get(key, key))
+
+
+## 條目上的加成數值：相容幾種常見欄位名，取第一個非空的字典。
+func _entry_bonus_values(entry: Dictionary) -> Dictionary:
+	for holder: String in ["stats", "bonuses", "stat_bonus", "permanent_stats", "bonus"]:
+		var raw: Variant = entry.get(holder, null)
+		if raw is Dictionary and not (raw as Dictionary).is_empty():
+			return (raw as Dictionary).duplicate()
+	return {}
+
+
+func _format_stat(key: String, value: float) -> String:
+	var label := _stat_label(key)
+	if key.contains("percent"):
+		return "%s +%d%%" % [label, int(round(value * 100.0))]
+	if is_equal_approx(value, round(value)):
+		return "%s +%d" % [label, int(round(value))]
+	return "%s +%.1f" % [label, value]
+
+
+## 數值字典 → 「攻擊力 +10%　最大生命 +50」；空字典回空字串。
+func _format_stats(values: Dictionary) -> String:
+	var parts: Array[String] = []
+	var keys: Array = values.keys()
+	keys.sort()
+	for k: Variant in keys:
+		var v := float(values[k])
+		if is_zero_approx(v):
+			continue
+		parts.append(_format_stat(str(k), v))
+	return "　".join(parts)
+
+
+## 有些條目只給一句現成文字（沒有結構化數值），那就直接沿用。
+func _entry_bonus_text(entry: Dictionary) -> String:
+	for key: String in ["bonus_text", "stat_text", "bonus_desc"]:
+		var t := str(entry.get(key, ""))
+		if not t.is_empty():
+			return t
+	return ""
+
+
+func _entry_bonus_line(entry: Dictionary, unlocked: bool) -> String:
+	if not unlocked:
+		return ""
+	var text := _format_stats(_entry_bonus_values(entry))
+	if text.is_empty():
+		text = _entry_bonus_text(entry)
+	if text.is_empty():
+		return ""
+	return "永久加成：%s" % text
+
+
+## 這一分類已取得條目的加成總和；順便列出無法加總的文字型加成。
+func _permanent_summary_card(entries: Array) -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 16)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	card.add_child(col)
+
+	col.add_child(UIStyle.label("本頁累計永久加成", 24, UIStyle.GOLD))
+
+	var totals: Dictionary = {}
+	var texts: Array[String] = []
+	var count := 0
+	for raw: Variant in entries:
+		var entry: Dictionary = raw as Dictionary
+		if not bool(entry.get("unlocked", false)):
+			continue
+		count += 1
+		var values := _entry_bonus_values(entry)
+		for k: Variant in values.keys():
+			totals[str(k)] = float(totals.get(str(k), 0.0)) + float(values[k])
+		if values.is_empty():
+			var t := _entry_bonus_text(entry)
+			if not t.is_empty():
+				texts.append(t)
+
+	var line := _format_stats(totals)
+	if line.is_empty() and texts.is_empty():
+		col.add_child(UIStyle.label("尚未取得任何永久加成", 20, UIStyle.TEXT_MUTED))
+	else:
+		if not line.is_empty():
+			var main := UIStyle.label(line, 22, UIStyle.MINT)
+			main.name = "PermanentTotal"
+			main.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(main)
+		if not texts.is_empty():
+			var extra := UIStyle.label("其他：%s" % "　".join(texts), 18, UIStyle.TEXT_LIGHT)
+			extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(extra)
+
+	var tip := UIStyle.label("已取得 %d 件　·　取得即永久生效，無需手動穿戴" % count,
+		18, UIStyle.TEXT_MUTED)
+	tip.name = "PermanentTip"
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(tip)
 	return card
 
 
@@ -524,18 +672,7 @@ func _open_bonus_modal() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
-	var names: Dictionary = {
-		"attack_percent": "攻擊力",
-		"max_hp_percent": "最大生命",
-		"defense_percent": "防禦（減傷）",
-		"battle_exp_percent": "戰鬥經驗",
-		"battle_loot_percent": "戰鬥掉落",
-		"cooking_gain_percent": "料理效果",
-		"farm_yield_percent": "農莊產出",
-		"fish_yield_percent": "漁場產出",
-		"mine_yield_percent": "礦場產出",
-	}
+		var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
 	var any := false
 	for key: Variant in mods.keys():
 		var v := float(mods[key])
@@ -543,10 +680,14 @@ func _open_bonus_modal() -> void:
 			continue
 		any = true
 		box.add_child(UIStyle.label(
-			"%s　+%d%%" % [str(names.get(str(key), str(key))), int(round(v * 100.0))],
+			"%s　+%d%%" % [_stat_label(str(key)), int(round(v * 100.0))],
 			26, UIStyle.MINT))
 	if not any:
 		box.add_child(UIStyle.label("尚未啟動任何圖鑑加成", 26, UIStyle.TEXT_MUTED))
+
+	var hint := UIStyle.label("取得即永久生效，無需手動穿戴", 20, UIStyle.TEXT_MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
 
 	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.1)))
 	for line: Variant in (_codex.call("summary_lines") as Array):

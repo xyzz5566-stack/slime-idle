@@ -32,3 +32,4 @@
 
 - [x] **任務 9-1（三槽位裝備資料結構）**：`GameManager` 新增 `core`／`clothes`／`accessories` 三槽位（core＝1 主動技＋內在身體外觀，clothes＝外在造型＋依星級階梯進化的單一被動技，accessories＝頭／側邊裝飾＋功能性數值加成），`SAVE_VERSION` 升到 4，`_migrate()`／`_apply_save_data()` 對舊存檔自動補齊預設值，不遺失既有進度。
 - [x] **任務 9-2（圖鑑永久加成接口）**：`get_player_combat_stats()` 預留並套用 `codex_bonus`，已解鎖裝備／外觀的永久生命與屬性加成直接計入總面板，無需穿戴；穿戴槽位只決定主動技、單一被動技與角色外觀。
+- [x] **任務 9-3（圖鑑永久加成 UI）**：圖鑑新增 `core`／`clothes`／`accessories` 分頁，條目顯示「永久加成」數值與本頁累計加成卡，並標示「取得即永久生效，無需手動穿戴」。
