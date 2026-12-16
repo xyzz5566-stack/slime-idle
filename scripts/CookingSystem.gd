@@ -2120,6 +2120,40 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 		_gm.call("mark_dirty")
 		return {"ok": true, "discovered": true, "recipe_id": matched_id}
 
+	# 全為基礎產區素材（農作／魚／礦／肉／皮革）且未命中：改抽對應基礎料理，
+	# 額外再吃 0.5 倍素材（合計 1.5 倍），且不加熟練度。
+	var category_counts: Dictionary = {}
+	var is_all_basic := true
+	for item: String in slot_items:
+		var cat := _basic_category_of(item)
+		if cat.is_empty():
+			is_all_basic = false
+			break
+		category_counts[cat] = int(category_counts.get(cat, 0)) + 1
+	if is_all_basic:
+		var top_cat := "crops"
+		var top_count := -1
+		for cat_key: Variant in category_counts.keys():
+			if int(category_counts[cat_key]) > top_count:
+				top_count = int(category_counts[cat_key])
+				top_cat = str(cat_key)
+		var picked_dish := _pick_basic_dish_by_category(top_cat)
+		# 已先付 1 倍，這裡補扣剩下的 0.5 倍（不足就扣到 0，不擋流程）。
+		for extra_key: Variant in amounts.keys():
+			var ekey := str(extra_key)
+			var half := int(ceil(float(int(amounts[extra_key])) * 0.5))
+			if half > 0:
+				_gm.call("spend_resource", ekey, half)
+		if not picked_dish.is_empty():
+			dish_stock[picked_dish] = int(dish_stock.get(picked_dish, 0)) + 1
+		research_fail_streak = 0
+		_gm.call("mark_dirty")
+		return {
+			"ok": true, "discovered": false, "basic_draw": true,
+			"recipe_id": picked_dish, "category": top_cat,
+			"notice": "基礎素材抽獎獲得【%s】×1" % _dish_display_name(picked_dish),
+		}
+
 	# 未命中：退還 90% 稀有素材/變異精華（最低保底 1 個，第 5 次連敗全額退還）
 	research_fail_streak += 1
 	var pity_triggered := research_fail_streak >= RESEARCH_PITY_MAX
@@ -2153,6 +2187,61 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 		"ok": true, "discovered": false, "dark_dish": true,
 		"refunded": refunded, "streak": research_fail_streak, "clue": clue_text
 	}
+
+
+## 基礎產區分類：把資源 domain 收斂成 農作／魚／礦／肉／皮革；非基礎素材回傳空字串。
+const BASIC_CATEGORY_BY_DOMAIN: Dictionary = {
+	"homestead": "crops",
+	"fishing": "fish",
+	"mining": "ore",
+}
+
+
+func _basic_category_of(item_id: String) -> String:
+	if item_id.is_empty():
+		return ""
+	if item_id == "meat" or item_id == "leather":
+		return item_id
+	var db := get_node_or_null("/root/ResourceDB")
+	if db == null:
+		return ""
+	return str(BASIC_CATEGORY_BY_DOMAIN.get(str(db.call("domain_of", item_id)), ""))
+
+
+## 依分類挑一道只用該產區素材的基礎料理（優先已解鎖，其次 JSON 宣告順序最前者）。
+func _pick_basic_dish_by_category(category: String) -> String:
+	var fallback_id := ""
+	var locked_pick := ""
+	for rid: String in recipe_order:
+		var r: Dictionary = recipes.get(rid, {}) as Dictionary
+		if bool(r.get("hidden", false)) or bool(r.get("is_dark", false)):
+			continue
+		var cost: Dictionary = r.get("cost", {}) as Dictionary
+		if cost.is_empty():
+			continue
+		var only_category := true
+		for key: Variant in cost.keys():
+			if _basic_category_of(str(key)) != category:
+				only_category = false
+				break
+		if not only_category:
+			continue
+		if fallback_id.is_empty():
+			fallback_id = rid
+		if unlocked_recipes.has(rid):
+			return rid
+		if locked_pick.is_empty():
+			locked_pick = rid
+	if not fallback_id.is_empty():
+		return fallback_id
+	return locked_pick
+
+
+func _dish_display_name(rid: String) -> String:
+	if rid.is_empty():
+		return "基礎料理"
+	var r: Dictionary = recipes.get(rid, {}) as Dictionary
+	return str(r.get("name", rid))
 
 
 ## 餵食暗黑料理：方案 A 雙段遞減永久屬性（1~30 次 +3，31~100 次 +1，100 次後給金幣）

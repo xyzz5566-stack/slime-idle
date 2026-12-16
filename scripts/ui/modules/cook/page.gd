@@ -482,9 +482,22 @@ func _on_research_pressed() -> void:
 		var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
 		FloatingText.spawn_center_top(shell, "解鎖隱藏食譜：%s" % str(recipe.get("name", rid)), Color("#c084fc"))
 		toast("研究成功！已解鎖「%s」" % str(recipe.get("name", rid)))
+	elif bool(result.get("basic_draw", false)):
+		# 全基礎素材：抽到對應基礎料理（1.5 倍素材、不加熟練度），別講成失敗。
+		var notice := str(result.get("notice", ""))
+		toast(notice if not notice.is_empty() else "基礎素材抽獎獲得料理 ×1")
 	else:
+		# 未命中：產出暗黑料理並退還稀有素材，退款明細一併告訴玩家。
 		var clue := str(result.get("clue", ""))
-		toast(clue if not clue.is_empty() else "沒中，但拿到一份暗黑料理")
+		var refunded: Dictionary = result.get("refunded", {}) as Dictionary
+		var parts: Array[String] = []
+		for key: Variant in refunded.keys():
+			parts.append("%s×%d" % [resource_name(str(key)), int(refunded[key])])
+		var refund_msg := ""
+		if not parts.is_empty():
+			refund_msg = "（退還稀有素材：%s）" % "、".join(parts)
+		var base := clue if not clue.is_empty() else "研發未命中，產出【暗黑料理】×1"
+		toast(base + refund_msg)
 	_refresh()
 
 
