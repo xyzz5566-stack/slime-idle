@@ -18,6 +18,7 @@ extends Node
 signal inventory_changed(current_inventory: Dictionary)
 signal stats_changed(current_stats: Dictionary)
 signal cosmetics_changed(current_cosmetics: Dictionary)
+signal equipment_changed(current_equipment: Dictionary)
 signal offline_rewards_calculated(report: Dictionary)
 ## 戰鬥屬性重算後發出（料理/鍛造/圖鑑/建築升級都會觸發）。
 signal combat_stats_changed(stats: Dictionary)
@@ -30,7 +31,7 @@ const SAVE_PATH: String = "user://savegame.dat"
 const SAVE_BACKUP_PATH: String = "user://savegame.bak"
 const SAVE_TMP_PATH: String = "user://savegame.tmp"
 const SAVE_MAGIC: String = "SID1"
-const SAVE_VERSION: int = 3
+const SAVE_VERSION: int = 4
 const SAVE_XOR_KEY: String = "SlimeIdle_SaveKey_v1_2026"
 
 const BALANCE_CONFIG_PATH: String = "res://data/balance_config.json"
@@ -81,6 +82,40 @@ const DEFAULT_COSMETICS: Dictionary = {
 	"unlocked": [],
 }
 
+## --- 三槽位裝備 -----------------------------------------------------------
+## core（核心）：1 個主動技＋內在身體外觀（熔岩／寒冰等）。
+## clothes（衣服）：外在造型＋單一被動技（依星級階梯進化，不設第二被動槽）。
+## accessories（飾品）：頭／側邊裝飾＋功能性數值加成。
+## codex_bonus：圖鑑永久加成（已解鎖即生效，不必穿戴）。
+const EQUIPMENT_SLOTS: Array[String] = ["core", "clothes", "accessories"]
+const EQUIPMENT_MAX_STAR: int = 5
+const DEFAULT_EQUIPMENT: Dictionary = {
+	"core": {
+		"id": "",
+		"star": 1,
+		"active_skill_id": "",
+		"body_appearance_id": "",
+		"stat_bonus": {},
+	},
+	"clothes": {
+		"id": "",
+		"star": 1,
+		"outfit_id": "",
+		"passive_skill_id": "",
+		"passive_by_star": {},
+		"stat_bonus": {},
+	},
+	"accessories": {
+		"id": "",
+		"star": 1,
+		"head_decoration_id": "",
+		"side_decoration_id": "",
+		"stat_bonus": {},
+	},
+	"unlocked": [],
+	"codex_bonus": {},
+}
+
 # 每秒離線產出；愛心幣屬特殊貨幣，預設不列入離線產出。
 const DEFAULT_OFFLINE_RATES: Dictionary = {
 	"gold": 0.0,
@@ -102,6 +137,7 @@ const STAT_ABSOLUTE_CAP: Dictionary = {
 var base_stats: Dictionary = {}
 var inventory: Dictionary = {}
 var cosmetics: Dictionary = {}
+var equipment: Dictionary = {}
 
 var last_logout_timestamp: float = 0.0
 ## 曾經記錄過的最大時間戳（含所有裝置時間），用來阻擋「回調時鐘重複離線獎勵」。
@@ -251,6 +287,7 @@ func _reset_to_defaults() -> void:
 	inventory = _empty_inventory()
 	cosmetics = DEFAULT_COSMETICS.duplicate(true)
 	cosmetics["unlocked"] = []
+	equipment = _normalize_equipment(DEFAULT_EQUIPMENT.duplicate(true))
 	last_logout_timestamp = _now()
 	time_high_water = last_logout_timestamp
 	last_offline_report = {}
@@ -1032,6 +1069,46 @@ func get_player_combat_stats() -> Dictionary:
 		if def_pct > 0.0:
 			damage_reduction = minf(0.9, damage_reduction + def_pct)
 
+	# --- 裝備圖鑑永久加成（無需穿戴：已解鎖即計入面板）----------------------
+	# 介面先預留：解鎖新的裝備／外觀時把永久加成寫進 equipment.codex_bonus，
+	# 這裡每次都重算，因此換穿／卸下都不會讓這份加成消失或重複疊加。
+	# 穿戴槽位只影響主動技、單一被動技與角色外觀，不影響這一段。
+	var equip_codex: Dictionary = get_codex_permanent_bonus()
+	if not equip_codex.is_empty():
+		max_hp += _read_number(equip_codex, "max_hp", 0.0)
+		max_hp += _read_number(equip_codex, "max_hp_flat", 0.0)
+		atk += _read_number(equip_codex, "attack", 0.0)
+		atk += _read_number(equip_codex, "attack_flat", 0.0)
+		atk_speed += _read_number(equip_codex, "atk_speed", 0.0)
+		atk_speed += _read_number(equip_codex, "atk_speed_flat", 0.0)
+		move_speed += _read_number(equip_codex, "move_speed", 0.0)
+		move_speed += _read_number(equip_codex, "move_speed_flat", 0.0)
+		crit_rate += _read_number(equip_codex, "crit_rate", 0.0)
+		crit_dmg += _read_number(equip_codex, "crit_dmg", 0.0)
+		crit_dmg += _read_number(equip_codex, "crit_dmg_flat", 0.0)
+		damage_reduction += _read_number(equip_codex, "damage_reduction", 0.0)
+		hp_regen += _read_number(equip_codex, "hp_regen", 0.0)
+		hp_regen += _read_number(equip_codex, "hp_regen_flat", 0.0)
+		var e_atk_pct := _read_number(equip_codex, "attack_percent", 0.0)
+		var e_hp_pct := _read_number(equip_codex, "max_hp_percent", 0.0)
+		if e_atk_pct > 0.0:
+			atk *= (1.0 + e_atk_pct)
+		if e_hp_pct > 0.0:
+			max_hp *= (1.0 + e_hp_pct)
+
+	# --- 飾品功能性數值加成（只有 accessories 的 stat_bonus 進面板）----------
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	var acc_bonus: Dictionary = _read_dict(equipment["accessories"], "stat_bonus")
+	max_hp += _read_number(acc_bonus, "max_hp", 0.0)
+	atk += _read_number(acc_bonus, "attack", 0.0)
+	atk_speed += _read_number(acc_bonus, "atk_speed", 0.0)
+	move_speed += _read_number(acc_bonus, "move_speed", 0.0)
+	crit_rate += _read_number(acc_bonus, "crit_rate", 0.0)
+	crit_dmg += _read_number(acc_bonus, "crit_dmg", 0.0)
+	damage_reduction += _read_number(acc_bonus, "damage_reduction", 0.0)
+	hp_regen += _read_number(acc_bonus, "hp_regen", 0.0)
+
 	# --- 上限夾制 -----------------------------------------------------------
 	crit_rate = clampf(crit_rate, 0.0, _read_number(caps, "crit_rate", 1.0))
 	crit_dmg = clampf(crit_dmg, 1.0, _read_number(caps, "crit_dmg", 10.0))
@@ -1503,6 +1580,169 @@ func equip_cosmetic(slot: String, cosmetic_id: String) -> bool:
 
 
 # ============================================================================
+# 三槽位裝備（core / clothes / accessories）
+# ============================================================================
+
+## 把任意來源的裝備資料補齊成標準結構（缺欄位補預設值，多餘欄位丟棄）。
+## 舊存檔沒有 equipment 欄位時，這裡就是「自動補齊預設值」的入口，
+## 全部走預設值，因此既有進度（屬性、背包、外觀）完全不受影響。
+func _normalize_equipment(raw: Variant) -> Dictionary:
+	var src: Dictionary = {}
+	if typeof(raw) == TYPE_DICTIONARY:
+		src = raw
+
+	var out: Dictionary = {}
+	for slot: String in EQUIPMENT_SLOTS:
+		var slot_default: Dictionary = DEFAULT_EQUIPMENT[slot]
+		var incoming: Dictionary = {}
+		var incoming_value: Variant = src.get(slot, null)
+		if typeof(incoming_value) == TYPE_DICTIONARY:
+			incoming = incoming_value
+
+		var entry: Dictionary = slot_default.duplicate(true)
+		entry["id"] = _read_string(incoming, "id", "")
+		entry["star"] = clampi(int(_read_number(incoming, "star", 1.0)), 1, EQUIPMENT_MAX_STAR)
+		entry["stat_bonus"] = _read_dict(incoming, "stat_bonus")
+
+		if slot == "core":
+			entry["active_skill_id"] = _read_string(incoming, "active_skill_id", "")
+			entry["body_appearance_id"] = _read_string(incoming, "body_appearance_id", "")
+		elif slot == "clothes":
+			entry["outfit_id"] = _read_string(incoming, "outfit_id", "")
+			entry["passive_skill_id"] = _read_string(incoming, "passive_skill_id", "")
+			# 被動技依星級階梯進化：每個星級對應一個技能 id，只取一個。
+			var ladder: Dictionary = {}
+			var ladder_value: Variant = incoming.get("passive_by_star", null)
+			if typeof(ladder_value) == TYPE_DICTIONARY:
+				ladder = (ladder_value as Dictionary).duplicate(true)
+			entry["passive_by_star"] = ladder
+			var ladder_id := _read_string(ladder, str(entry["star"]), "")
+			if not ladder_id.is_empty():
+				entry["passive_skill_id"] = ladder_id
+		elif slot == "accessories":
+			entry["head_decoration_id"] = _read_string(incoming, "head_decoration_id", "")
+			entry["side_decoration_id"] = _read_string(incoming, "side_decoration_id", "")
+
+		out[slot] = entry
+
+	var unlocked_out: Array = []
+	var unlocked_value: Variant = src.get("unlocked", [])
+	if typeof(unlocked_value) == TYPE_ARRAY:
+		for item: Variant in (unlocked_value as Array):
+			if item == null:
+				continue
+			var item_id := str(item)
+			if not item_id.is_empty() and not unlocked_out.has(item_id):
+				unlocked_out.append(item_id)
+	out["unlocked"] = unlocked_out
+
+	# 圖鑑永久加成：只保留已知屬性鍵，避免舊資料塞進亂七八糟的 key。
+	var codex_out: Dictionary = {}
+	var codex_in: Dictionary = _read_dict(src, "codex_bonus")
+	for stat_key: String in codex_in.keys():
+		var value := _read_number(codex_in, stat_key, 0.0)
+		if value != 0.0:
+			codex_out[stat_key] = value
+	out["codex_bonus"] = codex_out
+
+	return out
+
+
+func get_equipment() -> Dictionary:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	return equipment.duplicate(true)
+
+
+## 穿戴／卸下單一槽位。傳空的 item_id 代表卸下該槽位。
+## 這裡只決定「主動技／單一被動技／外觀」，數值加成永遠由
+## 圖鑑永久加成與 stat_bonus 走 get_player_combat_stats()。
+func equip_item(slot: String, item_id: String, star: int = 1, extra: Dictionary = {}) -> bool:
+	if not EQUIPMENT_SLOTS.has(slot):
+		push_warning("GameManager: 未知裝備槽位 %s" % slot)
+		return false
+
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+
+	var entry: Dictionary = (equipment[slot] as Dictionary).duplicate(true)
+	entry["id"] = item_id
+	entry["star"] = clampi(star, 1, EQUIPMENT_MAX_STAR)
+
+	if slot == "core":
+		entry["active_skill_id"] = _read_string(extra, "active_skill_id", "")
+		entry["body_appearance_id"] = _read_string(extra, "body_appearance_id", "")
+	elif slot == "clothes":
+		entry["outfit_id"] = _read_string(extra, "outfit_id", "")
+		var ladder: Dictionary = _read_dict(extra, "passive_by_star")
+		entry["passive_by_star"] = ladder
+		var ladder_id := _read_string(ladder, str(entry["star"]), "")
+		entry["passive_skill_id"] = ladder_id if not ladder_id.is_empty() else _read_string(extra, "passive_skill_id", "")
+	elif slot == "accessories":
+		entry["head_decoration_id"] = _read_string(extra, "head_decoration_id", "")
+		entry["side_decoration_id"] = _read_string(extra, "side_decoration_id", "")
+
+	entry["stat_bonus"] = _read_dict(extra, "stat_bonus")
+	equipment[slot] = entry
+	_dirty = true
+	equipment_changed.emit(equipment.duplicate(true))
+	combat_stats_changed.emit(get_player_combat_stats())
+	return true
+
+
+## 圖鑑永久加成寫入接口（由解鎖流程呼叫；無需穿戴即生效）。
+func set_codex_permanent_bonus(bonus: Dictionary) -> void:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	var merged: Dictionary = _read_dict(equipment, "codex_bonus")
+	for stat_key: String in bonus.keys():
+		merged[stat_key] = _read_number(bonus, stat_key, 0.0)
+	equipment["codex_bonus"] = merged
+	_dirty = true
+	equipment_changed.emit(equipment.duplicate(true))
+	combat_stats_changed.emit(get_player_combat_stats())
+
+
+func get_codex_permanent_bonus() -> Dictionary:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	return _read_dict(equipment, "codex_bonus").duplicate(true)
+
+
+## 目前生效的主動技（僅由 core 決定）。
+func get_equipped_active_skill() -> String:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	return _read_string(equipment["core"], "active_skill_id", "")
+
+
+## 目前生效的唯一被動技（僅由 clothes 決定，依星級階梯）。
+func get_equipped_passive_skill() -> String:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	var clothes: Dictionary = equipment["clothes"]
+	var ladder_id := _read_string(_read_dict(clothes, "passive_by_star"), str(int(_read_number(clothes, "star", 1.0))), "")
+	if not ladder_id.is_empty():
+		return ladder_id
+	return _read_string(clothes, "passive_skill_id", "")
+
+
+## 角色外觀：內在身體（core）＋外在造型（clothes）＋頭／側邊裝飾（accessories）。
+func get_equipped_appearance() -> Dictionary:
+	if equipment.is_empty():
+		equipment = _normalize_equipment(DEFAULT_EQUIPMENT)
+	var core: Dictionary = equipment["core"]
+	var clothes: Dictionary = equipment["clothes"]
+	var acc: Dictionary = equipment["accessories"]
+	return {
+		"body": _read_string(core, "body_appearance_id", ""),
+		"outfit": _read_string(clothes, "outfit_id", ""),
+		"head_decoration": _read_string(acc, "head_decoration_id", ""),
+		"side_decoration": _read_string(acc, "side_decoration_id", ""),
+	}
+
+
+# ============================================================================
 # 存檔 / 讀檔
 # ============================================================================
 
@@ -1640,6 +1880,7 @@ func _build_save_data(save_time: float) -> Dictionary:
 		"base_stats": base_stats.duplicate(true),
 		"inventory": inventory.duplicate(true),
 		"cosmetics": cosmetics.duplicate(true),
+		"equipment": (get_equipment() as Dictionary).duplicate(true),
 		"cooking_discovered": cooking_discovered.keys(),
 		"sections": _save_sections.duplicate(true),
 	}
@@ -1696,6 +1937,10 @@ func _apply_save_data(data: Dictionary) -> void:
 					unlocked_list.append(item_id)
 			cosmetics["unlocked"] = unlocked_list
 
+	# 裝備：舊存檔沒有這個欄位時，_normalize_equipment 會補齊預設值，
+	# 既有進度（屬性／背包／外觀）不受影響，也不會寫回空值把舊資料蓋掉。
+	equipment = _normalize_equipment(data.get("equipment", DEFAULT_EQUIPMENT))
+
 	time_high_water = maxf(0.0, _read_number(data, "time_high_water", 0.0))
 	last_logout_timestamp = _read_number(data, "last_logout_timestamp", _now())
 	if last_logout_timestamp <= 0.0:
@@ -1741,6 +1986,11 @@ func _migrate(data: Dictionary, from_version: int) -> Dictionary:
 	if version < 3:
 		if typeof(migrated.get("sections", null)) != TYPE_DICTIONARY:
 			migrated["sections"] = {}
+
+	# v3 → v4：新增三槽位裝備（core / clothes / accessories）與圖鑑永久加成。
+	# 舊存檔沒有 equipment 欄位時補上完整預設結構，不更動任何既有進度。
+	if version < 4:
+		migrated["equipment"] = _normalize_equipment(migrated.get("equipment", DEFAULT_EQUIPMENT))
 
 	migrated["version"] = mini(version, SAVE_VERSION)
 	return migrated
