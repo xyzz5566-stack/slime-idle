@@ -1,26 +1,37 @@
 extends UIPage
 
 ## ============================================================================
-## cosmetic/page.gd — 外觀頁模組：頭飾 / 表情切換
+## cosmetic/page.gd — 換裝頁模組：核心 / 衣服 / 飾品 三槽位
 ##
 ## 外觀清單本身外部化到 data/cosmetics.json，未來出新造型不用改程式。
+##
+## 槽位職責（與企劃定義一致）：
+##   core        核心：1 個主動技 ＋ 內在身體外觀
+##   clothes     衣服：外在造型 ＋ 單一被動技與星級階段（不設第二被動槽）
+##   accessories 飾品：頭／側邊裝飾 ＋ 功能性數值
+##
+## 重要：圖鑑解鎖即永久生效生命與基礎屬性加成；
+##       穿戴槽位只切換主動技、單一被動技與角色外觀顯示，不影響已解鎖加成。
 ## ============================================================================
 
 const COSMETICS_DATA_PATH: String = "res://data/cosmetics.json"
 
-const SLOT_HEADWEAR := "headwear_id"
-const SLOT_EXPRESSION := "expression_id"
+const SLOT_CORE := "core_id"
+const SLOT_CLOTHES := "clothes_id"
+const SLOT_ACCESSORIES := "accessories_id"
 
-var _catalog: Dictionary = {}     ## "headwear"/"expression" -> Array[Dictionary]
+var _catalog: Dictionary = {}     ## "core"/"clothes"/"accessories" -> Array[Dictionary]
 
 var _preview: SlimeView = null
-var _headwear_box: VBoxContainer = null
-var _expression_box: VBoxContainer = null
+var _core_box: VBoxContainer = null
+var _clothes_box: VBoxContainer = null
+var _accessories_box: VBoxContainer = null
 
 
 func _build_body() -> void:
 	_load_catalog()
 	build_header()
+	content().add_child(_build_rule_notice())
 
 	# 預覽
 	var preview_holder := Control.new()
@@ -33,7 +44,7 @@ func _build_body() -> void:
 	_preview.position = Vector2(-210, -210)
 	preview_holder.add_child(_preview)
 
-	# 兩區：頭飾 / 表情
+	# 三區：核心 / 衣服 / 飾品
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -46,15 +57,29 @@ func _build_body() -> void:
 
 	sections.add_child(_build_audio_toggle())
 
-	sections.add_child(UIStyle.label("頭飾", 30, UIStyle.TEXT_MUTED))
-	_headwear_box = VBoxContainer.new()
-	_headwear_box.add_theme_constant_override("separation", 10)
-	sections.add_child(_headwear_box)
+	sections.add_child(_build_section_header(
+		"核心",
+		"主動技 1 個 ＋ 內在身體外觀。穿戴後只切換主動技與身體樣貌，不改動圖鑑加成。"
+	))
+	_core_box = VBoxContainer.new()
+	_core_box.add_theme_constant_override("separation", 10)
+	sections.add_child(_core_box)
 
-	sections.add_child(UIStyle.label("表情", 30, UIStyle.TEXT_MUTED))
-	_expression_box = VBoxContainer.new()
-	_expression_box.add_theme_constant_override("separation", 10)
-	sections.add_child(_expression_box)
+	sections.add_child(_build_section_header(
+		"衣服",
+		"外在造型 ＋ 單一被動技與星級階段（僅此一個被動槽）。"
+	))
+	_clothes_box = VBoxContainer.new()
+	_clothes_box.add_theme_constant_override("separation", 10)
+	sections.add_child(_clothes_box)
+
+	sections.add_child(_build_section_header(
+		"飾品",
+		"頭部／側邊裝飾 ＋ 功能性數值。裝飾只換外觀，數值加成來自圖鑑解鎖。"
+	))
+	_accessories_box = VBoxContainer.new()
+	_accessories_box.add_theme_constant_override("separation", 10)
+	sections.add_child(_accessories_box)
 
 
 func _connect_signals() -> void:
@@ -63,41 +88,96 @@ func _connect_signals() -> void:
 
 
 # ============================================================================
+# 版面元件
+# ============================================================================
+
+func _build_rule_notice() -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 16)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 4)
+	card.add_child(info)
+
+	info.add_child(UIStyle.label("圖鑑解鎖＝永久生效", 26, UIStyle.GOLD))
+	info.add_child(UIStyle.label(
+		"造型、衣服、飾品只要在圖鑑解鎖，生命與基礎屬性加成即永久生效，換下也不會消失。",
+		22, UIStyle.TEXT_LIGHT))
+	info.add_child(UIStyle.label(
+		"穿戴槽位只切換：主動技（核心）、單一被動技（衣服）與角色外觀顯示。",
+		22, UIStyle.TEXT_MUTED))
+	return card
+
+
+func _build_section_header(title: String, hint: String) -> Control:
+	var card := UIStyle.card_container(UIStyle.BG_PANEL, 14)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 2)
+	card.add_child(info)
+	info.add_child(UIStyle.label(title, 30, UIStyle.TEXT_LIGHT))
+	info.add_child(UIStyle.label(hint, 20, UIStyle.TEXT_MUTED))
+	return card
+
+
+# ============================================================================
 # 資料
 # ============================================================================
 
 func _load_catalog() -> void:
-	_catalog = {"headwear": [], "expression": []}
+	_catalog = {"core": [], "clothes": [], "accessories": []}
 
 	var config: Dictionary = {}
 	if _gm != null and _gm.has_method("read_json_file"):
 		config = _gm.call("read_json_file", COSMETICS_DATA_PATH) as Dictionary
 
 	if config.is_empty():
-		# 沒有外部資料時用最小內建清單，確保 UI 不會空著。
-		_catalog["headwear"] = [
-			{"id": "", "name": "不戴", "cost": {}, "unlocked_by_default": true},
-			{"id": "hat_leaf", "name": "葉片帽", "cost": {}, "unlocked_by_default": true},
-			{"id": "hat_bow", "name": "蝴蝶結", "cost": {"heart_coins": 3}, "unlocked_by_default": false},
-			{"id": "hat_crown", "name": "小皇冠", "cost": {"heart_coins": 8}, "unlocked_by_default": false},
-		]
-		_catalog["expression"] = [
-			{"id": "", "name": "預設", "cost": {}, "unlocked_by_default": true},
-			{"id": "happy", "name": "開心", "cost": {}, "unlocked_by_default": true},
-			{"id": "sleepy", "name": "想睡", "cost": {"heart_coins": 2}, "unlocked_by_default": false},
-			{"id": "excited", "name": "興奮", "cost": {"heart_coins": 5}, "unlocked_by_default": false},
-		]
+		_fill_builtin_catalog()
 		return
 
-	for slot_key: String in ["headwear", "expression"]:
-		var list: Variant = config.get(slot_key, [])
-		if typeof(list) != TYPE_ARRAY:
-			continue
-		var parsed: Array = []
-		for item: Variant in (list as Array):
-			if typeof(item) == TYPE_DICTIONARY:
-				parsed.append((item as Dictionary).duplicate(true))
-		_catalog[slot_key] = parsed
+	for slot_key: String in ["core", "clothes", "accessories"]:
+		_catalog[slot_key] = _parse_items(config.get(slot_key, []))
+
+	# 舊資料相容：headwear 併入衣服、expression 併入核心，
+	# 這樣改版後即使 json 尚未補上新欄位，介面也不會整區空白。
+	if (_catalog["clothes"] as Array).is_empty():
+		_catalog["clothes"] = _parse_items(config.get("headwear", []))
+	if (_catalog["core"] as Array).is_empty():
+		_catalog["core"] = _parse_items(config.get("expression", []))
+
+	if (_catalog["core"] as Array).is_empty() \
+		and (_catalog["clothes"] as Array).is_empty() \
+		and (_catalog["accessories"] as Array).is_empty():
+		_fill_builtin_catalog()
+
+
+func _parse_items(raw: Variant) -> Array:
+	var parsed: Array = []
+	if typeof(raw) != TYPE_ARRAY:
+		return parsed
+	for item: Variant in (raw as Array):
+		if typeof(item) == TYPE_DICTIONARY:
+			parsed.append((item as Dictionary).duplicate(true))
+	return parsed
+
+
+func _fill_builtin_catalog() -> void:
+	# 沒有外部資料時用最小內建清單，確保 UI 不會空著。
+	_catalog["core"] = [
+		{"id": "", "name": "不啟用", "active_skill": "", "cost": {}, "unlocked_by_default": true},
+		{"id": "core_slime", "name": "黏液核心", "active_skill": "衝撞", "cost": {}, "unlocked_by_default": true},
+		{"id": "core_bubble", "name": "氣泡核心", "active_skill": "水彈", "cost": {"heart_coins": 3}, "unlocked_by_default": false},
+		{"id": "core_ember", "name": "餘燼核心", "active_skill": "火苗", "cost": {"heart_coins": 8}, "unlocked_by_default": false},
+	]
+	_catalog["clothes"] = [
+		{"id": "", "name": "不穿", "passive_skill": "", "stars": 1, "cost": {}, "unlocked_by_default": true},
+		{"id": "cloth_leaf", "name": "葉片衣", "passive_skill": "回復 +1", "stars": 1, "cost": {}, "unlocked_by_default": true},
+		{"id": "cloth_bow", "name": "蝴蝶結衣", "passive_skill": "防禦 +2", "stars": 2, "cost": {"heart_coins": 3}, "unlocked_by_default": false},
+		{"id": "cloth_crown", "name": "小皇冠衣", "passive_skill": "攻擊 +2", "stars": 3, "cost": {"heart_coins": 8}, "unlocked_by_default": false},
+	]
+	_catalog["accessories"] = [
+		{"id": "", "name": "不戴", "stats": {}, "cost": {}, "unlocked_by_default": true},
+		{"id": "acc_hat_leaf", "name": "葉片帽", "stats": {"生命": 5}, "cost": {}, "unlocked_by_default": true},
+		{"id": "acc_side_bell", "name": "側邊鈴鐺", "stats": {"速度": 2}, "cost": {"heart_coins": 2}, "unlocked_by_default": false},
+		{"id": "acc_hat_crown", "name": "小皇冠", "stats": {"生命": 10, "防禦": 2}, "cost": {"heart_coins": 6}, "unlocked_by_default": false},
+	]
 
 
 # ============================================================================
@@ -106,8 +186,9 @@ func _load_catalog() -> void:
 
 func _refresh() -> void:
 	_refresh_preview()
-	_refresh_section("headwear", _headwear_box, SLOT_HEADWEAR)
-	_refresh_section("expression", _expression_box, SLOT_EXPRESSION)
+	_refresh_section("core", _core_box, SLOT_CORE)
+	_refresh_section("clothes", _clothes_box, SLOT_CLOTHES)
+	_refresh_section("accessories", _accessories_box, SLOT_ACCESSORIES)
 
 
 func _on_cosmetics_changed(_cosmetics: Dictionary) -> void:
@@ -118,13 +199,15 @@ func _refresh_preview() -> void:
 	if _preview == null or _gm == null:
 		return
 	var cosmetics: Dictionary = _gm.get("cosmetics")
-	_preview.set_cosmetics(
-		str(cosmetics.get("headwear_id", "")),
-		str(cosmetics.get("expression_id", ""))
-	)
+	# 飾品是頭／側邊裝飾，對應外觀的頭飾層；核心決定身體樣貌。
+	var head := str(cosmetics.get(SLOT_ACCESSORIES, cosmetics.get("headwear_id", "")))
+	var body := str(cosmetics.get("expression_id", ""))
+	_preview.set_cosmetics(head, body)
 
 
 func _refresh_section(catalog_key: String, box: VBoxContainer, slot: String) -> void:
+	if box == null:
+		return
 	for child in box.get_children():
 		child.queue_free()
 
@@ -158,20 +241,27 @@ func _build_item_row(
 	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
 	var name_label := UIStyle.label(
 		str(item.get("name", item_id)), 28,
 		UIStyle.TEXT_LIGHT if is_unlocked else UIStyle.TEXT_MUTED
 	)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(name_label)
+	info.add_child(name_label)
+
+	var detail := _detail_text(item, slot)
+	if not detail.is_empty():
+		info.add_child(UIStyle.label(detail, 20, UIStyle.TEXT_MUTED))
 
 	var btn: Button
 	if is_equipped:
 		btn = UIStyle.button("使用中", UIStyle.MINT_DARK, UIStyle.TEXT_LIGHT, 26)
 		btn.disabled = true
 	elif is_unlocked:
-		btn = UIStyle.button("穿上", UIStyle.MINT, UIStyle.TEXT_DARK, 26)
+		btn = UIStyle.button(_equip_verb(slot), UIStyle.MINT, UIStyle.TEXT_DARK, 26)
 		btn.pressed.connect(_on_equip_pressed.bind(slot, item_id))
 	else:
 		var cost: Dictionary = item.get("cost", {})
@@ -194,6 +284,47 @@ func _build_item_row(
 	return card
 
 
+## 依槽位把「這個造型提供什麼」寫清楚，避免玩家誤以為加成只在穿戴時生效。
+func _detail_text(item: Dictionary, slot: String) -> String:
+	match slot:
+		SLOT_CORE:
+			var active := str(item.get("active_skill", ""))
+			var body := "內在身體外觀"
+			if active.is_empty():
+				return body
+			return "主動技：%s｜%s" % [active, body]
+		SLOT_CLOTHES:
+			var passive := str(item.get("passive_skill", ""))
+			var stars := int(item.get("stars", item.get("tier", 0)))
+			var parts: Array[String] = []
+			parts.append("被動技：%s" % (passive if not passive.is_empty() else "無"))
+			if stars > 0:
+				parts.append("%s 階段" % ("★%d" % stars))
+			parts.append("僅 1 個被動槽")
+			return "｜".join(parts)
+		SLOT_ACCESSORIES:
+			var stats: Dictionary = item.get("stats", {})
+			var parts: Array[String] = ["頭／側邊裝飾"]
+			var stat_parts: Array[String] = []
+			for key: String in stats.keys():
+				stat_parts.append("%s +%d" % [key, int(stats[key])])
+			if not stat_parts.is_empty():
+				parts.append("數值：%s" % " ".join(stat_parts))
+			return "｜".join(parts)
+	return ""
+
+
+func _equip_verb(slot: String) -> String:
+	match slot:
+		SLOT_CORE:
+			return "啟用"
+		SLOT_CLOTHES:
+			return "換上"
+		SLOT_ACCESSORIES:
+			return "戴上"
+	return "穿上"
+
+
 func _cost_text(cost: Dictionary) -> String:
 	var parts: Array[String] = []
 	for key: String in cost.keys():
@@ -210,7 +341,7 @@ func _on_equip_pressed(slot: String, item_id: String) -> void:
 		return
 
 	if bool(_gm.call("equip_cosmetic", slot, item_id)):
-		toast("已換上")
+		toast("已換上（圖鑑加成不變）")
 	else:
 		toast("無法裝備（尚未解鎖）")
 
@@ -255,7 +386,7 @@ func _do_unlock(item_id: String, cost: Dictionary, slot: String) -> void:
 			return
 
 	if bool(_gm.call("unlock_cosmetic", item_id)):
-		toast("解鎖成功")
+		toast("解鎖成功，加成永久生效")
 	else:
 		toast("已擁有此造型")
 
