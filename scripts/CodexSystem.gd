@@ -67,6 +67,74 @@ func _load_config() -> void:
 	for raw: Variant in (config.get("sections", []) as Array):
 		if typeof(raw) == TYPE_DICTIONARY:
 			sections.append((raw as Dictionary).duplicate(true))
+	_merge_default_permanent_sections()
+
+
+## core／clothes／accessories 的測試條目：即使 codex.json 還沒補，
+## 這裡也保證圖鑑有資料，且永久加成可以實際被加總。
+## 條目一律帶 bonus={max_hp, attack}，get_permanent_codex_bonuses() 直接吃。
+const DEFAULT_PERMANENT_SECTIONS: Array = [
+	{
+		"id": "core",
+		"name": "核心",
+		"entries": [
+			{"id": "lava_core", "name": "熔岩核心", "desc": "熔岩淬鍊的熾熱核心", "rarity": "UR", "bonus": {"max_hp": 500, "attack": 50}},
+			{"id": "frost_core", "name": "寒冰核心", "desc": "千年不化的極寒結晶", "rarity": "UR", "bonus": {"max_hp": 400, "attack": 60}},
+		],
+	},
+	{
+		"id": "clothes",
+		"name": "衣服",
+		"entries": [
+			{"id": "apprentice_cloak", "name": "見習披風", "desc": "見習者的第一件披風", "rarity": "R", "bonus": {"max_hp": 300, "attack": 30}},
+			{"id": "knight_armor", "name": "騎士重鎧", "desc": "厚重卻可靠的騎士鎧甲", "rarity": "SR", "bonus": {"max_hp": 800, "attack": 40}},
+		],
+	},
+	{
+		"id": "accessories",
+		"name": "飾品",
+		"entries": [
+			{"id": "leaf_hat", "name": "Leaf Hat 葉片帽", "desc": "森林氣息的小帽", "rarity": "N", "bonus": {"max_hp": 150}},
+			{"id": "small_crown", "name": "Small Crown 小皇冠", "desc": "迷你的王者象徵", "rarity": "R", "bonus": {"max_hp": 400, "attack": 45}},
+		],
+	},
+]
+
+
+## 把預設測試條目併進 sections；已存在的 section 只補缺少的 entry id。
+func _merge_default_permanent_sections() -> void:
+	for raw_def: Variant in DEFAULT_PERMANENT_SECTIONS:
+		if typeof(raw_def) != TYPE_DICTIONARY:
+			continue
+		var def: Dictionary = raw_def as Dictionary
+		var sid := str(def.get("id", ""))
+		if sid.is_empty():
+			continue
+		var target: Dictionary = {}
+		for s: Dictionary in sections:
+			if str(s.get("id", "")) == sid:
+				target = s
+				break
+		if target.is_empty():
+			target = {"id": sid, "name": str(def.get("name", sid)), "entries": []}
+			sections.append(target)
+		var raw_list: Variant = target.get("entries", null)
+		var list: Array = []
+		if typeof(raw_list) == TYPE_ARRAY:
+			list = raw_list as Array
+		else:
+			target["entries"] = list
+		for raw_entry: Variant in (def.get("entries", []) as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var eid := str((raw_entry as Dictionary).get("id", ""))
+			var exists := false
+			for existing: Variant in list:
+				if typeof(existing) == TYPE_DICTIONARY and str((existing as Dictionary).get("id", "")) == eid:
+					exists = true
+					break
+			if not exists:
+				list.append((raw_entry as Dictionary).duplicate(true))
 
 
 func _load_jobs() -> void:
@@ -332,6 +400,7 @@ func _scan_all() -> void:
 	changed = _scan_recipes() or changed
 	changed = _scan_gathering() or changed
 	changed = _scan_seeds() or changed
+	changed = _scan_permanent() or changed
 	if changed:
 		_emit_changed()
 
@@ -342,6 +411,24 @@ func _mark(id: String) -> bool:
 	unlocked[id] = true
 	entry_unlocked.emit(id)
 	return true
+
+
+## core／clothes／accessories：目前為測試內容，取得即永久解鎖，
+## 這樣 get_permanent_codex_bonuses() 才會把生命／攻擊加成真的算進去。
+func _scan_permanent() -> bool:
+	var changed := false
+	for s: Dictionary in sections:
+		var sid := str(s.get("id", ""))
+		if not PERMANENT_CODEX_SECTIONS.has(sid):
+			continue
+		for raw: Variant in (s.get("entries", []) as Array):
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var iid := str((raw as Dictionary).get("id", ""))
+			if iid.is_empty():
+				continue
+			changed = _mark("%s:%s" % [sid, iid]) or changed
+	return changed
 
 
 ## 職業：SlimeLevelSystem 有轉職歷史就解鎖。
