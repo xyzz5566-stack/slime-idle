@@ -55,6 +55,25 @@ func _build_body() -> void:
 	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
 	enable_scroll()
+	_hide_sound_icon()
+
+
+## 主頁不需要左上角的音符（音效）小圖示：那顆是 UIRoot 的固定圖示列，
+## 音效仍可在設定／外觀頁調整，這裡只把圖示藏起來讓介面精簡。
+func _hide_sound_icon() -> void:
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root == null:
+		return
+	_hide_sound_icon_in(root)
+
+
+func _hide_sound_icon_in(node: Node) -> void:
+	for child in node.get_children():
+		if child is Button:
+			var text := (child as Button).text
+			if text.contains("♪") or text.contains("🎵") or text.contains("🔊") or text.contains("🔇"):
+				(child as Button).visible = false
+		_hide_sound_icon_in(child)
 
 
 ## 迷你史萊姆指路：對準「現在該按的那一顆」。
@@ -189,7 +208,7 @@ func _build_slime_area() -> Control:
 	tools.add_child(codex_btn)
 	_codex_btn = codex_btn
 
-	var badge_btn := UIStyle.button("徽章／外觀", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+	var badge_btn := UIStyle.button("徽章", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
 	badge_btn.custom_minimum_size = Vector2(200, 72)
 	badge_btn.pressed.connect(func() -> void: _open_badge_shelf())
 	tools.add_child(badge_btn)
@@ -636,6 +655,7 @@ func _refresh_tutorial_visibility() -> void:
 func on_page_shown() -> void:
 	super.on_page_shown()
 	_ensure_pointer()
+	_hide_sound_icon()
 	call_deferred("_refresh_pointer")
 
 
