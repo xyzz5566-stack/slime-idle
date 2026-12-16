@@ -19,6 +19,7 @@ signal closed
 
 var _dim: ColorRect = null
 var _center: CenterContainer = null
+## 便條紙匯出用：卡片容器（子類別可換底色／加色帶）
 var _card: PanelContainer = null
 
 

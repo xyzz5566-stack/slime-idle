@@ -10,6 +10,7 @@ const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
 ## ============================================================================
 
 const ConfirmModalScript := preload("res://scripts/ui/modals/ConfirmModal.gd")
+const MysteryNotesModalScript := preload("res://scripts/ui/modals/MysteryNotesModal.gd")
 
 var _cooking: Node = null
 
@@ -36,6 +37,9 @@ var _research_btn: Button = null
 var _research_hint: Label = null
 ## 「今天第一次重複研究已解鎖配方」的兩段式確認狀態。
 var _research_confirm_pending: bool = false
+## 「📝 筆記」按鈕與未讀紅點。
+var _notes_btn: Button = null
+var _notes_dot: Label = null
 
 var _stew_label: Label = null
 var _stew_btn: Button = null
@@ -270,7 +274,19 @@ func _build_mystery_section() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
-	box.add_child(UIStyle.title("三格神秘研究", 30, Color("#c084fc")))
+	# 標題列：左邊標題、右邊「📝 筆記」；有未讀線索時按鈕旁亮紅點。
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	box.add_child(title_row)
+	var mystery_title := UIStyle.title("三格神秘研究", 30, Color("#c084fc"))
+	mystery_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(mystery_title)
+	_notes_dot = UIStyle.label("●", 22, UIStyle.CORAL)
+	_notes_dot.visible = false
+	title_row.add_child(_notes_dot)
+	_notes_btn = UIStyle.button("📝 筆記", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 22)
+	_notes_btn.pressed.connect(_on_notes_pressed)
+	title_row.add_child(_notes_btn)
 	var desc := UIStyle.label(
 		"投入 3 種材料賭一道隱藏食譜。失敗退還 90% 稀有素材（保底 1 個）並產出暗黑料理；"
 		+ "連續失敗 5 次史萊姆會幫忙找線索。",
@@ -330,9 +346,28 @@ func _build_mystery_section() -> void:
 	trade_row.add_child(_trade_btn)
 
 
+## 開啟研究筆記便條紙彈窗。
+func _on_notes_pressed() -> void:
+	if _cooking == null:
+		return
+	var shell := get_tree().get_first_node_in_group(UIBridge.GROUP)
+	if shell == null or not shell.has_method("show_modal"):
+		return
+	var modal: Control = MysteryNotesModalScript.new()
+	modal.setup(_cooking)
+	shell.call("show_modal", modal)
+	# 開啟即視為已讀：紅點立刻熄掉（存檔在關閉時寫入）。
+	if _notes_dot != null:
+		_notes_dot.visible = false
+
+
 func _refresh_mystery() -> void:
 	if _research_btn == null or _cooking == null:
 		return
+	# 未讀紅點：有新的線索紙條或方向提示就亮。
+	if _notes_dot != null:
+		var notes: Dictionary = _cooking.call("get_mystery_notes") as Dictionary
+		_notes_dot.visible = bool(notes.get("has_unread_note", false))
 	var inv: Dictionary = {}
 	if gm() != null:
 		inv = gm().get("inventory") as Dictionary

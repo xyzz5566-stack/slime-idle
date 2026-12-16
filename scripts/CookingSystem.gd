@@ -164,6 +164,19 @@ func _ready() -> void:
 	if stage_system != null and stage_system.has_signal("progress_changed"):
 		stage_system.connect("progress_changed", _on_stage_progress_changed)
 
+	# 連敗累計：每 5 敗記一張線索紙條進研究筆記。
+	var battle := get_node_or_null("/root/BattleSystem")
+	if battle != null and battle.has_signal("battle_finished"):
+		battle.connect("battle_finished", _on_battle_finished_notes)
+
+
+## 戰鬥結束 → 更新連敗線索。
+func _on_battle_finished_notes(_stage_id: String, result: Dictionary) -> void:
+	if not bool(result.get("ok", false)):
+		return
+	var battle_result: Dictionary = result.get("battle", {}) as Dictionary
+	record_battle_outcome(bool(battle_result.get("victory", false)))
+
 
 func _process(delta: float) -> void:
 	# 戰力或進度變動後，排名也會變。每秒檢查一次就夠，不必每幀算 pow()。
@@ -508,6 +521,15 @@ func _restore_from_save() -> void:
 			if n > 0 and recipes.has(str(key)):
 				cooked_counts[str(key)] = n
 
+	# 研究筆記：舊存檔沒有此欄位就保留預設值。
+	var saved_notes: Variant = section.get("mystery_notes", {})
+	if typeof(saved_notes) == TYPE_DICTIONARY:
+		var notes_dict: Dictionary = saved_notes as Dictionary
+		mystery_notes["loss_streak_clues"] = (notes_dict.get("loss_streak_clues", []) as Array).duplicate()
+		mystery_notes["last_direction_hint"] = str(notes_dict.get("last_direction_hint", ""))
+		mystery_notes["has_unread_note"] = bool(notes_dict.get("has_unread_note", false))
+	_consecutive_losses = maxi(0, int(_number(section, "consecutive_losses", 0.0)))
+
 	player_rank = maxi(1, int(_number(section, "rank", float(player_rank))))
 
 	kitchen_level = clampi(int(_number(section, "kitchen_level", float(kitchen_level))), 1, kitchen_max_level)
@@ -571,6 +593,8 @@ func _push_save_section() -> void:
 		"dish_stock": dish_stock.duplicate(true),
 		"recipe_levels": recipe_levels.duplicate(),
 		"recipe_mastery": recipe_mastery.duplicate(),
+		"mystery_notes": mystery_notes.duplicate(true),
+		"consecutive_losses": _consecutive_losses,
 	})
 
 
@@ -2041,6 +2065,59 @@ const ESSENCE_STEW_TOTAL_CAP: int = 1000
 const ESSENCE_TRADE_DAILY_CAP: int = 3
 const ESSENCE_TRADE_COST: int = 5
 
+## 研究筆記：持久化於 CookingSystem 存檔資料中的線索與筆記狀態。
+var mystery_notes: Dictionary = {
+	"unlocked_hidden_recipes": [],
+	"loss_streak_clues": [],
+	"last_direction_hint": "",
+	"has_unread_note": false,
+}
+var _consecutive_losses: int = 0
+
+
+## 戰鬥結果累計連敗：每滿 5 連敗記下一張線索紙條，不會被飄字洗掉。
+func record_battle_outcome(won: bool) -> void:
+	if won:
+		_consecutive_losses = 0
+		return
+	_consecutive_losses += 1
+	if _consecutive_losses % 5 == 0:
+		var clue_text := "第 %d 連敗線索：試著混合不同產區或稀有素材激發共鳴。" % _consecutive_losses
+		var clues: Array = mystery_notes.get("loss_streak_clues", [])
+		clues.append(clue_text)
+		mystery_notes["loss_streak_clues"] = clues
+		mystery_notes["has_unread_note"] = true
+		_gm.call("mark_dirty")
+
+
+## 記錄最近一次研發方向提示，並標記筆記有未讀。
+func record_research_hint(hint: String) -> void:
+	mystery_notes["last_direction_hint"] = hint
+	mystery_notes["has_unread_note"] = true
+	_gm.call("mark_dirty")
+
+
+## 取得筆記資料（給便條紙彈窗讀取用；已解鎖清單即時由 recipes 推導）。
+func get_mystery_notes() -> Dictionary:
+	var unlocked_names: Array[String] = []
+	for rid: String in get_unlocked_hidden_recipes():
+		var r: Dictionary = recipes.get(rid, {}) as Dictionary
+		unlocked_names.append(str(r.get("name", rid)))
+	return {
+		"unlocked_hidden_recipes": unlocked_names,
+		"loss_streak_clues": (mystery_notes.get("loss_streak_clues", []) as Array).duplicate(),
+		"last_direction_hint": str(mystery_notes.get("last_direction_hint", "")),
+		"has_unread_note": bool(mystery_notes.get("has_unread_note", false)),
+	}
+
+
+## 已讀：清掉紅點。
+func mark_mystery_notes_read() -> void:
+	if not bool(mystery_notes.get("has_unread_note", false)):
+		return
+	mystery_notes["has_unread_note"] = false
+	_gm.call("mark_dirty")
+
 
 func get_unlocked_hidden_recipes() -> Array[String]:
 	var out: Array[String] = []
@@ -2181,6 +2258,10 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 				break
 		if clue_text.is_empty():
 			clue_text = "史萊姆幫你撿回了全部稀有素材（100% 退還）！"
+
+	# 方向提示寫進研究筆記，之後可從便條紙回看。
+	var hint_text := "上次投入：%s" % "、".join(slot_items)
+	record_research_hint(hint_text)
 
 	_gm.call("mark_dirty")
 	return {
