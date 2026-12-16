@@ -4,7 +4,6 @@ const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
 
 ## 飄字（獨立檔案，用 preload 不依賴 class_name 匯入順序）。
 const SeedShopModalScript = preload("res://scripts/ui/modals/SeedShopModal.gd")
-const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
 
 ## ============================================================================
 ## home_stead/page.gd — 農莊頁（原「家園」）
