@@ -672,7 +672,7 @@ func _open_bonus_modal() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-		var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
+	var mods: Dictionary = _codex.call("get_stat_modifiers") as Dictionary
 	var any := false
 	for key: Variant in mods.keys():
 		var v := float(mods[key])
