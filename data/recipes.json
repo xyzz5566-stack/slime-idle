@@ -250,6 +250,123 @@
         "dish": 80
       },
       "_comment": "快炒最高階：5 分鐘、四產區都吃，CP 約 0.205，仍低於同級慢燉。"
+    },
+    {
+      "id": "recipe_hidden_herb_jelly",
+      "name": "秘製草本凍",
+      "unlock_stage": 999,
+      "hidden": true,
+      "research_combo": [
+        "crops",
+        "herb_leaf",
+        "mutation_essence"
+      ],
+      "tier": "t15m",
+      "style": "slow",
+      "cost": {
+        "crops": 30,
+        "herb_leaf": 2,
+        "mutation_essence": 1
+      },
+      "base_gain": {
+        "max_hp": 180,
+        "attack": 18
+      },
+      "bonus_rewards": {
+        "dish": 25
+      }
+    },
+    {
+      "id": "recipe_hidden_abyss_bisque",
+      "name": "深淵結晶濃湯",
+      "unlock_stage": 999,
+      "hidden": true,
+      "research_combo": [
+        "fish",
+        "salt_crystal",
+        "mutation_essence"
+      ],
+      "tier": "t1h",
+      "style": "slow",
+      "cost": {
+        "fish": 80,
+        "salt_crystal": 3,
+        "mutation_essence": 2
+      },
+      "base_gain": {
+        "max_hp": 480,
+        "attack": 48,
+        "crit_rate": 0.01
+      },
+      "bonus_rewards": {
+        "dish": 60
+      }
+    },
+    {
+      "id": "recipe_hidden_magma_steak",
+      "name": "熔岩核心炙排",
+      "unlock_stage": 999,
+      "hidden": true,
+      "research_combo": [
+        "meat",
+        "magma_core",
+        "mutation_essence"
+      ],
+      "tier": "t2h",
+      "style": "slow",
+      "cost": {
+        "meat": 60,
+        "magma_core": 2,
+        "mutation_essence": 3
+      },
+      "base_gain": {
+        "max_hp": 950,
+        "attack": 110,
+        "attack_speed": 0.06
+      },
+      "bonus_rewards": {
+        "dish": 130
+      }
+    },
+    {
+      "id": "recipe_hidden_star_ambrosia",
+      "name": "星冠變異神露",
+      "unlock_stage": 999,
+      "hidden": true,
+      "research_combo": [
+        "mutant_fruit",
+        "crown_shard",
+        "mutation_essence"
+      ],
+      "tier": "t4h",
+      "style": "slow",
+      "cost": {
+        "mutant_fruit": 4,
+        "crown_shard": 1,
+        "mutation_essence": 4
+      },
+      "base_gain": {
+        "max_hp": 2200,
+        "attack": 260,
+        "crit_rate": 0.025,
+        "attack_speed": 0.1
+      },
+      "bonus_rewards": {
+        "dish": 300,
+        "heart_coins": 5
+      }
+    },
+    {
+      "id": "recipe_dark_dish",
+      "name": "暗黑料理",
+      "unlock_stage": 999,
+      "hidden": true,
+      "is_dark": true,
+      "tier": "t5m",
+      "style": "slow",
+      "cost": {},
+      "base_gain": {},
+      "bonus_rewards": {}
     }
   ],
   "auto": {
