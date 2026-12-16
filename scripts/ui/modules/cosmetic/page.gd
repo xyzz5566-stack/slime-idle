@@ -93,9 +93,14 @@ func _connect_signals() -> void:
 
 func _build_rule_notice() -> Control:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 16)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+
 	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 4)
-	card.add_child(info)
+	row.add_child(info)
 
 	info.add_child(UIStyle.label("圖鑑解鎖＝永久生效", 26, UIStyle.GOLD))
 	info.add_child(UIStyle.label(
@@ -104,6 +109,13 @@ func _build_rule_notice() -> Control:
 	info.add_child(UIStyle.label(
 		"穿戴槽位只切換：主動技（核心）、單一被動技（衣服）與角色外觀顯示。",
 		22, UIStyle.TEXT_MUTED))
+
+	# 開發測試用：一鍵把所有造型設為已解鎖，方便驗證穿戴切換與圖鑑永久加成。
+	var unlock_all_btn := UIStyle.button("測試：全解鎖", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
+	unlock_all_btn.custom_minimum_size = Vector2(170, 0)
+	unlock_all_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	unlock_all_btn.pressed.connect(_on_test_unlock_all_pressed)
+	row.add_child(unlock_all_btn)
 	return card
 
 
@@ -135,17 +147,75 @@ func _load_catalog() -> void:
 	for slot_key: String in ["core", "clothes", "accessories"]:
 		_catalog[slot_key] = _parse_items(config.get(slot_key, []))
 
-	# 舊資料相容：headwear 併入衣服、expression 併入核心，
-	# 這樣改版後即使 json 尚未補上新欄位，介面也不會整區空白。
-	if (_catalog["clothes"] as Array).is_empty():
-		_catalog["clothes"] = _parse_items(config.get("headwear", []))
+	# 飾品欄若為空，先把可能的舊鍵名併回 accessories（頭部／側邊裝飾）。
+	if (_catalog["accessories"] as Array).is_empty():
+		for alt_key: String in ["accessory", "headwear", "head", "hats", "trinket"]:
+			_catalog["accessories"] = _parse_items(config.get(alt_key, []))
+			if not (_catalog["accessories"] as Array).is_empty():
+				break
+
+	# 舊資料相容：headwear（頭盔／尖頂帽／護目鏡等）屬於飾品，併入 accessories；
+	# expression 併入核心。這樣即使 json 尚未補上新欄位，飾品欄也不會顯示（無資料）。
+	var headwear := _parse_items(config.get("headwear", []))
+	if not headwear.is_empty():
+		var acc_items: Array = _catalog["accessories"]
+		var seen: Dictionary = {}
+		for it: Dictionary in acc_items:
+			seen[str(it.get("id", ""))] = true
+		for it: Dictionary in headwear:
+			var hid := str(it.get("id", ""))
+			if hid.is_empty() or seen.has(hid):
+				continue
+			acc_items.append(it)
+			seen[hid] = true
+		_catalog["accessories"] = acc_items
 	if (_catalog["core"] as Array).is_empty():
 		_catalog["core"] = _parse_items(config.get("expression", []))
+
+	# 把誤放在衣服／核心裡的頭部裝飾（帽、盔、護目鏡…）改歸飾品。
+	_reclassify_headgear()
 
 	if (_catalog["core"] as Array).is_empty() \
 		and (_catalog["clothes"] as Array).is_empty() \
 		and (_catalog["accessories"] as Array).is_empty():
 		_fill_builtin_catalog()
+
+
+## 頭盔、尖頂帽、護目鏡等頭／側邊裝飾一律歸 accessories，
+## 不論它們在 json 裡被寫進哪一區。
+func _reclassify_headgear() -> void:
+	var keywords: Array[String] = [
+		"帽", "盔", "護目", "眼鏡", "頭飾", "頭巾", "耳飾", "髮飾",
+		"hat", "helmet", "hat_", "_hat", "goggle", "glasses", "hood", "beret", "visor", "tiara",
+	]
+	for source_key: String in ["clothes", "core"]:
+		var kept: Array = []
+		var moved: Array = []
+		for item: Dictionary in (_catalog.get(source_key, []) as Array):
+			var probe := ("%s %s" % [str(item.get("id", "")), str(item.get("name", ""))]).to_lower()
+			var is_headgear := false
+			for kw: String in keywords:
+				if probe.contains(kw):
+					is_headgear = true
+					break
+			if is_headgear:
+				moved.append(item)
+			else:
+				kept.append(item)
+		_catalog[source_key] = kept
+		if moved.is_empty():
+			continue
+		var acc_items: Array = _catalog["accessories"]
+		var seen: Dictionary = {}
+		for it: Dictionary in acc_items:
+			seen[str(it.get("id", ""))] = true
+		for it: Dictionary in moved:
+			var mid := str(it.get("id", ""))
+			if mid.is_empty() or seen.has(mid):
+				continue
+			acc_items.append(it)
+			seen[mid] = true
+		_catalog["accessories"] = acc_items
 
 
 func _parse_items(raw: Variant) -> Array:
@@ -193,6 +263,32 @@ func _refresh() -> void:
 
 func _on_cosmetics_changed(_cosmetics: Dictionary) -> void:
 	_refresh()
+
+
+## 測試：把 core／clothes／accessories 全部條目設為已解鎖並立即刷新。
+func _on_test_unlock_all_pressed() -> void:
+	if _gm == null:
+		return
+
+	var cosmetics: Dictionary = _gm.get("cosmetics")
+	var unlocked: Array = cosmetics.get("unlocked", [])
+	var count := 0
+
+	for catalog_key: String in ["core", "clothes", "accessories"]:
+		for item: Dictionary in (_catalog.get(catalog_key, []) as Array):
+			var item_id := str(item.get("id", ""))
+			if item_id.is_empty():
+				continue
+			if unlocked.has(item_id):
+				continue
+			# unlock_cosmetic 可能因已擁有而回 false，仍補進解鎖清單確保顯示為已解鎖。
+			_gm.call("unlock_cosmetic", item_id)
+			unlocked.append(item_id)
+			count += 1
+
+	cosmetics["unlocked"] = unlocked
+	_refresh()
+	toast("測試：已全解鎖（%d 項）" % count)
 
 
 func _refresh_preview() -> void:
