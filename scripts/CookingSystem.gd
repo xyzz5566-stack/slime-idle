@@ -528,7 +528,24 @@ func _restore_from_save() -> void:
 		mystery_notes["loss_streak_clues"] = (notes_dict.get("loss_streak_clues", []) as Array).duplicate()
 		mystery_notes["last_direction_hint"] = str(notes_dict.get("last_direction_hint", ""))
 		mystery_notes["has_unread_note"] = bool(notes_dict.get("has_unread_note", false))
+		# 舊存檔沒有此清單：把目前解鎖的隱藏配方補進筆記（既有紀錄不覆蓋）。
+		var saved_unlocked: Variant = notes_dict.get("unlocked_hidden_recipes", [])
+		if typeof(saved_unlocked) == TYPE_ARRAY:
+			var merged: Array = (saved_unlocked as Array).duplicate()
+			for rid: String in get_unlocked_hidden_recipes():
+				var r: Dictionary = recipes.get(rid, {}) as Dictionary
+				var nm := str(r.get("name", rid))
+				if not merged.has(nm):
+					merged.append(nm)
+			mystery_notes["unlocked_hidden_recipes"] = merged
 	_consecutive_losses = maxi(0, int(_number(section, "consecutive_losses", 0.0)))
+
+	# 存檔若無筆記清單（非常舊的版本），改由目前解鎖狀態建立。
+	if not mystery_notes.has("unlocked_hidden_recipes"):
+		mystery_notes["unlocked_hidden_recipes"] = []
+	for rid2: String in get_unlocked_hidden_recipes():
+		var r2: Dictionary = recipes.get(rid2, {}) as Dictionary
+		record_unlocked_hidden_recipe(str(r2.get("name", rid2)))
 
 	player_rank = maxi(1, int(_number(section, "rank", float(player_rank))))
 
@@ -862,6 +879,10 @@ func unlock_recipe(recipe_id: String) -> bool:
 		return false
 
 	unlocked_recipes.append(recipe_id)
+	# 隱藏配方解鎖一併記進研究筆記（用配方名稱，便條紙才讀得懂）。
+	var unlocked_def: Dictionary = recipes.get(recipe_id, {}) as Dictionary
+	if bool(unlocked_def.get("hidden", false)) and not bool(unlocked_def.get("is_dark", false)):
+		record_unlocked_hidden_recipe(str(unlocked_def.get("name", recipe_id)))
 	_gm.call("mark_dirty")
 	recipes_changed.emit(unlocked_recipes.duplicate())
 	return true
@@ -2091,6 +2112,21 @@ func record_battle_outcome(won: bool) -> void:
 
 
 ## 記錄最近一次研發方向提示，並標記筆記有未讀。
+# 記錄已解鎖的隱藏食譜並同步至筆記（自動去重）
+func record_unlocked_hidden_recipe(recipe_key: String) -> void:
+	var cleaned := recipe_key.strip_edges()
+	if cleaned.is_empty():
+		return
+	var unlocked: Array = mystery_notes.get("unlocked_hidden_recipes", [])
+	if not unlocked.has(cleaned):
+		unlocked.append(cleaned)
+		mystery_notes["unlocked_hidden_recipes"] = unlocked
+		mystery_notes["has_unread_note"] = true
+		if _gm != null:
+			_gm.call("mark_dirty")
+
+
+## 記錄最近一次研發方向提示，並標記筆記有未讀。
 func record_research_hint(hint: String) -> void:
 	mystery_notes["last_direction_hint"] = hint
 	mystery_notes["has_unread_note"] = true
@@ -2100,9 +2136,17 @@ func record_research_hint(hint: String) -> void:
 ## 取得筆記資料（給便條紙彈窗讀取用；已解鎖清單即時由 recipes 推導）。
 func get_mystery_notes() -> Dictionary:
 	var unlocked_names: Array[String] = []
+	var noted: Array = mystery_notes.get("unlocked_hidden_recipes", []) as Array
+	for item: Variant in noted:
+		var nm := str(item)
+		if not nm.is_empty() and not unlocked_names.has(nm):
+			unlocked_names.append(nm)
+	# 筆記清單可能缺漏（舊存檔或直接改檔），用實際解鎖狀態補齊並去重。
 	for rid: String in get_unlocked_hidden_recipes():
 		var r: Dictionary = recipes.get(rid, {}) as Dictionary
-		unlocked_names.append(str(r.get("name", rid)))
+		var live_name := str(r.get("name", rid))
+		if not unlocked_names.has(live_name):
+			unlocked_names.append(live_name)
 	return {
 		"unlocked_hidden_recipes": unlocked_names,
 		"loss_streak_clues": (mystery_notes.get("loss_streak_clues", []) as Array).duplicate(),
@@ -2192,6 +2236,9 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 
 	if not matched_id.is_empty():
 		unlock_recipe(matched_id)
+		# 命中即記錄（unlock_recipe 內也會補一次，這裡保證筆記一定同步）。
+		var hit_def: Dictionary = recipes.get(matched_id, {}) as Dictionary
+		record_unlocked_hidden_recipe(str(hit_def.get("name", matched_id)))
 		dish_stock[matched_id] = int(dish_stock.get(matched_id, 0)) + 1
 		research_fail_streak = 0
 		_gm.call("mark_dirty")

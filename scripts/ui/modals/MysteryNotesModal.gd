@@ -38,12 +38,14 @@ func _build_content(box: VBoxContainer) -> void:
 	if _notebook != null and _notebook.has_method("get_mystery_notes"):
 		notes = _notebook.call("get_mystery_notes") as Dictionary
 
-	# (a) 已解鎖隱藏食譜
+	# (a) 已解鎖隱藏食譜（清單已由 CookingSystem 去重，這裡只負責顯示）
 	box.add_child(_section_label("已解鎖的隱藏食譜"))
 	var unlocked_names: Array = notes.get("unlocked_hidden_recipes", []) as Array
 	if unlocked_names.is_empty():
 		box.add_child(_body_label("還沒有解鎖任何隱藏食譜，繼續試吧。"))
 	else:
+		# 先印總數，玩家一眼知道筆記記了幾道。
+		box.add_child(_body_label("共 %d 道" % unlocked_names.size()))
 		for name_text: Variant in unlocked_names:
 			box.add_child(_body_label("・" + str(name_text)))
 
