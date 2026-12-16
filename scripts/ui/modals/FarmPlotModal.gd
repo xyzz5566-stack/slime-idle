@@ -121,6 +121,9 @@ func _render_growing() -> void:
 	var secs := int(_homestead.call("seconds_to_ready", _index))
 	_inner.add_child(UIStyle.label("剩餘 " + UIStyle.fmt_clock(float(secs)), 32, UIStyle.GOLD))
 
+	_add_mutation_detail()
+	_add_cycle_toggle()
+
 	var rush := int(_homestead.call("get_rush_cost", _index))
 	var btn := UIStyle.button("加速成熟 %d 心" % rush if rush > 0 else "加速成熟",
 		UIStyle.GOLD, UIStyle.TEXT_DARK, 32)
@@ -162,3 +165,79 @@ func _render_ready() -> void:
 		close()
 	)
 	_inner.add_child(take)
+	_add_cycle_toggle()
+
+
+## 變異率與地力明細：加速前的代價要寫清楚，不然玩家不知道地力在掉。
+func _add_mutation_detail() -> void:
+	if _homestead == null or not _homestead.has_method("get_plot_mutation_breakdown"):
+		return
+	var info: Dictionary = _homestead.call("get_plot_mutation_breakdown", _index) as Dictionary
+	var chance := float(info.get("final_chance", 0.0)) * 100.0
+	var fertility := float(info.get("fertility", 1.0)) * 100.0
+	var next_fertility := float(
+		_homestead.call("get_plot_next_rush_fertility_mult", _index)) * 100.0
+
+	var panel := UIStyle.card_container(UIStyle.BG_DEEP, 12)
+	_inner.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	box.add_child(UIStyle.label("變異率 %.1f%%　·　地力 %.0f%%" % [chance, fertility], 26,
+		UIStyle.TEXT_LIGHT))
+	box.add_child(UIStyle.label(
+		"加速後地力降至 %.0f%%，自然成熟 1 輪或靜置 30 分鐘恢復" % next_fertility,
+		22, UIStyle.TEXT_MUTED))
+
+
+## 循環播種：未解鎖顯示 50 心，已解鎖可直接切換開／關。
+func _add_cycle_toggle() -> void:
+	if _homestead == null:
+		return
+	var unlocked := bool(_homestead.call("is_plot_cycle_unlocked", _index))
+	var btn := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	btn.custom_minimum_size = Vector2(0, 64)
+
+	if not unlocked:
+		btn.text = "解鎖循環播種（%d 愛心幣）" % int(_homestead.get("CYCLE_UNLOCK_COST"))
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
+		btn.pressed.connect(func() -> void:
+			var do_unlock := func() -> void:
+				var res: Dictionary = _homestead.call("unlock_plot_cycle", _index) as Dictionary
+				if not bool(res.get("ok", false)):
+					UIBridge.toast(self, str(res.get("reason", "解鎖失敗")))
+					return
+				UIBridge.toast(self, "已解鎖循環播種")
+				_render()
+			var handled := UIBridge.confirm_hearts(self, "解鎖循環播種", [
+				"第 %d 塊農地" % (_index + 1),
+				"成熟後自動收成並補種 1 顆種子",
+				"種子不足時自動暫停",
+			], int(_homestead.get("CYCLE_UNLOCK_COST")), do_unlock)
+			# 沒有外殼（單頁測試）時直接執行，否則會卡在等不到彈窗。
+			if not handled:
+				do_unlock.call()
+		)
+		_inner.add_child(btn)
+		return
+
+	if bool(_homestead.call("is_plot_cycle_paused", _index)):
+		btn.text = "循環播種：缺種暫停"
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
+	elif bool(_homestead.call("is_plot_cycle_on", _index)):
+		btn.text = "循環播種：開"
+		UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
+	else:
+		btn.text = "循環播種：關"
+		UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
+
+	btn.pressed.connect(func() -> void:
+		var res: Dictionary = _homestead.call("set_plot_cycle", _index,
+			not bool(_homestead.call("is_plot_cycle_on", _index))) as Dictionary
+		if not bool(res.get("ok", false)):
+			UIBridge.toast(self, str(res.get("reason", "無法切換循環")))
+			return
+		_render()
+	)
+	_inner.add_child(btn)

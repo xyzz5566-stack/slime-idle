@@ -483,17 +483,23 @@ func _build_locked_plot_cell(index: int) -> Control:
 	var box := UIStyle.card_container(UIStyle.BG_DEEP, 8)
 	box.custom_minimum_size = Vector2(0, 150)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 未解鎖：暗霧灰底 + 淡灰框，和可種植的深青綠明顯區隔。
+	# 每一格自己帶價格：前 9 格吃金幣，第 10 格起吃愛心幣。
+	var slot: Dictionary = _homestead.call("get_slot_unlock_info", index) as Dictionary
+	var currency := str(slot.get("currency", "free"))
+
+	# 未解鎖底框分兩區，玩家一眼看出「過了這裡就開始吃愛心幣」：
+	# 金幣區低透明度暖黃、愛心幣區低透明度玫瑰紅。已購買的格子走 _build_plot_cell，
+	# 維持正常農田底色，不受影響。
 	var locked_sb := StyleBoxFlat.new()
-	locked_sb.bg_color = Color("#1E242B")
-	locked_sb.border_color = Color("#475569")
+	if currency == "heart_coins":
+		locked_sb.bg_color = Color(0.86, 0.32, 0.42, 0.14)
+		locked_sb.border_color = Color(0.94, 0.45, 0.56, 0.55)
+	else:
+		locked_sb.bg_color = Color(0.94, 0.72, 0.32, 0.13)
+		locked_sb.border_color = Color(0.98, 0.80, 0.40, 0.50)
 	locked_sb.set_border_width_all(3)
 	locked_sb.set_corner_radius_all(12)
 	box.add_theme_stylebox_override("panel", locked_sb)
-
-	# 每一格自己帶價格：第 4~9 格吃金幣，第 10 格起吃愛心幣。
-	var slot: Dictionary = _homestead.call("get_slot_unlock_info", index) as Dictionary
-	var currency := str(slot.get("currency", "free"))
 	var cost := int(slot.get("cost", -1))
 	var next_index := int(_homestead.call("get_plot_count"))
 	var is_next := index == next_index
@@ -570,12 +576,11 @@ func _on_expand_plots() -> void:
 	if currency != "heart_coins":
 		_do_expand_plots()
 		return
-	confirm_hearts(
-		"開墾農地",
-		["第 %d 格農地" % next_index, "開墾後可種植作物，永久保留。"],
-		cost,
-		_do_expand_plots
-	)
+	# 第 9 格 → 第 10 格是金幣轉愛心幣的分界，提示要講清楚。
+	var lines := ["第 %d 格農地" % next_index, "開墾後可種植作物，永久保留。"]
+	if bool(info.get("is_first_heart", false)):
+		lines.append("此格起改以愛心幣開墾，金幣不再適用。")
+	confirm_hearts("開墾農地", lines, cost, _do_expand_plots)
 
 
 func _do_expand_plots() -> void:
@@ -670,7 +675,12 @@ func _update_plot_timers() -> void:
 		var crop_name := str(crop.get("name", crop_id))
 		if state == int(_homestead.get("PLOT_GROWING")):
 			var secs := int(_homestead.call("seconds_to_ready", index))
-			btn.text = "%s\n%s" % [crop_name, UIStyle.fmt_clock(float(secs))]
+			# 每秒更新只換倒數，格式要跟 _build_plot_cell 一致：
+			# 少了產量與 _adjacency_line，相鄰加成／變異率會在第一次 tick 後消失。
+			var output_text := str(_homestead.call("get_crop_output_text", crop_id))
+			btn.text = "%s %s\n%s\n%s" % [
+				crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
+			]
 
 	_refresh_cycle_buttons()
 
