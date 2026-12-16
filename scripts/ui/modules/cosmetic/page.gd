@@ -2,19 +2,6 @@ extends UIPage
 
 ## ============================================================================
 ## cosmetic/page.gd — 換裝頁模組：核心 / 衣服 / 飾品 三槽位
-##
-## 版面：上半部＝史萊姆即時預覽；正下方＝3 格等寬槽位卡片。
-## 點擊任一槽位卡片 → 從螢幕下半部升起選擇彈窗（上半部預覽持續可見）。
-##
-## 外觀清單本身外部化到 data/cosmetics.json，未來出新造型不用改程式。
-##
-## 槽位職責（與企劃定義一致）：
-##   core        核心：1 個主動技 ＋ 內在身體外觀
-##   clothes     衣服：外在造型 ＋ 單一被動技與星級階段（不設第二被動槽）
-##   accessories 飾品：頭／側邊裝飾 ＋ 功能性數值
-##
-## 重要：圖鑑解鎖即永久生效生命與基礎屬性加成；
-##       穿戴槽位只切換主動技、單一被動技與角色外觀顯示，不影響已解鎖加成。
 ## ============================================================================
 
 const COSMETICS_DATA_PATH: String = "res://data/cosmetics.json"
@@ -29,12 +16,14 @@ const CORE_FILTER_FIRE := "火"
 const CORE_FILTER_THUNDER := "雷"
 const CORE_FILTER_ICE := "冰"
 
-var _catalog: Dictionary = {}     ## "core"/"clothes"/"accessories" -> Array[Dictionary]
+var _catalog: Dictionary = {}
 
 var _preview: SlimeView = null
-var _slot_boxes: Dictionary = {}  ## slot -> VBoxContainer（卡片內容區）
+var _preview_fx: Control = null
+var _slot_boxes: Dictionary = {}
 
 var _modal_layer: Control = null
+var _modal_scroll: ScrollContainer = null
 var _modal_slot: String = ""
 var _core_filter: String = CORE_FILTER_ALL
 
@@ -56,10 +45,22 @@ func _build_body() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview_holder.add_child(center)
 
+	var stage := Control.new()
+	stage.custom_minimum_size = Vector2(360, 360)
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(stage)
+
 	_preview = SlimeView.new()
-	_preview.custom_minimum_size = Vector2(360, 360)
+	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(_preview)
+	stage.add_child(_preview)
+
+	# 測試用外觀疊層（支援核心變色、衣服披風/鎧甲、新飾品頭飾即時預覽）
+	_preview_fx = Control.new()
+	_preview_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_fx.draw.connect(_on_draw_preview_fx)
+	stage.add_child(_preview_fx)
 
 	# 正下方：3 格等寬橫向槽位卡片
 	var bar := HBoxContainer.new()
@@ -96,7 +97,6 @@ func _build_rule_notice() -> Control:
 		"解鎖後生命與基礎屬性加成永久生效；穿戴只切換主動技、被動技與外觀。",
 		18, UIStyle.TEXT_MUTED))
 
-	# 開發測試用：一鍵把所有造型設為已解鎖，方便驗證穿戴切換與圖鑑永久加成。
 	var unlock_all_btn := UIStyle.button("測試：全解鎖", UIStyle.GOLD, UIStyle.TEXT_DARK, 18)
 	unlock_all_btn.custom_minimum_size = Vector2(150, 0)
 	unlock_all_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -180,15 +180,12 @@ func _load_catalog() -> void:
 	for slot_key: String in ["core", "clothes", "accessories"]:
 		_catalog[slot_key] = _parse_items(config.get(slot_key, []))
 
-	# 飾品欄若為空，先把可能的舊鍵名併回 accessories（頭部／側邊裝飾）。
 	if (_catalog["accessories"] as Array).is_empty():
 		for alt_key: String in ["accessory", "headwear", "head", "hats", "trinket"]:
 			_catalog["accessories"] = _parse_items(config.get(alt_key, []))
 			if not (_catalog["accessories"] as Array).is_empty():
 				break
 
-	# 舊資料相容：headwear（頭盔／尖頂帽／護目鏡等）屬於飾品，併入 accessories；
-	# expression 併入核心。這樣即使 json 尚未補上新欄位，飾品欄也不會顯示（無資料）。
 	var headwear := _parse_items(config.get("headwear", []))
 	if not headwear.is_empty():
 		var acc_items: Array = _catalog["accessories"]
@@ -205,7 +202,6 @@ func _load_catalog() -> void:
 	if (_catalog["core"] as Array).is_empty():
 		_catalog["core"] = _parse_items(config.get("expression", []))
 
-	# 把誤放在衣服／核心裡的頭部裝飾（帽、盔、護目鏡…）改歸飾品。
 	_reclassify_headgear()
 
 	if (_catalog["core"] as Array).is_empty() \
@@ -214,11 +210,9 @@ func _load_catalog() -> void:
 		_fill_builtin_catalog()
 
 
-## 頭盔、尖頂帽、護目鏡等頭／側邊裝飾一律歸 accessories，
-## 不論它們在 json 裡被寫進哪一區。
 func _reclassify_headgear() -> void:
 	var keywords: Array[String] = [
-		"帽", "盔", "護目", "眼鏡", "頭飾", "頭巾", "耳飾", "髮飾",
+		"帽", "盔", "���目", "眼鏡", "頭飾", "頭巾", "耳飾", "髮飾",
 		"hat", "helmet", "hat_", "_hat", "goggle", "glasses", "hood", "beret", "visor", "tiara",
 	]
 	for source_key: String in ["clothes", "core"]:
@@ -261,7 +255,6 @@ func _parse_items(raw: Variant) -> Array:
 	return parsed
 
 
-## 確保測試用造型一定出現在對應彈窗清單（json 已有同名項目時不重複補）。
 func _ensure_test_items() -> void:
 	var seeds: Array[Dictionary] = [
 		{
@@ -312,7 +305,6 @@ func _ensure_test_items() -> void:
 
 
 func _fill_builtin_catalog() -> void:
-	# 沒有外部資料時用最小內建清單，確保 UI 不會空著。
 	_catalog["core"] = [
 		{"id": "", "name": "不啟用", "active_skill": "", "cost": {}, "unlocked_by_default": true},
 		{"id": "core_slime", "name": "黏液核心", "active_skill": "衝撞", "cost": {}, "unlocked_by_default": true},
@@ -359,7 +351,10 @@ func _refresh() -> void:
 	_refresh_preview()
 	_refresh_slot_cards()
 	if _modal_layer != null:
+		var saved_scroll := _modal_scroll.scroll_vertical if _modal_scroll != null else 0
 		_rebuild_modal()
+		if _modal_scroll != null and saved_scroll > 0:
+			_modal_scroll.set_deferred("scroll_vertical", saved_scroll)
 
 
 func _on_cosmetics_changed(_cosmetics: Dictionary) -> void:
@@ -411,10 +406,62 @@ func _refresh_preview() -> void:
 	if _preview == null or _gm == null:
 		return
 	var cosmetics: Dictionary = _gm.get("cosmetics")
-	# 飾品是頭／側邊裝飾，對應外觀的頭飾層；核心決定身體樣貌。
 	var head := str(cosmetics.get(SLOT_ACCESSORIES, cosmetics.get("headwear_id", "")))
+	var core := str(cosmetics.get(SLOT_CORE, ""))
 	var body := str(cosmetics.get("expression_id", ""))
+	if body.is_empty() and not core.is_empty():
+		body = core
 	_preview.set_cosmetics(head, body)
+	if _preview_fx != null:
+		_preview_fx.queue_redraw()
+
+
+## 針對新測試裝備繪製直觀視覺預覽（不影響舊有 SlimeView 繪製）
+func _on_draw_preview_fx() -> void:
+	if _preview_fx == null or _gm == null:
+		return
+	var cosmetics: Dictionary = _gm.get("cosmetics")
+	var c := _preview_fx.size * 0.5
+	var core_id := str(cosmetics.get(SLOT_CORE, "")).to_lower()
+	var cloth_id := str(cosmetics.get(SLOT_CLOTHES, "")).to_lower()
+	var acc_id := str(cosmetics.get(SLOT_ACCESSORIES, "")).to_lower()
+
+	# 1. 核心光暈／內在能量球
+	if core_id.contains("lava") or core_id.contains("ember"):
+		_preview_fx.draw_circle(c + Vector2(0, 18), 72.0, Color(1.0, 0.36, 0.12, 0.28))
+		_preview_fx.draw_circle(c + Vector2(0, 26), 18.0, Color(1.0, 0.55, 0.15, 0.85))
+	elif core_id.contains("ice") or core_id.contains("frost"):
+		_preview_fx.draw_circle(c + Vector2(0, 18), 72.0, Color(0.25, 0.82, 1.0, 0.28))
+		_preview_fx.draw_circle(c + Vector2(0, 26), 18.0, Color(0.55, 0.92, 1.0, 0.85))
+	elif core_id.contains("thunder") or core_id.contains("volt"):
+		_preview_fx.draw_circle(c + Vector2(0, 18), 72.0, Color(0.95, 0.82, 0.18, 0.30))
+		_preview_fx.draw_circle(c + Vector2(0, 26), 18.0, Color(1.0, 0.92, 0.32, 0.90))
+
+	# 2. 衣服外在造型（披風 / 鎧甲）
+	if cloth_id.contains("apprentice") or cloth_id.contains("cape"):
+		var cape := PackedVector2Array([
+			c + Vector2(-58, 8), c + Vector2(58, 8),
+			c + Vector2(78, 72), c + Vector2(-78, 72)
+		])
+		_preview_fx.draw_colored_polygon(cape, Color(0.22, 0.38, 0.78, 0.72))
+	elif cloth_id.contains("knight") or cloth_id.contains("armor"):
+		_preview_fx.draw_arc(c + Vector2(0, 22), 68.0, 0.15, PI - 0.15, 24, Color(0.78, 0.84, 0.92, 0.92), 10.0)
+		_preview_fx.draw_circle(c + Vector2(-62, 14), 16.0, Color(0.72, 0.78, 0.88, 0.95))
+		_preview_fx.draw_circle(c + Vector2(62, 14), 16.0, Color(0.72, 0.78, 0.88, 0.95))
+
+	# 3. 新飾品（頭盔 / 尖頂帽 / 護目鏡）
+	if acc_id.contains("helmet"):
+		_preview_fx.draw_arc(c + Vector2(0, -34), 52.0, PI, TAU, 20, Color(0.75, 0.80, 0.88, 0.95), 14.0)
+		_preview_fx.draw_line(c + Vector2(0, -86), c + Vector2(0, -106), Color(0.95, 0.28, 0.28, 0.95), 6.0)
+	elif acc_id.contains("hat") or acc_id.contains("wizard") or acc_id.contains("mage"):
+		var hat := PackedVector2Array([
+			c + Vector2(-52, -42), c + Vector2(52, -42), c + Vector2(8, -112)
+		])
+		_preview_fx.draw_colored_polygon(hat, Color(0.42, 0.28, 0.76, 0.95))
+	elif acc_id.contains("goggle"):
+		_preview_fx.draw_circle(c + Vector2(-22, -26), 14.0, Color(0.95, 0.76, 0.22, 0.95))
+		_preview_fx.draw_circle(c + Vector2(22, -26), 14.0, Color(0.95, 0.76, 0.22, 0.95))
+		_preview_fx.draw_line(c + Vector2(-8, -26), c + Vector2(8, -26), Color(0.95, 0.76, 0.22, 0.95), 4.0)
 
 
 # ============================================================================
@@ -439,6 +486,7 @@ func _close_modal() -> void:
 		return
 	var layer := _modal_layer
 	_modal_layer = null
+	_modal_scroll = null
 	layer.queue_free()
 
 
@@ -448,7 +496,6 @@ func _rebuild_modal() -> void:
 	for child in _modal_layer.get_children():
 		child.queue_free()
 
-	# 只佔螢幕下半部：上半部史萊姆預覽持續可見、即時換裝。
 	var panel := UIStyle.card_container(UIStyle.BG_PANEL_HI, 18)
 	panel.anchor_left = 0.0
 	panel.anchor_right = 1.0
@@ -471,7 +518,6 @@ func _rebuild_modal() -> void:
 	root.add_theme_constant_override("separation", 8)
 	margin.add_child(root)
 
-	# 標題列 ＋ 關閉 ✕
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	root.add_child(header)
@@ -485,11 +531,9 @@ func _rebuild_modal() -> void:
 	close_btn.pressed.connect(_close_modal)
 	header.add_child(close_btn)
 
-	# 核心彈窗：屬性分類篩選頁籤
 	if _modal_slot == SLOT_CORE:
 		root.add_child(_build_core_tabs())
 
-	# 卸下／不戴
 	var unequip_btn := UIStyle.button(
 		"卸下／不戴" if _modal_slot != SLOT_CORE else "卸下／不啟用",
 		UIStyle.BG_PANEL, UIStyle.TEXT_MUTED, 22)
@@ -501,6 +545,7 @@ func _rebuild_modal() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(scroll)
+	_modal_scroll = scroll
 
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -538,6 +583,8 @@ func _build_core_tabs() -> Control:
 
 func _on_core_filter_pressed(filter: String) -> void:
 	_core_filter = filter
+	if _modal_scroll != null:
+		_modal_scroll.scroll_vertical = 0
 	_rebuild_modal()
 
 
@@ -564,7 +611,6 @@ func _filter_unequip(items: Array) -> Array:
 	return out
 
 
-## 屬性是核心的分類依據；json 若沒寫 element，就從 id／名稱關鍵字推斷。
 func _element_of(item: Dictionary) -> String:
 	var declared := str(item.get("element", item.get("category", ""))).strip_edges()
 	if not declared.is_empty():
@@ -637,8 +683,6 @@ func _build_item_row(
 		if affordable:
 			btn.pressed.connect(_on_unlock_pressed.bind(item_id, cost, slot))
 		else:
-			# 買不起時保留深藍底，只用略淡的亮字表達不可按；
-			# 否則 LOCKED 灰底 + 灰字在深色頁面上幾乎讀不到金額。
 			UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_LIGHT, true)
 
 	btn.custom_minimum_size = Vector2(150, 44)
@@ -647,7 +691,6 @@ func _build_item_row(
 	return card
 
 
-## 依槽位把「這個造型提供什麼」寫清楚，避免玩家誤以為加成只在穿戴時生效。
 func _detail_text(item: Dictionary, slot: String) -> String:
 	match slot:
 		SLOT_CORE:
@@ -709,14 +752,12 @@ func _on_equip_pressed(slot: String, item_id: String) -> void:
 
 	var equipped_ok := bool(_gm.call("equip_cosmetic", slot, item_id))
 
-	# UI 顯示為已解鎖（含測試全解鎖狀態）卻被資料層誤判：補寫解鎖資料後重試。
 	if not equipped_ok and _is_unlocked_in_ui(item_id):
 		if not item_id.is_empty():
 			_grant_unlock(item_id)
 		_flush_persistence()
 		equipped_ok = bool(_gm.call("equip_cosmetic", slot, item_id))
 
-	# 最後保險：資料層仍拒絕時，直接把槽位寫進 cosmetics 並通知刷新外觀。
 	if not equipped_ok and _is_unlocked_in_ui(item_id):
 		var cosmetics: Dictionary = _gm.get("cosmetics")
 		if not cosmetics.is_empty():
@@ -734,7 +775,6 @@ func _on_equip_pressed(slot: String, item_id: String) -> void:
 		toast("無法裝備（尚未解鎖）")
 
 
-## 依目錄與解鎖清單判斷該項目在 UI 上是否顯示為已解鎖。
 func _is_unlocked_in_ui(item_id: String) -> bool:
 	if item_id.is_empty():
 		return true
@@ -782,7 +822,6 @@ func _do_unlock(item_id: String, cost: Dictionary, slot: String) -> void:
 		toast("資源不足")
 		return
 
-	# 先扣資源再解鎖；任一項扣款失敗就中止。
 	for key: String in cost.keys():
 		if not bool(_gm.call("spend_resource", key, int(cost[key]))):
 			toast("資源不足")
@@ -799,9 +838,6 @@ func _do_unlock(item_id: String, cost: Dictionary, slot: String) -> void:
 # 測試：全解鎖
 # ============================================================================
 
-## 測試：把 core／clothes／accessories 全部條目設為已解鎖並立即刷新。
-## 除了 UI 清單，還要同步寫入 GameManager／CodexSystem 的解鎖資料，
-## 並觸發存檔與屬性重算，否則圖鑑永久加成與戰力不會生效。
 func _on_test_unlock_all_pressed() -> void:
 	if _gm == null:
 		return
@@ -826,7 +862,6 @@ func _on_test_unlock_all_pressed() -> void:
 	cosmetics["unlocked"] = unlocked
 	_gm.set("cosmetics", cosmetics)
 
-	# 逐項寫進 GameManager／CodexSystem 的解鎖資料（不再只改 UI 清單）。
 	for item_id: String in ids:
 		_grant_unlock(item_id)
 
@@ -835,13 +870,11 @@ func _on_test_unlock_all_pressed() -> void:
 	toast("測試：已全解鎖（%d 項）" % count)
 
 
-## 把單一造型寫入 GameManager（cosmetics.unlocked）與 CodexSystem 的解鎖資料。
 func _grant_unlock(item_id: String) -> void:
 	if item_id.is_empty():
 		return
 
 	if _gm != null:
-		# unlock_cosmetic 不會扣資源（扣款在 _do_unlock），但可能因已擁有回 false。
 		if _gm.has_method("unlock_cosmetic"):
 			_gm.call("unlock_cosmetic", item_id)
 		var cosmetics: Dictionary = _gm.get("cosmetics")
@@ -857,7 +890,6 @@ func _grant_unlock(item_id: String) -> void:
 		_record_codex_unlock(codex, item_id)
 
 
-## CodexSystem 若沒有公開解鎖方法，直接補進它常見的解鎖資料結構。
 func _record_codex_unlock(codex: Node, item_id: String) -> void:
 	for method_name: String in [
 		"unlock_cosmetic", "unlock_entry", "grant_unlock", "register_unlock",
@@ -883,7 +915,6 @@ func _record_codex_unlock(codex: Node, item_id: String) -> void:
 			return
 
 
-## 觸發存檔與屬性／戰力重算，讓圖鑑永久加成立即生效。
 func _flush_persistence() -> void:
 	if _gm != null:
 		for method_name: String in [
