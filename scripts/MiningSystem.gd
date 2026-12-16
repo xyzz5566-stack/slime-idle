@@ -1,7 +1,7 @@
 extends Node
 
 ## ============================================================================
-## MiningSystem.gd — 挖礦系統（v2：單一礦石 + 稀有度 + 無限深）
+## MiningSystem.gd — 探勘系統（v2：單一礦石 + 稀有度 + 無限深）
 ##
 ## v2 改版要點：
 ##   1. 「礦石」是唯一最終產物；挖到的稀有礦種只是倍率標籤（煤炭1/鐵5/金8/
@@ -130,7 +130,7 @@ var forge_cost_growth: float = 1.5
 var forge_atk_per_level: int = 3
 var forge_crit_dmg_per_level: float = 0.02
 
-## --- 自動挖礦（離線只結算這條）-------------------------------------------
+## --- 自動探勘（離線只結算這條）-------------------------------------------
 var auto_enabled: bool = true
 var auto_base_ore_per_hour: float = 40.0
 var auto_cap_hours: float = 12.0
@@ -537,7 +537,7 @@ func upgrade_forge() -> Dictionary:
 	return {"ok": true, "level": forge_level}
 
 
-## 自動挖礦每小時產出（含礦脈與礦工加成）。
+## 自動探勘每小時產出（含礦脈與礦工加成）。
 func get_auto_rate_per_hour() -> Dictionary:
 	if not auto_enabled or auto_base_ore_per_hour <= 0.0:
 		return {}
@@ -592,7 +592,7 @@ func collect_auto() -> Dictionary:
 	return {"ok": true, "gained": pending}
 
 
-## 統一離線介面：只結算自動挖礦，不動鎬子能量與工具。
+## 統一離線介面：只結算自動探勘，不動鎬子能量與工具。
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	if not auto_enabled or elapsed_seconds <= 0.0:
 		return {}
@@ -1140,10 +1140,10 @@ func _grant_surprise(special_id: String, depth: int) -> Dictionary:
 				_apply_speed_ticket(600.0)
 				return {"label": "寶箱：加速券（+10 分鐘）", "color": "#8fd8e8",
 					"gained": {"speed_ticket": 1}}
-			# 其餘：直接補礦坑能量。
+			# 其餘：直接補礦場能量。
 			energy = minf(energy_max, energy + 5.0)
 			energy_changed.emit(get_energy(), get_energy_max())
-			return {"label": "寶箱：礦坑能量 +5", "color": "#ffd166", "gained": {}}
+			return {"label": "寶箱：礦場能量 +5", "color": "#ffd166", "gained": {}}
 		"heart_crystal":
 			var hearts := _rng.randi_range(1, 2)
 			_gm.call("add_resource_from", "mining", "heart_coins", hearts)
@@ -1172,7 +1172,7 @@ func _pick_high_tier_seed() -> String:
 	return best
 
 
-## 加速券：把進行中的烹飪與農作各往前推 seconds 秒（立即生效）。
+## 加速券：把進行中的料理與農作各往前推 seconds 秒（立即生效）。
 func _apply_speed_ticket(seconds: float) -> void:
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null and cook.has_method("apply_speed_boost"):
@@ -1192,7 +1192,7 @@ func _resource_name(id: String) -> String:
 func _apply_gain(gained: Dictionary) -> void:
 	if _gm == null:
 		return
-	# 徽章加成：礦石產量（mining_yield）在這裡統一放大，炸彈／鑽頭／挖礦都吃到。
+	# 徽章加成：礦石產量（mining_yield）在這裡統一放大，炸彈／鑽頭／探勘都吃到。
 	var yield_mult := _badge_multiplier("mining_yield")
 	# 職業（冒險工匠）後場產出加成。
 	var slime := get_node_or_null("/root/SlimeLevelSystem")
@@ -1309,7 +1309,7 @@ func buy_refill() -> Dictionary:
 	_last_energy_ts = _now()
 	energy_changed.emit(get_energy(), get_energy_max())
 	_gm.call("mark_dirty")
-	# 購買補充鎬子也要讓挖礦頁那顆「鎬子 數量/上限」立刻重畫，
+	# 購買補充鎬子也要讓探勘頁那顆「鎬子 數量/上限」立刻重畫，
 	# 不能只等下一次 mining_changed（否則買完數字會停在舊值）。
 	mining_changed.emit()
 	return {

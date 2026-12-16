@@ -5,7 +5,7 @@ extends RefCounted
 ## ============================================================================
 
 const PAGE_ID := "fish"
-const PAGE_TITLE := "釣魚"
+const PAGE_TITLE := "出海"
 const PAGE_SCRIPT := "res://scripts/ui/modules/fish/hub.gd"
 const NAV_ORDER := 10
 const IN_NAV := true

@@ -4,17 +4,17 @@ extends UIModal
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
 
 ## ============================================================================
-## FishingHelpModal.gd — 釣魚玩法說明（問號彈窗）
+## FishingHelpModal.gd — 出海玩法說明（問號彈窗）
 ##
 ## 為什麼要搬出來：稀有度／體型×速度的說明原本直接印在頁面下方，
-## 佔掉一大塊版面，玩家每次進釣魚頁都要滑過一長串數字。
+## 佔掉一大塊版面，玩家每次進出海頁都要滑過一長串數字。
 ## 改成標題旁一顆「?」，想看的人自己點開，主畫面留給池塘。
 ## ============================================================================
 
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.80)
 
-	var title := UIStyle.label("釣魚玩法", 46, UIStyle.TEXT_DARK)
+	var title := UIStyle.label("出海玩法", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -33,7 +33,7 @@ func _build_content(box: VBoxContainer) -> void:
 		24, UIStyle.TEXT_DARK)))
 	inner.add_child(_wrap(UIStyle.label("魚名顏色代表稀有度。越遠越容易遇到高稀有度。", 24, UIStyle.TEXT_DARK)))
 
-	# 這幾行原本印在釣魚頁上方（點水面射魚…每 N 分回 1 支），
+	# 這幾行原本印在出海頁上方（點水面射魚…每 N 分回 1 支），
 	# 佔掉一大塊版面；改成只放在這裡，主畫面留給池塘。
 	var fishing_node := get_node_or_null("/root/FishingSystem")
 	if fishing_node != null:
@@ -49,7 +49,7 @@ func _build_content(box: VBoxContainer) -> void:
 		_build_legend(inner, fishing)
 
 	add_primary_button(box, "知道了", UIStyle.BG_PANEL_HI)
-	# 亮色「重播操作教學」：關閉彈窗後在釣魚頁播操作指引。
+	# 亮色「重播操作教學」：關閉彈窗後在出海頁播操作指引。
 	box.add_child(TutorialReplayScript.make_button("fish"))
 
 

@@ -174,7 +174,7 @@ func _build_slime_area() -> Control:
 
 	# 右下角兩顆功能鍵：圖鑑、徽章／外觀。
 	# 放在史萊姆區而不是底部導覽，因為這兩件事都是「看/換自己的收藏」，
-	# 跟玩法入口（戰鬥、挖礦…）不是同一類。
+	# 跟玩法入口（戰鬥、探勘…）不是同一類。
 	var tools := HBoxContainer.new()
 	tools.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	tools.offset_left = -570
@@ -996,7 +996,7 @@ func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
 ## 素材來源：資源表有 domain，直接對應成玩家聽得懂的地名。
 func _source_text(id: String, kind: String) -> String:
 	if kind == "dish":
-		return "烹飪"
+		return "料理"
 	var domain := ""
 	var db := get_node_or_null("/root/ResourceDB")
 	if db != null:
@@ -1005,13 +1005,13 @@ func _source_text(id: String, kind: String) -> String:
 		"battle":
 			return "戰鬥掉落"
 		"mining":
-			return "挖礦"
+			return "探勘"
 		"fishing":
-			return "釣魚"
+			return "出海"
 		"homestead":
-			return "農場"
+			return "農莊"
 		"cooking":
-			return "烹飪"
+			return "料理"
 		"territory":
 			return "地盤"
 		_:

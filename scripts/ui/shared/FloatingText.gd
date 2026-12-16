@@ -4,7 +4,7 @@ extends Label
 ## ============================================================================
 ## FloatingText.gd — 共用跳字（數值回饋）
 ##
-## 為什麼要一個共用元件：烹飪收成、餵食屬性、挖礦礦石都想跳字，
+## 為什麼要一個共用元件：料理收成、餵食屬性、探勘礦石都想跳字，
 ## 各自寫一份 Tween 很容易出現「有的往上飛、有的原地淡出」這種不一致。
 ##
 ## 用法（兩行，不用管生命週期）：
@@ -54,7 +54,7 @@ static func spawn(
 	return node
 
 
-## 畫面中央偏上的一次性跳字（烹飪收成／餵食屬性）。
+## 畫面中央偏上的一次性跳字（料理收成／餵食屬性）。
 ## 沒有外殼時直接退化成 console 輸出，單頁測試不會壞。
 static func spawn_center_top(shell: Node, text: String, color: Color) -> void:
 	if shell == null or not shell.is_inside_tree():
@@ -65,7 +65,7 @@ static func spawn_center_top(shell: Node, text: String, color: Color) -> void:
 		layer = shell.call("float_layer") as Node
 	if layer == null:
 		layer = shell
-	# 多行文字（烹飪一次給兩三項屬性）要往上排，否則會疊成一團。
+	# 多行文字（料理一次給兩三項屬性）要往上排，否則會疊成一團。
 	var stack := 0
 	for child in layer.get_children():
 		if child is Label and child.has_meta("floating") and child.visible:

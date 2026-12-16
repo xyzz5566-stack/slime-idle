@@ -3,7 +3,7 @@ extends UIPage
 const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
 
 ## ============================================================================
-## fish/page.gd — 釣魚頁（無限池塘，v2）
+## fish/page.gd — 出海頁（無限池塘，v2）
 ##
 ## 版面：標題 → 資源列 → 池塘（點水面就射）→ 魚叉／魚網次數 → 升級 → 道具 → 圖鑑
 ## 沒有「開始／結束」：點水面就射魚叉，按「撒網」再點水面就是丟網。
@@ -34,7 +34,7 @@ const UPGRADE_BTN_HEIGHT: float = 52.0
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
 
-	# 標題列由基底建立；? 由 header_actions() 緊貼在「釣魚」右側同一行。
+	# 標題列由基底建立；? 由 header_actions() 緊貼在「出海」右側同一行。
 	build_header()
 
 	# 版面（owner 2026-12-02 定案）：
@@ -60,7 +60,7 @@ func _build_fever_bar() -> void:
 	card.add_child(bar)
 
 
-## ? 緊貼「釣魚」標題右側（同一行對齊）。
+## ? 緊貼「出海」標題右側（同一行對齊）。
 func make_header_action() -> Control:
 	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
 	_help_btn.custom_minimum_size = Vector2(56, 56)
@@ -151,7 +151,7 @@ func _build_action_row() -> void:
 	_net_btn = chip
 	box.add_child(chip)
 
-	# 魚叉補充購買：跟挖礦共用同一套階梯定價（RefillShop）。
+	# 魚叉補充購買：跟探勘共用同一套階梯定價（RefillShop）。
 	var refill_row := HBoxContainer.new()
 	refill_row.add_theme_constant_override("separation", 10)
 	box.add_child(refill_row)
@@ -550,7 +550,7 @@ var _lock_scroll: ScrollContainer = null
 var _lock_scroll_y: int = 0
 
 
-## 補充購買：固定 +10 支，價格階梯與挖礦共用。
+## 補充購買：固定 +10 支，價格階梯與探勘共用。
 func _refresh_refill() -> void:
 	if _refill_btn == null or _fishing == null or _refill_hint == null:
 		return

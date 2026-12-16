@@ -4,11 +4,11 @@ extends UIModal
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
 
 ## ============================================================================
-## MiningHelpModal.gd — 挖礦規則與礦物機率（問號彈窗）
+## MiningHelpModal.gd — 探勘規則與礦物機率（問號彈窗）
 ##
 ## 為什麼要搬出來：原本礦區上方那條六階色塊（煤炭／鐵礦／金礦／鑽石／
 ## 秘銀／星塵）沒人看得懂，礦區下方還有一行操作提示，兩者一起吃掉直屏
-## 好幾百 px。改成標題旁一顆「?」，想看的人自己點開，主畫面只留礦坑。
+## 好幾百 px。改成標題旁一顆「?」，想看的人自己點開，主畫面只留礦場。
 ##
 ## 機率一律即時算：資料在 data/ore_tiers.json，這裡不寫死任何數字。
 ## ============================================================================
@@ -21,7 +21,7 @@ const SAMPLE_DEPTHS: Array[int] = [0, 50, 150, 300, 500, 800]
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.80)
 
-	var title := UIStyle.label("挖礦規則", 46, UIStyle.TEXT_DARK)
+	var title := UIStyle.label("探勘規則", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
@@ -42,7 +42,7 @@ func _build_content(box: VBoxContainer) -> void:
 		"鑽頭：點一欄，從最上面還沒挖開的格子往下貫穿一整條。",
 		"越深越容易遇到高階礦，但機率有上限，不會無限變好。",
 		_pity_rule_text(),
-		"驚喜方塊：礦層會低機率出現金幣袋（直接噴金幣）、神秘寶箱（高階種子／加速券／礦坑能量 +5）與愛心結晶（1~2 顆愛心幣），挖開或炸開都會立刻生效。",
+		"驚喜方塊：礦層會低機率出現金幣袋（直接噴金幣）、神秘寶箱（高階種子／加速券／礦場能量 +5）與愛心結晶（1~2 顆愛心幣），挖開或炸開都會立刻生效。",
 	]:
 		var label := UIStyle.label(line, 24, UIStyle.TEXT_DARK)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

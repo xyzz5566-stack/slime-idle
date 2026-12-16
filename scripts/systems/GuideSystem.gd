@@ -4,8 +4,8 @@ extends Node
 ## GuideSystem.gd — 新手主線引導（8 步）
 ##
 ## 為什麼要這個：TutorialSystem 只負責「解鎖系統」，玩家解鎖完還是不知道
-## 下一步該做什麼。這裡給一條明確主線：釣魚 → 農場 → 烹飪 → 強化 →
-## 戰鬥 → 挖礦 → 圖鑑 → 養成，每一步都顯示標題、進度、獎勵與目標分頁。
+## 下一步該做什麼。這裡給一條明確主線：出海 → 農莊 → 料理 → 強化 →
+## 戰鬥 → 探勘 → 圖鑑 → 養成，每一步都顯示標題、進度、獎勵與目標分頁。
 ##
 ## 設計原則：
 ##   1. 步驟全部在 data/guide.json，程式不寫死數字。
@@ -40,10 +40,10 @@ const GAMEPLAY_TABS: Dictionary = {
 }
 const TAB_TITLES: Dictionary = {
 	"stage": "戰鬥",
-	"fish": "釣魚",
-	"homestead": "農場",
-	"cook": "烹飪",
-	"mine": "挖礦",
+	"fish": "出海",
+	"homestead": "農莊",
+	"cook": "料理",
+	"mine": "探勘",
 }
 const HOME_TAB: String = "home"
 

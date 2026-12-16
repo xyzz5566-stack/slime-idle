@@ -2,7 +2,7 @@ class_name MiningPanel
 extends AutoPanel
 
 ## ============================================================================
-## MiningPanel.gd — 挖礦掛機面板（純 GDScript，1080×1920 直屏）
+## MiningPanel.gd — 探勘掛機面板（純 GDScript，1080×1920 直屏）
 ##
 ## 版面：自動採礦卡 → 升級礦工 → 鍛造強化
 ## 礦石稀有度那張表已收進標題旁「?」彈窗（MiningHelpModal），
@@ -22,7 +22,7 @@ var _tier_buttons: Dictionary = {}
 
 
 func _panel_title() -> String:
-	return "挖礦"
+	return "探勘"
 
 
 func _systems() -> Array[String]:

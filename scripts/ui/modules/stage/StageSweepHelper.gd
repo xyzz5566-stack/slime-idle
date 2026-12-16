@@ -62,7 +62,7 @@ func build_fallback_banner(fallback: Dictionary) -> Control:
 	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(main)
 
-	var hint := UIStyle.label("可前往烹飪或強化提升戰力", 20, UIStyle.TEXT_DARK)
+	var hint := UIStyle.label("可前往料理或強化提升戰力", 20, UIStyle.TEXT_DARK)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.custom_minimum_size = Vector2(150, 0)
@@ -134,8 +134,8 @@ func run_grind(stage_id: String) -> void:
 				]
 				var modal: Control = load("res://scripts/ui/modals/BattleResultModal.gd").new()
 				modal.call("setup", "戰鬥體力不足", modal_lines, "lose",
-					"前往廚房烹飪", func() -> void: host.goto("cook"))
-				modal.call("add_action", "前往礦坑挖礦", func() -> void: host.goto("mine"))
+					"前往廚房料理", func() -> void: host.goto("cook"))
+				modal.call("add_action", "前往礦場探勘", func() -> void: host.goto("mine"))
 				shell.call("show_modal", modal)
 			else:
 				host.toast("戰鬥體力不足")

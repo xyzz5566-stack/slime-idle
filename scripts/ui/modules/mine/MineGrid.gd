@@ -1,9 +1,9 @@
 extends Control
 
 ## ============================================================================
-## MineGrid.gd — 礦坑格狀視圖（自繪，v2.1）
+## MineGrid.gd — 礦場格狀視圖（自繪，v2.1）
 ##
-## v2.1 的礦坑是「全場統一深度」的 7 × N 視窗：
+## v2.1 的礦場是「全場統一深度」的 7 × N 視窗：
 ##   整張圖共用一個 map_top；玩家在視窗內自由探索（挖開相鄰格），
 ##   只有挖到「最下面那一列（推進列）」時，整個視窗才往下推一列。
 ##   所以這裡沒有自己的捲動狀態 —— 畫面完全跟著 MiningSystem.map_top 走。
@@ -29,7 +29,7 @@ var _origin: Vector2 = Vector2.ZERO
 ## 滑鼠移到格子上就顯示，玩家才知道按下去會打到哪裡。
 var _preview_cells: Array[Vector2i] = []
 var _preview_color: Color = Color("#ffd166")
-## 拖曳預覽：按住道具晶片拖進礦坑時，由頁面呼叫 preview_local() 更新。
+## 拖曳預覽：按住道具晶片拖進礦場時，由頁面呼叫 preview_local() 更新。
 var _drag_preview: bool = false
 
 
@@ -85,8 +85,8 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
-## 拖曳預覽入口：把「礦坑本地座標」換成格子後更新預覽。
-## 手指還在道具列上（尚未進入礦坑）時回 (-1,-1) 並清空預覽。
+## 拖曳預覽入口：把「礦場本地座標」換成格子後更新預覽。
+## 手指還在道具列上（尚未進入礦場）時回 (-1,-1) 並清空預覽。
 func preview_local(local: Vector2) -> Vector2i:
 	if _cell_size <= 0.0:
 		_recalc_layout()
@@ -104,7 +104,7 @@ func clear_preview() -> void:
 	queue_redraw()
 
 
-## 這個本地座標是否落在礦坑格子上（放開時判斷「有沒有效」）。
+## 這個本地座標是否落在礦場格子上（放開時判斷「有沒有效」）。
 func cell_at_local(local: Vector2) -> Vector2i:
 	if _cell_size <= 0.0:
 		_recalc_layout()

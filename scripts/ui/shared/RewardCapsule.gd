@@ -70,7 +70,7 @@ func _merge_line(line: String) -> void:
 			_entries[key] = 0
 		_entries[key] = int(_entries[key]) + amount
 		return
-	# 已經帶著「×N」的（烹飪收成）也合併。
+	# 已經帶著「×N」的（料理收成）也合併。
 	var cross := line.rfind("×")
 	if cross > 0 and line.substr(cross + 1).is_valid_int():
 		var key2 := line.substr(0, cross).strip_edges()

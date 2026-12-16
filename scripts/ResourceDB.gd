@@ -5,7 +5,7 @@ extends Node
 ##
 ## 為什麼要這一層：
 ##   原本資源是誰想加就加（GameManager 寫死 6 個 key、每個系統各自 add_resource），
-##   結果釣魚掛機會噴 stage_drops、挖礦副產物會給魚和農作、戰鬥掉「關卡掉落物」
+##   結果出海掛機會噴 stage_drops、探勘副產物會給魚和農作、戰鬥掉「關卡掉落物」
 ##   這種誰都不是的東西。玩家看到「打怪掉農作」只會覺得遊戲沒邏輯。
 ##
 ## 設計：
@@ -221,7 +221,7 @@ func producible(system_id: String) -> Array[String]:
 
 
 func can_produce(system_id: String, resource_id: String) -> bool:
-	# 金幣只有戰鬥會掉；釣魚／挖礦／家園／烹飪只能靠賣東西換錢。
+	# 金幣只有戰鬥會掉；出海／探勘／家園／料理只能靠賣東西換錢。
 	var allowed := producible(system_id)
 	if allowed.is_empty():
 		# 沒登記的系統不阻擋（舊系統相容），但會 push_warning 方便發現漏登記。

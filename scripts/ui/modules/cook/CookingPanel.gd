@@ -2,10 +2,10 @@ class_name CookingPanel
 extends AutoPanel
 
 ## ============================================================================
-## CookingPanel.gd — 烹飪掛機面板（純 GDScript，1080×1920）
+## CookingPanel.gd — 料理掛機面板（純 GDScript，1080×1920）
 ##
-## 版面：資源列 → 廚房自動烹飪卡 → 廚房升級卡 → 美食圖鑑 → 導覽列
-## 手動烹飪（欄位倒數、收成拿屬性）仍走 cook/page.gd；
+## 版面：資源列 → 廚房自動料理卡 → 廚房升級卡 → 美食圖鑑 → 導覽列
+## 手動料理（欄位倒數、收成拿屬性）仍走 cook/page.gd；
 ## 這張面板是「自動廚房」那條線：只產資源獎勵，屬性成長仍要玩家自己收成。
 ## ============================================================================
 
@@ -17,7 +17,7 @@ var _catalog_label: Label = null
 
 
 func _panel_title() -> String:
-	return "烹飪"
+	return "料理"
 
 
 func _systems() -> Array[String]:
@@ -35,7 +35,7 @@ func _ready() -> void:
 
 
 func _build_cards(container: VBoxContainer) -> void:
-	_auto_card = build_auto_card("廚房自動烹飪", "")
+	_auto_card = build_auto_card("廚房自動料理", "")
 	container.add_child(_auto_card["card"])
 	(_auto_card["button"] as Button).pressed.connect(_on_collect_auto)
 

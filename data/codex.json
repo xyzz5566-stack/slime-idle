@@ -124,7 +124,7 @@
       "sets": [
         {
           "id": "set_farm_complete",
-          "name": "生態全圖鑑・農場",
+          "name": "生態全圖鑑・農莊",
           "desc": "所有作物皆曾收成",
           "require_domain": "farm",
           "bonus": {

@@ -22,7 +22,7 @@ var _crops_box: VBoxContainer = null
 
 
 func _panel_title() -> String:
-	return "農場"
+	return "農莊"
 
 
 func _systems() -> Array[String]:
@@ -93,7 +93,7 @@ func _refresh_passive() -> void:
 	var note := _passive_card.get("note") as Label
 	if note != null:
 		var level := int(_homestead.call("get_level"))
-		note.text = "農場 Lv.%d" % level
+		note.text = "農莊 Lv.%d" % level
 
 
 func _refresh_auto() -> void:
@@ -291,7 +291,7 @@ func _build_building_row(building: Dictionary, homestead_level: int) -> Control:
 	box.add_child(btn)
 
 	if locked:
-		btn.text = "農場 Lv.%d 解鎖" % unlock_level
+		btn.text = "農莊 Lv.%d 解鎖" % unlock_level
 		btn.disabled = true
 		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_LIGHT, true)
 		return card

@@ -17,9 +17,9 @@ extends UIPage
 ## ============================================================================
 
 const CATEGORY_TABS: Array[Dictionary] = [
-	{"id": "fish", "name": "魚類", "source": "釣魚取得"},
-	{"id": "ore", "name": "礦石", "source": "挖礦取得"},
-	{"id": "recipe", "name": "料理", "source": "烹飪解鎖"},
+	{"id": "fish", "name": "魚類", "source": "出海取得"},
+	{"id": "ore", "name": "礦石", "source": "探勘取得"},
+	{"id": "recipe", "name": "料理", "source": "料理解鎖"},
 	{"id": "seed", "name": "種子", "source": "種植解鎖"},
 	{"id": "crop", "name": "農作", "source": "收成取得"},
 	{"id": "jobs", "name": "職業", "source": "轉職解鎖"},
@@ -242,9 +242,9 @@ func _refresh_summary() -> void:
 
 ## 每個分頁要顯示哪一組套裝。
 ## category = 用 require_category 宣告的新式套裝；domain = require_domain 的
-## 舊式全收集套裝（農場／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
+## 舊式全收集套裝（農莊／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
 ## 為什麼要分開：gathering 一個 section 同時裝了農／漁／礦三組，
-## 只靠 section 過濾會讓「魚類」分頁列出農場套裝（實測 5 列 vs 應有 2 列）。
+## 只靠 section 過濾會讓「魚類」分頁列出農莊套裝（實測 5 列 vs 應有 2 列）。
 const TAB_SET_FILTERS: Dictionary = {
 	"fish": {"category": "fish", "domain": "fish"},
 	"ore": {"category": "ore", "domain": "mine"},
@@ -532,7 +532,7 @@ func _open_bonus_modal() -> void:
 		"battle_exp_percent": "戰鬥經驗",
 		"battle_loot_percent": "戰鬥掉落",
 		"cooking_gain_percent": "料理效果",
-		"farm_yield_percent": "農場產出",
+		"farm_yield_percent": "農莊產出",
 		"fish_yield_percent": "漁場產出",
 		"mine_yield_percent": "礦場產出",
 	}

@@ -5,8 +5,8 @@ extends UIModal
 ## RecipeLevelModal.gd — 配方等級一覽（彈窗）
 ##
 ## 為什麼搬出來：原本「配方等級」是一張常駐卡片，每道料理一列加材料明細，
-## 八道料理就把烹飪頁推到好幾屏，玩家要煮東西還得先滑過一大段數字。
-## 現在收進「烹飪」標題旁的按鈕，想看等級的人自己點開。
+## 八道料理就把料理頁推到好幾屏，玩家要煮東西還得先滑過一大段數字。
+## 現在收進「料理」標題旁的按鈕，想看等級的人自己點開。
 ##
 ## 數值全部即時問 CookingSystem，這裡不寫死任何等級或材料。
 ## ============================================================================
@@ -32,7 +32,7 @@ func _build_content(box: VBoxContainer) -> void:
 	scroll.add_child(inner)
 
 	if cooking == null:
-		inner.add_child(UIStyle.label("烹飪系統未就緒", 26, UIStyle.CARD_TEXT_MUTED))
+		inner.add_child(UIStyle.label("料理系統未就緒", 26, UIStyle.CARD_TEXT_MUTED))
 		add_primary_button(box, "關閉", UIStyle.MINT)
 		return
 

@@ -222,7 +222,7 @@ func _gathering_entries() -> Array[Dictionary]:
 	var ore_rarity: Dictionary = config.get("ore_rarity", {}) as Dictionary
 	var fish_rarity_map: Dictionary = config.get("fish_rarity", {}) as Dictionary
 
-	# 農場
+	# 農莊
 	var homestead := get_node_or_null("/root/HomesteadSystem")
 	if homestead != null:
 		for raw: Variant in (homestead.get("crops") as Array):
@@ -807,7 +807,7 @@ func _bonus_text(bonus: Variant) -> String:
 		"battle_exp_percent": "戰鬥經驗",
 		"battle_loot_percent": "戰鬥掉落",
 		"cooking_gain_percent": "料理效果",
-		"farm_yield_percent": "農場產出",
+		"farm_yield_percent": "農莊產出",
 		"fish_yield_percent": "漁場產出",
 		"mine_yield_percent": "礦場產出",
 	}

@@ -117,7 +117,7 @@ func manual_battle(stage_id: String) -> void:
 					else:
 						lines.append("本關無常規保底掉落")
 					host.battle_result("%s 中途結束" % stage_name, lines, "lose",
-						"去烹飪", func() -> void: host.goto("cook"))
+						"去料理", func() -> void: host.goto("cook"))
 				else:
 					host.toast("挑戰失敗（尚未通過第 1 小關）")
 			host._refresh()
@@ -227,7 +227,7 @@ func show_result(result: Dictionary) -> void:
 			lines.append("建議：先提升生命或攻擊，再挑戰。")
 		host.battle_result(
 			"%s 挑戰失敗" % host._stage_name(result), lines, "lose",
-			"去烹飪", func() -> void: host.goto("cook")
+			"去料理", func() -> void: host.goto("cook")
 		)
 		return
 

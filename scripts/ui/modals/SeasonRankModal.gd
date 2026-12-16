@@ -67,7 +67,7 @@ func _build_content(box: VBoxContainer) -> void:
 	if gm != null and gm.has_method("get_rank_threshold"):
 		rank_gate = int(gm.call("get_rank_threshold"))
 	if bool(_season.call("is_catchup_active")):
-		box.add_child(UIStyle.label("第 %d 名外烹飪可獲取前 10 名平均 0.5%% 追趕加成（上限第 %d 名 80%%）" % [rank_gate, rank_gate], 20, UIStyle.TEXT_MUTED))
+		box.add_child(UIStyle.label("第 %d 名外料理可獲取前 10 名平均 0.5%% 追趕加成（上限第 %d 名 80%%）" % [rank_gate, rank_gate], 20, UIStyle.TEXT_MUTED))
 	else:
 		box.add_child(UIStyle.label("賽季前 %d 天暫停後追，第 %d 天起開放" % [gate_days, gate_days + 1], 20, UIStyle.TEXT_MUTED))
 

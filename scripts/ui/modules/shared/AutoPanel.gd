@@ -21,9 +21,9 @@ const TABS: Array[Dictionary] = [
 	{"id": "stage", "title": "出戰"},
 	{"id": "market", "title": "市集"},
 	{"id": "mine", "title": "採礦"},
-	{"id": "fish", "title": "釣魚"},
-	{"id": "cook", "title": "烹飪"},
-	{"id": "home_stead", "title": "農場"},
+	{"id": "fish", "title": "出海"},
+	{"id": "cook", "title": "料理"},
+	{"id": "home_stead", "title": "農莊"},
 	{"id": "territory", "title": "領地"},
 ]
 
@@ -324,7 +324,7 @@ func _resource_keys() -> Array[String]:
 	return out
 
 
-## 子類別覆寫：本面板關心的資源（例：挖礦 → ["ore"]）。
+## 子類別覆寫：本面板關心的資源（例：探勘 → ["ore"]）。
 func _panel_resource_keys() -> Array[String]:
 	return []
 

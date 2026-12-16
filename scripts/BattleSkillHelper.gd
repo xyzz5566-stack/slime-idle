@@ -97,7 +97,7 @@ func get_player_hit_damage() -> float:
 
 
 ## 局外養成 + 局內加成的唯一入口。
-## 局外：GameManager.get_player_combat_stats()（烹飪/鍛造/圖鑑/建築）。
+## 局外：GameManager.get_player_combat_stats()（料理/鍛造/圖鑑/建築）。
 ## 局內：run_bonus（Roguelike 三選一），每次戰鬥開始時清空重算。
 func get_combat_stats() -> Dictionary:
 	var gm: Node = system.get("_gm") as Node

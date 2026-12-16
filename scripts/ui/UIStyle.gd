@@ -53,7 +53,7 @@ const MINT := Color("#6ee7b7")
 const MINT_DARK := Color("#2fa87c")
 const CORAL := Color("#ff8a7a")
 const GOLD := Color("#ffd166")
-## 挖礦道具主色：炸彈橘、鑽頭藍（大按鈕底色，深色字才好讀）。
+## 探勘道具主色：炸彈橘、鑽頭藍（大按鈕底色，深色字才好讀）。
 const ORANGE := Color("#ff8a4c")
 const BLUE := Color("#4fb3d9")
 const LOCKED := Color("#42566b")
@@ -61,9 +61,9 @@ const LOCKED := Color("#42566b")
 ## 一鍵種滿、一鍵收成、可收成農地／灶台共用同一組，才不會有的亮有的暗。
 const ACTION_ON := Color("#6ee7b7")
 const ACTION_OFF := Color("#2c3742")
-## 烹飪「完成可領取」格：暖金橘。勿與 ACTION_ON 薄荷綠或循環天藍混用。
+## 料理「完成可領取」格：暖金橘。勿與 ACTION_ON 薄荷綠或循環天藍混用。
 const COOK_DONE := Color("#F59E0B")
-## 烹飪「循環 開」按鈕：天藍；未開啟沿用深灰底。
+## 料理「循環 開」按鈕：天藍；未開啟沿用深灰底。
 const COOK_CYCLE_ON := Color("#38BDF8")
 
 static var _font: Font = null
@@ -292,7 +292,7 @@ static func fmt_num(value: int) -> String:
 	return ("-" + text) if negative else text
 
 
-## 秒數 → mm:ss（給烹飪倒數）
+## 秒數 → mm:ss（給料理倒數）
 static func fmt_clock(seconds: float) -> String:
 	var total := maxi(0, int(ceil(seconds)))
 	# 全遊戲倒數統一格式：未滿 1 小時 MM:SS，滿 1 小時 HH:MM:SS。

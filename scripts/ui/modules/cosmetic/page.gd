@@ -275,7 +275,7 @@ func _build_audio_toggle() -> Control:
 	row.add_child(info)
 
 	info.add_child(UIStyle.label("音效", 26, UIStyle.TEXT_LIGHT))
-	info.add_child(UIStyle.label("點擊、挖礦、釣魚、收成都有回饋音", 20, UIStyle.TEXT_MUTED))
+	info.add_child(UIStyle.label("點擊、探勘、出海、收成都有回饋音", 20, UIStyle.TEXT_MUTED))
 
 	var audio := get_node_or_null("/root/AudioSystem")
 	var btn := UIStyle.button("", UIStyle.MINT, UIStyle.TEXT_DARK, 22)

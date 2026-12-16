@@ -11,7 +11,7 @@ extends PanelContainer
 ##   2 廚房有已完成的料理 → 跳廚房
 ##   3 戰鬥體力足夠且已解鎖掃蕩 → 跳戰鬥
 ##   4 廚房有空欄位且材料夠任一配方 → 跳廚房
-##   5 礦坑能量 >= 50 → 跳礦坑
+##   5 礦場能量 >= 50 → 跳礦場
 ##   6 都沒有 → 檢視關卡
 ##
 ## 判斷全部集中在 evaluate()，UI 只負責畫。
@@ -19,7 +19,7 @@ extends PanelContainer
 
 signal action_pressed(kind: String)
 
-## 礦坑「能量充足」的門檻（owner 指定 50）。
+## 礦場「能量充足」的門檻（owner 指定 50）。
 const MINE_ENERGY_ENOUGH: float = 50.0
 
 var _title: Label = null
@@ -111,20 +111,20 @@ func evaluate() -> Dictionary:
 	if cook != null and bool(cook.call("has_cookable_free_slot")):
 		return {
 			"kind": "cook_start",
-			"title": "前往烹飪變強",
+			"title": "前往料理變強",
 			"detail": "材料夠了，開一鍋放著，之後餵史萊姆提升屬性。",
 			"button": "前往廚房",
 			"color": "mint",
 		}
 
-	# 5. 礦坑能量充足
+	# 5. 礦場能量充足
 	var mining := get_node_or_null("/root/MiningSystem")
 	if mining != null and float(mining.call("get_energy")) >= MINE_ENERGY_ENOUGH:
 		return {
 			"kind": "mine",
-			"title": "礦坑能量充足",
-			"detail": "鎬子體力 %d，挖礦可換鍛造材料與礦石收入。" % int(mining.call("get_energy")),
-			"button": "前往礦坑",
+			"title": "礦場能量充足",
+			"detail": "鎬子體力 %d，探勘可換鍛造材料與礦石收入。" % int(mining.call("get_energy")),
+			"button": "前往礦場",
 			"color": "gold",
 		}
 

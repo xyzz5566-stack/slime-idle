@@ -4,7 +4,7 @@
   "domains": [
     {
       "id": "mining",
-      "name": "挖礦",
+      "name": "探勘",
       "threshold": 15,
       "duration": 45.0,
       "cooldown": 300.0,
@@ -14,7 +14,7 @@
     },
     {
       "id": "fishing",
-      "name": "釣魚",
+      "name": "出海",
       "threshold": 12,
       "duration": 45.0,
       "cooldown": 300.0,
@@ -24,7 +24,7 @@
     },
     {
       "id": "homestead",
-      "name": "農場",
+      "name": "農莊",
       "threshold": 18,
       "duration": 45.0,
       "cooldown": 300.0,
@@ -34,13 +34,13 @@
     },
     {
       "id": "cooking",
-      "name": "烹飪",
+      "name": "料理",
       "threshold": 10,
       "duration": 45.0,
       "cooldown": 300.0,
       "color": "#ffb4a2",
       "_trigger_hint": "累計下鍋／出菜／點擊加速 10 次觸發；觸發時製作中料理剩餘時間減半，期間完成有 25% 大成功（雙倍份數）。",
-      "effect": "烹飪速度 ×2"
+      "effect": "料理速度 ×2"
     }
   ]
 }

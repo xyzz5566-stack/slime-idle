@@ -35,7 +35,7 @@ const PLOT_EMPTY: int = 0
 const PLOT_GROWING: int = 1
 const PLOT_READY: int = 2
 
-## 農地格數：3 格免費，愛心幣可擴到 9 格（價格與烹飪台共用 data/timers.json）。
+## 農地格數：3 格免費，愛心幣可擴到 9 格（價格與料理台共用 data/timers.json）。
 var plot_base_unlock: int = 3
 var plot_max: int = 9
 ## 已購買的擴充格數（存檔）。
@@ -455,7 +455,7 @@ func get_crop_yield_mult(crop_id: String) -> float:
 	var slime := get_node_or_null("/root/SlimeLevelSystem")
 	if slime != null and slime.has_method("get_backfield_mult"):
 		mult *= float(slime.call("get_backfield_mult"))
-	# 圖鑑【生態全圖鑑・農場】與成就後場加成。
+	# 圖鑑【生態全圖鑑・農莊】與成就後場加成。
 	var codex := get_node_or_null("/root/CodexSystem")
 	if codex != null and codex.has_method("get_stat_modifiers"):
 		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
@@ -493,7 +493,7 @@ func can_upgrade_crop(crop_id: String) -> Dictionary:
 	if crop.is_empty():
 		return {"ok": false, "reason": "未知作物"}
 	if get_level() < int(crop.get("unlock_level", 1)):
-		return {"ok": false, "reason": "農場等級不足"}
+		return {"ok": false, "reason": "農莊等級不足"}
 	if get_crop_level(crop_id) >= crop_max_level:
 		return {"ok": false, "reason": "已達最高等級"}
 	var cost := get_crop_upgrade_cost(crop_id)

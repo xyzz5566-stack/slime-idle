@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## 為什麼要集中：這個對照表原本在 UIRoot、HomePage、StagePage、CookPage、
 ## CosmeticPage 各複製了一份，而且彼此不一致（「魚」/「魚類」、「農作」/「農作物」）。
-## 玩家在冒險頁看到「魚 +2」、切到烹飪頁看到「魚類×5」，會以為是兩種東西。
+## 玩家在冒險頁看到「魚 +2」、切到料理頁看到「魚類×5」，會以為是兩種東西。
 ##
 ## 現在名稱的唯一真相是 data/resources.json（經 ResourceDB）。
 ## 本檔保留 static API，讓既有呼叫端不用改；沒有 ResourceDB 時退回內建表。

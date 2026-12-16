@@ -28,10 +28,10 @@ const DOUBLE_COST_HEART_COINS: int = 2
 ## 系統 id → 顯示名稱
 const SYSTEM_LABELS: Dictionary = {
 	"base": "離線基礎產出",
-	"mining": "礦坑自動開採",
-	"homestead": "農場建築與佃農",
+	"mining": "礦場自動開採",
+	"homestead": "農莊建築與佃農",
 	"fishing": "魚網自動捕魚",
-	"cooking": "廚房自動烹飪",
+	"cooking": "廚房自動料理",
 	"territory": "領地榮譽",
 	"battle": "各關卡基礎產出（金幣來源）",
 }
@@ -118,7 +118,7 @@ func _build_reward_list(box: VBoxContainer) -> void:
 				continue
 			# 舊存檔可能還帶著改動經濟前算好的離線包裹（例如「魚網產金幣」），
 			# 那種資料已經違反產地規則。這裡一律用 ResourceDB 過濾，
-			# 寧可少顯示一列，也不要讓玩家看到「釣魚掉金幣」這種矛盾的畫面。
+			# 寧可少顯示一列，也不要讓玩家看到「出海掉金幣」這種矛盾的畫面。
 			var rows := 0
 			for key: Variant in (gains as Dictionary).keys():
 				if int((gains as Dictionary)[key]) > 0 and _allowed(str(system_id), str(key)):
@@ -154,7 +154,7 @@ func _build_reward_list(box: VBoxContainer) -> void:
 
 ## 這個系統是否允許產出這個資源。base 不在 producers 表裡，直接放行。
 func _allowed(system_id: String, resource_key: String) -> bool:
-	# 金幣離線只可能來自戰鬥（礦坑的金幣袋是手動炸出來的驚喜，不進離線結算）。
+	# 金幣離線只可能來自戰鬥（礦場的金幣袋是手動炸出來的驚喜，不進離線結算）。
 	if resource_key == "gold" and system_id != "battle":
 		return false
 	# 節點還沒進場景樹時（單元測試直接 new 出來）不能用絕對路徑 get_node，

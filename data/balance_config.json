@@ -21,7 +21,7 @@
     "bonus_ratio": 0.005,
     "soft_cap_ratio": 0.25,
     "decay_rate": 1.0,
-    "_comment": "後追：排名 > rank_threshold 且屬性低於 rank50*ratio 時，每次烹飪額外獲得 top10_avg*bonus_ratio，追趕上限是 rank50*ratio。加成分量會乘上 exp(-本週已用/軟上限 × decay_rate)：永遠還能吃，但越吃越少。soft_cap_ratio 相對於 rank50*ratio，跨週重置。"
+    "_comment": "後追：排名 > rank_threshold 且屬性低於 rank50*ratio 時，每次料理額外獲得 top10_avg*bonus_ratio，追趕上限是 rank50*ratio。加成分量會乘上 exp(-本週已用/軟上限 × decay_rate)：永遠還能吃，但越吃越少。soft_cap_ratio 相對於 rank50*ratio，跨週重置。"
   },
   "battle": {
     "_comment": "crit_multiplier=爆擊倍率; player_hp_factor=玩家血量倍率; incoming_damage_factor=承受傷害倍率(難度旋鈕)",

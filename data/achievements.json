@@ -29,7 +29,7 @@
       "id": "bomb_100",
       "category": "grind",
       "name": "爆破專家",
-      "desc": "累計炸毀 100 格礦坑",
+      "desc": "累計炸毀 100 格礦場",
       "metric": "bombs_thrown",
       "goal": 100,
       "badge": {
@@ -43,8 +43,8 @@
     {
       "id": "bomb_1000",
       "category": "grind",
-      "name": "礦坑毀滅者",
-      "desc": "累計炸毀 1000 格礦坑",
+      "name": "礦場毀滅者",
+      "desc": "累計炸毀 1000 格礦場",
       "metric": "bombs_thrown",
       "goal": 1000,
       "badge": {

@@ -15,7 +15,7 @@ var _lines: Array = []
 var _tone: String = "win"
 var _action_label: String = ""
 var _action: Callable = Callable()
-## 第二顆出路鍵（例如「體力不足」時同時給廚房與礦坑）。
+## 第二顆出路鍵（例如「體力不足」時同時給廚房與礦場）。
 var _action2_label: String = ""
 var _action2: Callable = Callable()
 

@@ -4,8 +4,8 @@ extends UIPage
 ## ============================================================================
 ## ModuleHub.gd — 「玩法 / 掛機」雙頁切換器
 ##
-## 為什麼要這一層：釣魚、烹飪、家園都同時有
-##   (a) 手動玩法頁（原 page.gd：射魚、烹飪欄位、農地）
+## 為什麼要這一層：出海、料理、家園都同時有
+##   (a) 手動玩法頁（原 page.gd：射魚、料理欄位、農地）
 ##   (b) 自動掛機面板（FishingPanel / CookingPanel / HomesteadPanel）
 ## 兩者都需要存在，但不該各佔一格底部導覽（8 頁已經滿了）。
 ##
@@ -107,7 +107,7 @@ func _attach_header_action() -> void:
 	if not (extra is Control):
 		return
 	_header.add_child(extra as Control)
-	# 要放最右的（農場種子商店）就留在最後；其餘維持「標題正右邊」。
+	# 要放最右的（農莊種子商店）就留在最後；其餘維持「標題正右邊」。
 	var at_right := _gameplay.has_method("header_action_at_right") \
 		and bool(_gameplay.call("header_action_at_right"))
 	if not at_right:

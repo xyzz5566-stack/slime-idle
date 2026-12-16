@@ -6,9 +6,9 @@ const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
 const FloatingTextScript = preload("res://scripts/ui/shared/FloatingText.gd")
 
 ## ============================================================================
-## mine/page.gd — 挖礦頁模組
+## mine/page.gd — 探勘頁模組
 ##
-## 版面：能量條 → 7×7 礦坑視窗（可上下捲動）→ 三種開採模式 → 工具列
+## 版面：能量條 → 7×7 礦場視窗（可上下捲動）→ 三種開採模式 → 工具列
 ## 資料全來自 MiningSystem，本頁不自己算產出或扣資源。
 ## ============================================================================
 
@@ -51,7 +51,7 @@ var _mode: String = "dig"
 ## 拖曳施放狀態（炸彈／鑽頭）。
 ## 為什麼要用頁面層級的 _input 抓事件：Control 的 _gui_input 只在游標
 ## 停在該 Control 上時才收到 Motion，手指一離開晶片就收不到，
-## 根本做不出「拖到礦坑裡預覽」。所以開始拖曳後改由 _input 全域接手。
+## 根本做不出「拖到礦場裡預覽」。所以開始拖曳後改由 _input 全域接手。
 var _drag_kind: String = ""
 var _drag_global: Vector2 = Vector2.ZERO
 var _drag_valid: bool = false
@@ -68,7 +68,7 @@ func _build_body() -> void:
 	_build_tool_row()
 	_build_footer()
 
-	# 礦坑／地圖都是固定高度大區塊，小螢幕上整頁會超出可視高度，
+	# 礦場／地圖都是固定高度大區塊，小螢幕上整頁會超出可視高度，
 	# 改成可捲動才不會被底部導覽列蓋住。
 	enable_scroll()
 	# 手機式操作：右邊不畫捲動條，空白處按住就能上下拖。
@@ -80,11 +80,11 @@ func _build_body() -> void:
 # 深度（最顯眼的位置）
 # ---------------------------------------------------------------------------
 
-## 深度是玩家唯一在追的數字（換鎬子、換礦種都看它），所以放在礦坑正上方
+## 深度是玩家唯一在追的數字（換鎬子、換礦種都看它），所以放在礦場正上方
 ## 大字顯示；原本縮在頁尾小字，挖了半天不知道自己多深。
 func _build_depth_card(parent_box: VBoxContainer = null) -> void:
 	# 96px 的大深度卡（約 200px 高）已經被玩家反映「吃掉版面」：
-	# 礦坑才是主角，深度只是輔助資訊。改成緊貼礦坑上緣的一行小字，
+	# 礦場才是主角，深度只是輔助資訊。改成緊貼礦場上緣的一行小字，
 	# 金色數字一眼可讀，其餘（最深／礦脈）用灰色小字帶過。
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -123,7 +123,7 @@ func _refresh_depth() -> void:
 # ---------------------------------------------------------------------------
 
 ## 黃金時間能量條：貼在能量卡下面，跟鎬子能量同一區。
-## 玩家在這裡最常猛丟炸彈，所以挖礦的狂熱條一定要看得到。
+## 玩家在這裡最常猛丟炸彈，所以探勘的狂熱條一定要看得到。
 func _build_fever_bar() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
 	content().add_child(card)
@@ -132,7 +132,7 @@ func _build_fever_bar() -> void:
 	card.add_child(bar)
 
 
-## ? 緊貼「挖礦」標題右側，規則與機率說明全部收進彈窗。
+## ? 緊貼「探勘」標題右側，規則與機率說明全部收進彈窗。
 func make_header_action() -> Control:
 	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
 	_help_btn.custom_minimum_size = Vector2(56, 56)
@@ -197,7 +197,7 @@ func _build_energy_card() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 礦坑
+# 礦場
 # ---------------------------------------------------------------------------
 
 func _build_grid_card() -> void:
@@ -208,9 +208,9 @@ func _build_grid_card() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
-	# 深度貼在礦坑正上方（卡片內、格子之上）：
-	# 挖的時候視線就在礦坑，深度貼著它才叫「邊挖邊看」，
-	# 又不會像原本那張 200px 高的大卡一樣把礦坑往下擠。
+	# 深度貼在礦場正上方（卡片內、格子之上）：
+	# 挖的時候視線就在礦場，深度貼著它才叫「邊挖邊看」，
+	# 又不會像原本那張 200px 高的大卡一樣把礦場往下擠。
 	_build_depth_card(box)
 
 	_grid = load("res://scripts/ui/modules/mine/MineGrid.gd").new()
@@ -237,7 +237,7 @@ func _build_mode_row() -> void:
 	content().add_child(row)
 
 	# 三鈕水平比例色塊：鎬子／炸彈／鑽頭各佔 1/3 寬，顏色直接對應工具列
-	# （鎬子薄荷、炸彈橘、鑽頭藍）。鎬子排最左，整列貼在礦坑正上方，
+	# （鎬子薄荷、炸彈橘、鑽頭藍）。鎬子排最左，整列貼在礦場正上方，
 	# 也就是「鎬子在炸彈上方」——玩家不用先下捲到購買區才知道現在用哪個。
 	for entry: Array in [
 		["dig", "鎬子", UIStyle.MINT],
@@ -298,7 +298,7 @@ func _build_tool_row() -> void:
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
 
-	var tip := UIStyle.label("點道具讓它亮框，再點礦坑格子施放；也可按住拖到礦坑放開", 22, UIStyle.TEXT_MUTED)
+	var tip := UIStyle.label("點道具讓它亮框，再點礦場格子施放；也可按住拖到礦場放開", 22, UIStyle.TEXT_MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tip)
 
@@ -385,7 +385,7 @@ func _build_tool_card(kind: String) -> Control:
 		panel.add_child(click)
 		return col
 
-	# 炸彈／鑽頭：純色按鈕上鋪透明拖曳晶片，點一下選模式、按住可拖到礦坑。
+	# 炸彈／鑽頭：純色按鈕上鋪透明拖曳晶片，點一下選模式、按住可拖到礦場。
 	label = _make_card_label("炸彈 ×0" if kind == "bomb" else "鑽頭 ×0")
 	panel.add_child(label)
 	if kind == "bomb":
@@ -520,7 +520,7 @@ func _buy(kind: String) -> void:
 	var result: Dictionary = _mining.call("buy_tool", kind) as Dictionary
 	if bool(result.get("ok", false)):
 		toast("買到 1 個，花了 %d 金幣" % int(result.get("paid", 0)))
-		# 買完直接亮框，玩家接著點礦坑就施放，不必再多點一次道具。
+		# 買完直接亮框，玩家接著點礦場就施放，不必再多點一次道具。
 		_set_mode(kind)
 	else:
 		toast(str(result.get("reason", "無法購買")))
@@ -542,7 +542,7 @@ func _on_drag_started(card: Control, kind: String) -> void:
 	_drag_chip = card
 	# 拖曳期間鎖住頁面捲動，否則手指一動整頁跟著跑，預覽框永遠對不上。
 	_set_scroll_locked(true)
-	# 拖曳時把模式切到對應道具，礦坑描邊／選取才會同步。
+	# 拖曳時把模式切到對應道具，礦場描邊／選取才會同步。
 	_set_mode(kind)
 
 
@@ -592,7 +592,7 @@ func _finish_drag() -> void:
 		_grid.call("clear_preview")
 	_set_scroll_locked(false)
 
-	# 鬆手位置在礦坑外（例如拖回道具列）→ 取消，不消耗。
+	# 鬆手位置在礦場外（例如拖回道具列）→ 取消，不消耗。
 	if not _drag_valid or _grid == null:
 		_drag_valid = false
 		return
@@ -667,7 +667,7 @@ func _connect_signals() -> void:
 func _on_mining_changed() -> void:
 	if _grid != null:
 		_grid.queue_redraw()
-	# 挖開新格子只發 mining_changed 時，鎬子數量也要同步（不只是重畫礦坑）。
+	# 挖開新格子只發 mining_changed 時，鎬子數量也要同步（不只是重畫礦場）。
 	_refresh_energy()
 	_refresh_depth()
 	_refresh_stats_only()
@@ -696,7 +696,7 @@ func _refresh_energy() -> void:
 	# 注意：這具函式不能因為能量條沒建就提早 return。
 	# 目前 _build_body() 沒有建 _build_energy_card()，_energy_bar／_energy_label／
 	# _energy_hint 全是 null；以前在這裡 return，工具列的「鎬子 數量/上限」
-	# 就永遠停在初始值（看起來像挖礦完全不消耗）。
+	# 就永遠停在初始值（看起來像探勘完全不消耗）。
 	if _mining == null:
 		return
 	var cur := int(_mining.call("get_energy"))
@@ -744,7 +744,7 @@ func _update_pick_card(cur: int, mx: int) -> void:
 		_pick_buy_hint.text = "補充鎬子（上限 %d）" % mx
 
 
-## 秒數 → HH:MM:SS（挖礦回滿動輒好幾小時，分:秒不夠用）。
+## 秒數 → HH:MM:SS（探勘回滿動輒好幾小時，分:秒不夠用）。
 func _hms(seconds: float) -> String:
 	var total := maxi(0, int(ceil(seconds)))
 	return "%02d:%02d:%02d" % [total / 3600, (total % 3600) / 60, total % 60]
@@ -946,7 +946,7 @@ func _process(_delta: float) -> void:
 	if _lock_scroll != null:
 		_lock_scroll.scroll_vertical = _lock_scroll_y
 	# 先同步鎬子數字再判斷提示文字：這些節點可能不存在（能量卡未建），
-	# 但工具列那顆一定要更新，否則挖礦後數字會凍住。
+	# 但工具列那顆一定要更新，否則探勘後數字會凍住。
 	var cur := int(_mining.call("get_energy"))
 	var mx := _pick_max()
 	if _energy_bar != null:

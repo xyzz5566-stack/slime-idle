@@ -20,7 +20,7 @@ func _build_content(box: VBoxContainer) -> void:
 	box.add_child(title)
 
 	var body := UIStyle.label(
-		"想一步步學會釣魚、農場、烹飪與挖礦，選「新手教程」；\n"
+		"想一步步學會出海、農莊、料理與探勘，選「新手教程」；\n"
 		+ "已經熟悉這類遊戲，選「跳過教程」直接開五個分頁並領起步禮包。",
 		26, UIStyle.TEXT_DARK)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

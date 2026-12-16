@@ -284,10 +284,10 @@ func _effect_text(badge: Dictionary) -> String:
 		return ""
 	var stat := str(badge.get("stat", ""))
 	var names: Dictionary = {
-		"mining_speed": "挖礦速度",
+		"mining_speed": "探勘速度",
 		"mining_yield": "礦石產量",
-		"fishing_speed": "釣魚速度",
-		"cooking_speed": "烹飪速度",
+		"fishing_speed": "出海速度",
+		"cooking_speed": "料理速度",
 		"crop_yield": "作物產量",
 		"battle_atk": "攻擊力",
 		"battle_hp": "生命上限",

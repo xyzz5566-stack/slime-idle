@@ -33,7 +33,7 @@ func _ready() -> void:
 			_accent = Color(hex)
 		_effect_text = str(cfg.get("effect", ""))
 
-	# 標題直接寫出觸發效果（例：「黃金時間（烹飪速度 ×2）」）。
+	# 標題直接寫出觸發效果（例：「黃金時間（料理速度 ×2）」）。
 	# 只寫「黃金時間」玩家永遠不知道加的是什麼，得去翻說明。
 	var title_text := "黃金時間"
 	if not _effect_text.is_empty():

@@ -1,12 +1,12 @@
 extends Node
 
 ## ============================================================================
-## CookingSystem.gd — 烹飪系統（資料層）
+## CookingSystem.gd — 料理系統（資料層）
 ## 建議 Autoload 名稱：CookingSystem（必須排在 GameManager 之後）
 ##
 ## 職責：
 ## 1. 由 res://data/recipes.json 讀取配方，不把任何數值寫死在程式裡。
-## 2. 管理烹飪欄位、計時、材料消耗、解鎖條件。
+## 2. 管理料理欄位、計時、材料消耗、解鎖條件。
 ## 3. 完成後結算時，呼叫 GameManager.calculate_cooking_gain() 取得「含後追加成」的
 ##    最終屬性獲得量，再交由 GameManager 套用。
 ##
@@ -84,7 +84,7 @@ var top10_avg_stats: Dictionary = {}
 var rank50_stats: Dictionary = {}
 var rank_snapshot_season: int = 0
 
-## 烹飪台格數：3 格免費，愛心幣擴到 9 格（價格表在 data/timers.json）。
+## 料理台格數：3 格免費，愛心幣擴到 9 格（價格表在 data/timers.json）。
 var base_slot_count: int = 3
 var max_slot_count: int = 9
 ## 已購買的擴充格數（存檔）。實際格數 = base + 已擴充。
@@ -115,7 +115,7 @@ var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
 var _loaded: bool = false
 
-## --- 自動烹飪（廚房）------------------------------------------------------
+## --- 自動料理（廚房）------------------------------------------------------
 var auto_enabled: bool = true
 var auto_cap_hours: float = 8.0
 var kitchen_level: int = 1
@@ -136,7 +136,7 @@ var auto_last_ts: float = 0.0
 func _ready() -> void:
 	_gm = _resolve_game_manager()
 	if _gm == null:
-		push_error("CookingSystem: 找不到 GameManager，烹飪系統停用。")
+		push_error("CookingSystem: 找不到 GameManager，料理系統停用。")
 		set_process(false)
 		return
 
@@ -172,7 +172,7 @@ func _process(delta: float) -> void:
 		_rank_timer = 0.0
 		refresh_rank()
 
-	# 烹飪以「絕對時間戳」計時，因此關閉 App 期間仍會持續，回來即可收成。
+	# 料理以「絕對時間戳」計時，因此關閉 App 期間仍會持續，回來即可收成。
 	var now := _now()
 	for index in range(slots.size()):
 		var slot: Dictionary = slots[index]
@@ -582,7 +582,7 @@ func _rebuild_slots() -> void:
 	var target := get_slot_count()
 	while slots.size() < target:
 		slots.append(_empty_slot())
-	# 只增不減：縮減欄位會讓進行中的烹飪消失。
+	# 只增不減：縮減欄位會讓進行中的料理消失。
 	if slots.size() > target and _has_active_cooking(target):
 		target = slots.size()
 
@@ -617,13 +617,13 @@ func get_slot_upgrade_cost() -> int:
 func can_buy_slot() -> Dictionary:
 	var cost := get_slot_upgrade_cost()
 	if cost < 0:
-		return {"ok": false, "reason": "烹飪台已滿（%d 格）" % max_slot_count}
+		return {"ok": false, "reason": "料理台已滿（%d 格）" % max_slot_count}
 	if _gm != null and not bool(_gm.call("has_resources", {"heart_coins": cost})):
 		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
 	return {"ok": true, "reason": "", "cost": cost}
 
 
-## 用愛心幣擴一格烹飪台。
+## 用愛心幣擴一格料理台。
 func buy_slot() -> Dictionary:
 	var check := can_buy_slot()
 	if not bool(check.get("ok", false)):
@@ -1024,7 +1024,7 @@ func _clamp_by_weekly_budget(
 
 
 # ============================================================================
-# 開始烹飪
+# 開始料理
 # ============================================================================
 
 ## 回傳 {ok: bool, reason: String}；reason 供 UI 直接顯示。
@@ -1042,7 +1042,7 @@ func can_start(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			return {"ok": false, "reason": "該欄位使用中"}
 	else:
 		if find_free_slot() < 0:
-			return {"ok": false, "reason": "沒有空閒的烹飪欄位"}
+			return {"ok": false, "reason": "沒有空閒的料理欄位"}
 
 	var recipe: Dictionary = recipes[recipe_id]
 	var costs := _dictionary(recipe, "cost")
@@ -1082,7 +1082,7 @@ func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			return {"ok": false, "reason": "材料不足"}
 
 	var duration := maxf(1.0, _number(recipe, "duration_seconds", 60.0))
-	# 徽章加成：烹飪速度（縮短製作時間）。
+	# 徽章加成：料理速度（縮短製作時間）。
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null:
 		var speed_mult := float(ach.call("stat_multiplier", "cooking_speed"))
@@ -1346,7 +1346,7 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	return report
 
 
-## 加速券：把所有進行中的烹飪往前推 seconds 秒（不扣材料、不扣愛心幣）。
+## 加速券：把所有進行中的料理往前推 seconds 秒（不扣材料、不扣愛心幣）。
 func apply_speed_boost(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
@@ -1853,7 +1853,7 @@ func _on_fever_triggered(domain: String, _duration: float = 0.0) -> void:
 
 
 # ============================================================================
-# 自動烹飪（廚房）
+# 自動料理（廚房）
 # ============================================================================
 
 func get_kitchen_interval() -> float:
@@ -1892,7 +1892,7 @@ func upgrade_kitchen() -> Dictionary:
 	return {"ok": true, "level": kitchen_level}
 
 
-## 自動烹飪目前會煮哪一道：偏好順序中第一個「已解鎖」的配方。
+## 自動料理目前會煮哪一道：偏好順序中第一個「已解鎖」的配方。
 func get_auto_recipe() -> Dictionary:
 	for recipe_id: String in auto_preferred_order:
 		if unlocked_recipes.has(recipe_id) and recipes.has(recipe_id):
@@ -1949,7 +1949,7 @@ func get_auto_pending() -> Dictionary:
 func collect_auto() -> Dictionary:
 	var pending := get_auto_pending()
 	if pending.is_empty():
-		return {"ok": false, "reason": "廚房還沒有自動烹飪的成果"}
+		return {"ok": false, "reason": "廚房還沒有自動料理的成果"}
 	if _gm != null:
 		for key: Variant in pending.keys():
 			_gm.call("add_resource_from", "cooking", str(key), int(pending[key]))
@@ -1959,7 +1959,7 @@ func collect_auto() -> Dictionary:
 	return {"ok": true, "gained": pending}
 
 
-## 統一離線介面：廚房自動烹飪的資源獎勵（不含屬性成長）。
+## 統一離線介面：廚房自動料理的資源獎勵（不含屬性成長）。
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	if not auto_enabled or elapsed_seconds <= 0.0:
 		return {}
@@ -2016,7 +2016,7 @@ func _dictionary(source: Dictionary, key: Variant) -> Dictionary:
 	return value as Dictionary
 
 
-## 與 _dictionary 相同但吃 String key（給自動烹飪設定用）。
+## 與 _dictionary 相同但吃 String key（給自動料理設定用）。
 func _number_dict(source: Dictionary, key: String) -> Dictionary:
 	var value: Variant = source.get(key, {})
 	if typeof(value) != TYPE_DICTIONARY:

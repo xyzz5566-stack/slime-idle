@@ -2,7 +2,7 @@ class_name FishingPanel
 extends AutoPanel
 
 ## ============================================================================
-## FishingPanel.gd — 釣魚掛機面板（純 GDScript，1080×1920）
+## FishingPanel.gd — 出海掛機面板（純 GDScript，1080×1920）
 ##
 ## 版面：資源列 → 魚簍自動捕魚卡 → 魚簍升級卡 → 總漁獲 → 導覽列
 ## 數值全來自 res://data/fishing.json 的 auto / fish 區塊。
@@ -22,7 +22,7 @@ var _scale_buttons: Dictionary = {}
 
 
 func _panel_title() -> String:
-	return "釣魚"
+	return "出海"
 
 
 func _systems() -> Array[String]:

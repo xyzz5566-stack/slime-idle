@@ -2,11 +2,11 @@ class_name CookingSlotModal
 extends UIModal
 
 ## ============================================================================
-## CookingSlotModal.gd — 烹飪格詳情
+## CookingSlotModal.gd — 料理格詳情
 ##
 ## 為什麼需要：九宮格只留「菜名 + 倒數」，一眼乾淨；
 ## 材料、收益、加速價錢全部收進這個彈窗，點開才看。
-## 空格 → 直接列配方；烹飪中 → 顯示進度與加速；完成 → 收取。
+## 空格 → 直接列配方；料理中 → 顯示進度與加速；完成 → 收取。
 ## ============================================================================
 
 ## 菜名膠囊固定深灰藍底＋亮白字（owner 2026-12-07）：原本跟著風格換色，
@@ -72,7 +72,7 @@ func _start_and_close(recipe_id: String) -> void:
 	if not bool(result.get("ok", false)):
 		var recipe: Dictionary = _cooking.call("get_recipe", recipe_id) as Dictionary
 		UIBridge.toast(self, "%s：%s" % [
-			str(recipe.get("name", "料理")), str(result.get("reason", "無法烹飪")),
+			str(recipe.get("name", "料理")), str(result.get("reason", "無法料理")),
 		])
 		return
 	close()
@@ -238,13 +238,13 @@ func _render_recipe_confirm(recipe_id: String) -> void:
 	if not bool(check.get("ok", false)):
 		_inner.add_child(UIStyle.label(str(check.get("reason", "")), 24, UIStyle.CORAL))
 
-	var go := UIStyle.button("開始烹飪", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
+	var go := UIStyle.button("開始料理", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
 	go.custom_minimum_size = Vector2(0, 96)
 	go.disabled = not bool(check.get("ok", false))
 	go.pressed.connect(func() -> void:
 		var result: Dictionary = _cooking.call("start_cooking", recipe_id, _slot_index) as Dictionary
 		if not bool(result.get("ok", false)):
-			UIBridge.toast(self, str(result.get("reason", "無法烹飪")))
+			UIBridge.toast(self, str(result.get("reason", "無法料理")))
 			return
 		_pending_recipe = ""
 		close()
@@ -258,7 +258,7 @@ func _render_recipe_confirm(recipe_id: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 烹飪中 / 已完成
+# 料理中 / 已完成
 # ---------------------------------------------------------------------------
 
 func _render_cooking(recipe_id: String) -> void:

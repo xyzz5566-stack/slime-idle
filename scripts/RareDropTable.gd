@@ -47,13 +47,13 @@ func has_section(section: String) -> bool:
 ## 擲一輪稀有掉落。context 支援的欄位：
 ##   boss      : bool   戰鬥：是否 Boss 關
 ##   sweep     : bool   戰鬥：是否掃蕩（機率打折）
-##   big       : bool   釣魚：是否大魚
-##   distance  : float  釣魚：離槍口的正規化距離 0~1
-##   net       : bool   釣魚：是否撒網命中
-##   depth     : int    挖礦：目前深度
-##   special   : bool   挖礦：這次是否炸到深層特殊岩塊
-##   level     : int    農場：該作物的等級（每 5 級加一點機率）
-##   extra_chance : float 農場：額外加給（作物等級節點）
+##   big       : bool   出海：是否大魚
+##   distance  : float  出海：離槍口的正規化距離 0~1
+##   net       : bool   出海：是否撒網命中
+##   depth     : int    探勘：目前深度
+##   special   : bool   探勘：這次是否炸到深層特殊岩塊
+##   level     : int    農莊：該作物的等級（每 5 級加一點機率）
+##   extra_chance : float 農莊：額外加給（作物等級節點）
 ## 回傳 {resource_id: amount}，沒中就是空字典。
 func roll(section: String, context: Dictionary = {}) -> Dictionary:
 	var cfg: Variant = _config.get(section, {})
@@ -116,7 +116,7 @@ func roll(section: String, context: Dictionary = {}) -> Dictionary:
 	return out
 
 
-## 這個玩法認定的「特殊岩塊」清單（挖礦用；其他玩法回空陣列）。
+## 這個玩法認定的「特殊岩塊」清單（探勘用；其他玩法回空陣列）。
 func special_cells(section: String) -> Array[String]:
 	var out: Array[String] = []
 	var cfg: Variant = _config.get(section, {})

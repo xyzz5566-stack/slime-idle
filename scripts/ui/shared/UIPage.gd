@@ -96,16 +96,9 @@ func build_header() -> HBoxContainer:
 	header.add_theme_constant_override("separation", 12)
 	wrap.add_child(header)
 
-	# 內嵌時外框已有標題，這裡不再重複印一次。
-	if not embedded and wants_page_title():
-		var title := UIStyle.label(page_title, 46, UIStyle.TEXT_LIGHT)
-		# 標題不自己撐滿：先讓子類別把「緊貼標題」的小按鈕（例如釣魚的 ?）
-		# 插進來，再用彈性空白把其餘東西推到右邊。若標題 EXPAND_FILL，
-		# 後面的按鈕會被推到最右側，就不是「標題正右邊」了。
-		title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		header.add_child(title)
-		# 想在「標題列最右」而不是「緊貼標題」的按鈕（例如農場的種子商店），
-		# 要先放彈性空白再放按鈕，否則它會黏在標題正右邊。
+	# 全螢幕化：頁面不再印大字標題（底部導覽的外框／高亮已標示所在頁）。
+	# 這一行只留操作型元件（? 說明、地盤泡泡、種子商店…），沒有就只佔最小高度。
+	if not embedded:
 		if header_action_at_right():
 			var gap := Control.new()
 			gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,7 +114,7 @@ func build_header() -> HBoxContainer:
 	return header
 
 
-## 子類別覆寫：回傳要緊貼標題右側的元件（例如釣魚／挖礦的 ? 按鈕）。
+## 子類別覆寫：回傳要緊貼標題右側的元件（例如出海／探勘的 ? 按鈕）。
 ##
 ## 為什麼是「回傳節點」而不是「自己塞進 header」：這類頁面常常被
 ## ModuleHub 包成「玩法」分頁（embedded=true），那時標題是外框畫的，
@@ -160,7 +153,7 @@ func add_resource_bar(filter: Array[String] = []) -> ResourceBar:
 
 
 ## 把內容區改成可捲動。
-## 為什麼需要：直屏手機上單頁很容易比可視高度還高（釣魚頁的射擊場就 700px），
+## 為什麼需要：直屏手機上單頁很容易比可視高度還高（出海頁的射擊場就 700px），
 ## 多出來的卡片會壹出頁面邊界、畫到底部導覽列下面，變成「按不到也看不到」。
 ## 改成捲動後，內容自然被切在導覽列上方，手指往上征就能看到剩下的卡片。
 func enable_scroll() -> void:
@@ -207,7 +200,7 @@ func scroll_container() -> ScrollContainer:
 # ---------------------------------------------------------------------------
 #
 # 為什麼要自己做：ScrollContainer 在桌面／Web 上不吃滑鼠拖曳（手機原生才吃），
-# 而池塘／礦坑那幾塊又被標成「不能拖」（要留給點擊與拖曳道具），
+# 而池塘／礦場那幾塊又被標成「不能拖」（要留給點擊與拖曳道具），
 # 結果整頁只剩一條細縫能滑，玩家會覺得「卡住」。
 #
 # 規則：按在空白處（卡片、留白）→ 上下拖＝捲頁；

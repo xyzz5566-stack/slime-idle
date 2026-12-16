@@ -80,7 +80,7 @@ static func confirm_hearts(
 	return true
 
 
-## 頁面切換（例如戰敗後跳去烹飪）。外殼不在時靜默失敗。
+## 頁面切換（例如戰敗後跳去料理）。外殼不在時靜默失敗。
 static func goto_page(from: Node, page_id: String) -> bool:
 	var shell := _shell(from)
 	if shell != null and shell.has_method("goto_page"):

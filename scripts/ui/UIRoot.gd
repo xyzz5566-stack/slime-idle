@@ -37,6 +37,7 @@ const NAV_SINGLE_ROW_MAX: int = 3
 var current_page: String = ""
 var pages: Dictionary = {}          ## page_id -> Control
 var nav_buttons: Dictionary = {}    ## page_id -> Button
+var nav_frames: Dictionary = {}     ## page_id -> PanelContainer（目前頁的外框高亮）
 
 var _modules: Array[Dictionary] = []   ## 依 NAV_ORDER 排好的模組資料
 ## "dir" = 從 modules/ 目錄掃出來；"manifest" = 讀 data/ui_modules.json；
@@ -359,7 +360,7 @@ func _build_layout() -> void:
 	_page_host = Control.new()
 	_page_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_page_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 頁面內容（尤其固定高度的礦坑／射擊場）可能比可用高度還高；
+	# 頁面內容（尤其固定高度的礦場／射擊場）可能比可用高度還高；
 	# 不裁切的話會直接畫到底部導覽列下面，看起來像導覽列壓在卡片上。
 	_page_host.clip_contents = true
 	root.add_child(_page_host)
@@ -425,7 +426,7 @@ func _build_layout() -> void:
 
 ## 右上角：主頁 / 每日 / 爭奪 / 市集 四個圓形鍵，垂直排列。
 ##
-## 為什麼要獨立於底部導覽：底部只留「玩法入口」（釣魚、戰鬥、挖礦、烹飪、
+## 為什麼要獨立於底部導覽：底部只留「玩法入口」（出海、戰鬥、探勘、料理、
 ## 市集、家園），而主頁、每日、地盤是「隨時要能回去看一眼」的功能，
 ## 擺在角落才不會跟玩法搶位置。
 func _build_corner_buttons() -> void:
@@ -654,7 +655,7 @@ func _build_pages() -> void:
 ## 每列最多幾個頁籤。11 頁排 6+5 兩列，每格還有 168px 好按；
 ## 硬塞一列會讓每格窄到只剩 90px、標題被切掉。
 const NAV_PER_ROW_MAX: int = 3
-const NAV_BUTTON_H: int = 150
+const NAV_BUTTON_H: int = 112
 const NAV_GAP: int = 8
 ## 可用的設計寬度（1080 減左右各 16 的內距）。
 const NAV_CONTENT_W: int = 1048
@@ -729,13 +730,14 @@ func _build_nav() -> void:
 		btn.custom_minimum_size = Vector2(slot, NAV_BUTTON_H)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_on_nav_pressed.bind(page_id))
-		# 包一層面板，讓作用中的按鈕有底可以高亮
+		# 包一層面板：目前頁用「外框＋高亮」表示，而不是只改字色。
 		var wrapper := PanelContainer.new()
-		wrapper.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL, 0))
+		wrapper.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL, UIStyle.RADIUS, Color(1, 1, 1, 0.06), 2))
 		wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wrapper.add_child(btn)
 		_nav_bar.add_child(wrapper)
 		nav_buttons[page_id] = btn
+		nav_frames[page_id] = wrapper
 
 
 func _title_of(page_id: String) -> String:
@@ -776,6 +778,13 @@ func _refresh_nav() -> void:
 	for page_id: String in nav_buttons.keys():
 		var btn: Button = nav_buttons[page_id]
 		var active := page_id == current_page
+		# 目前頁：薄荷綠外框＋淡底；其他頁只留細灰框，不搶視覺。
+		var frame: PanelContainer = nav_frames.get(page_id) as PanelContainer
+		if frame != null:
+			if active:
+				frame.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.MINT.lerp(UIStyle.BG_PANEL, 0.78), UIStyle.RADIUS, UIStyle.MINT, 4))
+			else:
+				frame.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.BG_PANEL, UIStyle.RADIUS, Color(1, 1, 1, 0.06), 2))
 		btn.add_theme_color_override("font_color",
 			UIStyle.MINT if active else UIStyle.TEXT_MUTED)
 		btn.modulate = Color(1, 1, 1, 1.0 if active else 0.75)
@@ -813,7 +822,7 @@ func _on_nav_pressed(page_id: String) -> void:
 			show_toast(str(tutorial.call("lock_reason", page_id)))
 			return
 
-	# 已經在這一頁 → 再點一次回主頁（釣魚裡點釣魚、農場裡點農場都一樣）。
+	# 已經在這一頁 → 再點一次回主頁（出海裡點出海、農莊裡點農莊都一樣）。
 	# 玩家不必先找右上角的圓形鍵，拇指留在下面就好。
 	if page_id == current_page:
 		_show_page("home")
@@ -832,7 +841,7 @@ func goto_page(page_id: String) -> void:
 	_show_page(page_id)
 
 
-## 供烹飪頁在收成時讓首頁那隻史萊姆跳一下。
+## 供料理頁在收成時讓首頁那隻史萊姆跳一下。
 func find_slime_view() -> SlimeView:
 	for page: Control in pages.values():
 		var found := _search_slime(page)

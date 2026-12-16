@@ -7,7 +7,7 @@ const SeedShopModalScript = preload("res://scripts/ui/modals/SeedShopModal.gd")
 const ConfirmModalScript = preload("res://scripts/ui/modals/ConfirmModal.gd")
 
 ## ============================================================================
-## home_stead/page.gd — 農場頁（原「家園」）
+## home_stead/page.gd — 農莊頁（原「家園」）
 ##
 ## 兩區：建築（被動產出、升級）與農地（種植、收成、愛心幣擴地／加速）。
 ## 所有數值來自 HomesteadSystem，本頁不自己算成本或產出。
@@ -44,13 +44,13 @@ func _build_body() -> void:
 	# 建築升級搬到「掛機」子分頁：玩法頁只留需要手動操作的農地，
 	# 同一份升級清單在兩個分頁各畫一次，玩家會不知道哪個才是最新的。
 	enable_scroll()
-	# 農場頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	# 農莊頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
 	enable_blank_drag_scroll()
 	_soften_mouse(content())
 
 
 ## 標題列右側的圓形「種子商店」鍵。
-## 種子商店原本是農場下半部一長串列表，把農田擠出畫面外；
+## 種子商店原本是農莊下半部一長串列表，把農田擠出畫面外；
 ## 收成圓形鍵之後，主畫面只剩農地，玩家一眼看得到自己的田。
 ## 標題列右側的圓形「種子」鍵：直接寫出目前選中作物的種子庫存。
 ## 兩段式互動（owner 指定）：
@@ -64,7 +64,7 @@ func make_header_action() -> Control:
 	help.custom_minimum_size = Vector2(56, 56)
 	help.pressed.connect(func() -> void:
 		var modal: Control = PageHelpModalScript.new()
-		modal.setup("homestead", "農場", [
+		modal.setup("homestead", "農莊", [
 			"點農地選作物，再按種植。",
 			"成熟後點農地收成，會自動補種。",
 			"種子不足時點「種子」鍵購買。",
@@ -200,7 +200,7 @@ func _build_plots_card() -> void:
 	_seed_info_row.visible = _seed_info_visible
 	box.add_child(_seed_info_row)
 
-	# 農場工具列：一鍵種滿／一鍵收成並列，兩顆寬高完全一致、文字不裁切。
+	# 農莊工具列：一鍵種滿／一鍵收成並列，兩顆寬高完全一致、文字不裁切。
 	var tool_row := HBoxContainer.new()
 	tool_row.add_theme_constant_override("separation", 12)
 	box.add_child(tool_row)
@@ -356,7 +356,7 @@ func _refresh_status() -> void:
 		return
 	var lv := int(_homestead.call("get_level"))
 	var plots := int(_homestead.call("get_plot_count"))
-	_level_label.text = "農場 Lv.%d　·　農地 %d 格　·　累計收成 %d 次" % [
+	_level_label.text = "農莊 Lv.%d　·　農地 %d 格　·　累計收成 %d 次" % [
 		lv, plots, int(_homestead.get("harvest_total"))
 	]
 

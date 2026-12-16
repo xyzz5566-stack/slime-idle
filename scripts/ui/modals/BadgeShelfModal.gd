@@ -160,7 +160,7 @@ func _refresh_badges() -> void:
 	var badges: Array = _ach.call("unlocked_badges") as Array
 	if badges.is_empty():
 		var empty := UIStyle.label(
-			"還沒有徽章。完成成就（戰鬥、釣魚、礦坑、職業里程碑）即可解鎖。",
+			"還沒有徽章。完成成就（戰鬥、出海、礦場、職業里程碑）即可解鎖。",
 			22, UIStyle.TEXT_MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_list.add_child(empty)
@@ -222,10 +222,10 @@ func _stat_text(badge: Dictionary) -> String:
 		"battle_hp": "最大生命",
 		"battle_loot": "戰鬥掉落",
 		"all_stats": "全屬性",
-		"fishing_speed": "釣魚速度",
-		"mining_speed": "挖礦速度",
+		"fishing_speed": "出海速度",
+		"mining_speed": "探勘速度",
 		"mining_yield": "礦石產量",
-		"cooking_speed": "烹飪速度",
+		"cooking_speed": "料理速度",
 		"crop_yield": "作物產量",
 	}
 	return "%s +%d%%" % [str(names.get(stat, stat)), int(round(pct))]
