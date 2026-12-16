@@ -59,6 +59,11 @@ func manual_battle(stage_id: String) -> void:
 	var view_ref: Array = [null]
 	var view_ctrl: Variant = shell.call("show_manual_battle", stage_name, stage_id,
 		func(cleared: bool) -> void:
+			# 手動出戰不經過 fight_stage()，也就不會 emit battle_finished；
+			# 連敗線索要在這裡補記，否則玩家只打手動永遠拿不到第 5 敗紙條。
+			var cooking: Node = host.get_node_or_null("/root/CookingSystem")
+			if cooking != null and cooking.has_method("record_battle_outcome"):
+				cooking.call("record_battle_outcome", cleared)
 			if slime_level() > level_before:
 				show_run_level_up(shell, slime_level() - level_before)
 			if cleared:
