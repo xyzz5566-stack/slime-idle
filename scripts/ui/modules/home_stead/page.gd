@@ -618,29 +618,28 @@ func _build_plot_cell(index: int) -> Dictionary:
 	# 一眼乾淨：空地就寫「空地」，其餘只寫作物名 + 倒數，加速價格點開才看。
 	if state == empty_state:
 		var sel := str((crops_by_id.get(_selected_crop, {}) as Dictionary).get("name", ""))
-		btn.text = "空地\n種「%s」" % sel if not sel.is_empty() else "空地\n播種"
+		btn.text = "%s空地\n種「%s」" % [_cycle_mark(index), sel] if not sel.is_empty() else "%s空地\n播種" % _cycle_mark(index)
 		_apply_plot_state_style(btn, Color("#173B30"), Color("#34D399"), Color("#A7F3D0"))
 	elif state == int(_homestead.get("PLOT_GROWING")):
 		var secs := int(_homestead.call("seconds_to_ready", index))
-		btn.text = "%s %s\n%s\n%s" % [
-			crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
+		btn.text = "%s%s %s\n%s\n%s" % [
+			_cycle_mark(index), crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
 		]
 		_apply_plot_state_style(btn, Color("#3D2A10"), Color("#FBBF24"), Color("#FDE68A"))
 	else:
-		btn.text = "%s\n收成\n%s" % [crop_name, _adjacency_line(index)]
+		btn.text = "%s%s\n收成\n%s" % [_cycle_mark(index), crop_name, _adjacency_line(index)]
 		_apply_plot_state_style(btn, Color("#3B1D5E"), Color("#C084FC"), Color("#E9D5FF"))
 
-	# 循環播種開關：未解鎖顯示價錢，解鎖後可切換；缺種暫停顯示紅字。
-	var cycle := UIStyle.button("", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 18)
-	cycle.custom_minimum_size = Vector2(0, 46)
-	cycle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cycle.pressed.connect(_on_cycle_pressed.bind(index))
-	root.add_child(cycle)
+	# 循環播種不再掛在格子下方：4x4 時那顆小按鈕會把整片田撐高，
+	# 開關統一收進 FarmPlotModal（_add_cycle_toggle），格子只留 ↻ 標記。
+	return {"root": root, "title": null, "sub": null, "btn": btn, "index": index}
 
-	if state == empty_state:
-		cycle.visible = true
-	return {"root": root, "title": null, "sub": null, "btn": btn,
-		"cycle_btn": cycle, "index": index}
+
+## 循環播種開啟時在標題列加 ↻，收進彈窗後仍看得出哪塊田在自動跑。
+func _cycle_mark(index: int) -> String:
+	if _homestead == null or not _homestead.has_method("is_plot_cycle_on"):
+		return ""
+	return "↻ " if bool(_homestead.call("is_plot_cycle_on", index)) else ""
 
 
 ## 相鄰連動與變異率的一行摘要（空地不顯示）。
@@ -678,12 +677,9 @@ func _update_plot_timers() -> void:
 			# 每秒更新只換倒數，格式要跟 _build_plot_cell 一致：
 			# 少了產量與 _adjacency_line，相鄰加成／變異率會在第一次 tick 後消失。
 			var output_text := str(_homestead.call("get_crop_output_text", crop_id))
-			btn.text = "%s %s\n%s\n%s" % [
-				crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
+			btn.text = "%s%s %s\n%s\n%s" % [
+				_cycle_mark(index), crop_name, output_text, UIStyle.fmt_clock(float(secs)), _adjacency_line(index)
 			]
-
-	_refresh_cycle_buttons()
-
 
 func _select_crop(crop_id: String) -> void:
 	_selected_crop = crop_id
@@ -841,58 +837,6 @@ func _on_plot_pressed(index: int) -> void:
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root != null and root.has_method("show_modal"):
 		root.call("show_modal", modal)
-
-
-## 循環播種開關：未解鎖 → 50 心確認解鎖；已解鎖 → 切換開關。
-func _on_cycle_pressed(index: int) -> void:
-	if _homestead == null:
-		return
-	if bool(_homestead.call("is_plot_cycle_unlocked", index)):
-		var res: Dictionary = _homestead.call("set_plot_cycle", index,
-			not bool(_homestead.call("is_plot_cycle_on", index))) as Dictionary
-		if not bool(res.get("ok", false)):
-			toast(str(res.get("reason", "無法切換循環")))
-		_refresh()
-		return
-	var confirm: Control = ConfirmModalScript.new()
-	confirm.setup("解鎖循環播種", [
-		"第 %d 塊農地" % (index + 1),
-		"成熟後自動收成並補種 1 顆種子",
-		"種子不足時自動暫停",
-	], int(_homestead.get("CYCLE_UNLOCK_COST")))
-	confirm.confirmed.connect(func() -> void:
-		var res: Dictionary = _homestead.call("unlock_plot_cycle", index) as Dictionary
-		if not bool(res.get("ok", false)):
-			toast(str(res.get("reason", "解鎖失敗")))
-			return
-		toast("已解鎖循環播種")
-		_refresh()
-	)
-	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
-	if root != null and root.has_method("show_modal"):
-		root.call("show_modal", confirm)
-
-
-func _refresh_cycle_buttons() -> void:
-	if _homestead == null:
-		return
-	for widget: Dictionary in _plot_widgets:
-		var index := int(widget.get("index", -1))
-		var btn: Button = widget.get("cycle_btn")
-		if btn == null or index < 0:
-			continue
-		if not bool(_homestead.call("is_plot_cycle_unlocked", index)):
-			btn.text = "循環 🔒 %d" % int(_homestead.get("CYCLE_UNLOCK_COST"))
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED)
-		elif bool(_homestead.call("is_plot_cycle_paused", index)):
-			btn.text = "缺種暫停"
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.CORAL)
-		elif bool(_homestead.call("is_plot_cycle_on", index)):
-			btn.text = "循環 開"
-			UIStyle.apply_button_style(btn, UIStyle.MINT, UIStyle.TEXT_DARK)
-		else:
-			btn.text = "循環 關"
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT)
 
 
 ## 種子商店／選種彈窗共用入口。
