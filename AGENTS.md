@@ -365,3 +365,8 @@ $GODOT --headless --path . -s tools/sim/sim.gd -- --days=7 --step=900
 2. **禁止 Variant 使用 `:=`**：凡字典取值、節點查詢、方法回傳等無明確靜態型別者，一律寫明確型別或 `=`，嚴禁使用 `:=`。
 3. **快速差異檢查代替整檔重讀**：寫入檔案後僅用 `git diff --check` 檢查縮排與衝突，禁止整份重讀已寫入的檔案，直接執行 `git add -A && git commit && git push`。
 4. **精簡結案**：執行完畢後結案回報不超過 20 字。
+
+## 美術素材交付（2026-12-25 定案，未施工）
+
+- 美術圖一律先放 `art_inbox/incoming/<日期>_<主題>/`，體檢通過才搬 `art_inbox/approved/`；施工只讀 approved。
+- 規格／manifest 範本／已知待修項目見 `art_inbox/README.md`。Owner 未說施工前，禁止改遊戲檔與匯入素材。
