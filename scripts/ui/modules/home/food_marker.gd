@@ -15,7 +15,8 @@ var pulse: float = 1.0
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 這是「食物庫存」的點擊入口，必須收事件（先前 IGNORE 會讓點擊穿透到舞台）。
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(true)
 
 
