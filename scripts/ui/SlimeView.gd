@@ -48,6 +48,54 @@ const CHEW_SINGLE_DUR: float = 1.0
 const CHEW_BURST_DUR: float = 1.5
 const CHEW_CYCLES: float = 3.0
 
+## ===== 型變動作（docs/PLAN_deform_v1.md，owner 2026-12-25 定案施工）=====
+## 設計原則：底層呼吸永不停；動作只是「加法／獨占層」，用節點 scale /
+## rotation / position 表達，結束後一律回到 identity，不留下殘值。
+## 不使用序列圖 —— 序列圖無法中途接回呼吸（規格 §5）。
+enum Act { NONE, ABSORB, TENTACLE, POUNCE, CRAWL, FLEE }
+
+## 觸手／撲食可及距離（身寬倍數）。
+const ARM_REACH: float = 1.2
+## 暴風吸入半徑（身寬倍數，owner 選 A：一次吸光）。
+const STORM_REACH: float = 2.5
+## 身寬 ÷ 控制項寬。_draw 內 radius = min(w,h) * 0.30，故身寬 ≈ 0.6 邊長。
+const BODY_RATIO: float = 0.62
+
+var _act: int = Act.NONE
+var _act_t: float = 0.0
+var _act_dur: float = 1.0
+## 相對 Control 原點的累積位移（真實位移，owner 定案）。
+var _deform_offset: Vector2 = Vector2.ZERO
+var _to_pos: Vector2 = Vector2.ZERO
+## 跳躍期間的額外垂直抬升（不計入軟牆）。
+var _air_lift: float = 0.0
+var _lean_dir: float = 1.0
+var _deform_scale: Vector2 = Vector2.ONE
+var _field: Rect2 = Rect2()
+var _field_ready: bool = false
+var _wall_hit: float = 0.0
+var _tentacle_k: float = 0.0
+var _tentacle_aim: Vector2 = Vector2.RIGHT
+var _tentacle_side: float = 1.0
+var _crawl_phase: float = 0.0
+var _crawl_dir: Vector2 = Vector2.RIGHT
+var _crawl_speed: float = 210.0
+var _crawl_phase_rate: float = 1.15
+var _crawl_from: Vector2 = Vector2.ZERO
+var _flee_segs: Array[Dictionary] = []
+var _flee_i: int = 0
+var _flee_seg_t: float = 0.0
+var _pending_target: Vector2 = Vector2.ZERO
+var _has_pending: bool = false
+var _pending_color: Color = Color.WHITE
+## 場上的食物（任意丟，owner 定案）：local 座標的落地點 + 顏色。
+## 用 SlimeView 自己畫，不另外開節點——食物與史萊姆必須共用同一套座標，
+## 否則觸手/嘴的判定點會和看到的圖差一格。
+var _drops: Array[Dictionary] = []
+var _drop_cd: float = 0.0
+var _storm_hold: float = 0.0
+var _storm_last_count: int = 0
+
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
@@ -79,8 +127,199 @@ func _process(delta: float) -> void:
 			_chew_t = -1.0
 
 	_advance_eat_sparks(delta)
+	_tick_act(delta)
+	_tick_drops(delta)
 
 	queue_redraw()
+
+
+## 場上食物推進 + 自動捕食（規格 §3）。
+## 暴風吸入沿用 2026-12-22 定案：≥12 個且 5 秒內數量沒下降 → 一次吸光。
+func _tick_drops(delta: float) -> void:
+	if _drop_cd > 0.0:
+		_drop_cd -= delta
+	for d in _drops:
+		d["t"] = float(d["t"]) + delta
+
+	if _drops.is_empty():
+		_storm_hold = 0.0
+		_storm_last_count = 0
+		return
+
+	# 暴風吸入計時（亂跑/演出中不推進，避免「吸到一半被嚇」）。
+	if _act == Act.NONE:
+		if _drops.size() != _storm_last_count:
+			_storm_last_count = _drops.size()
+			_storm_hold = 0.0
+		if _drops.size() >= 12:
+			_storm_hold += delta
+			if _storm_hold >= 5.0:
+				_storm_hold = 0.0
+				_do_storm()
+				return
+		else:
+			_storm_hold = 0.0
+
+	# 一般捕食：演出結束後才吃下一顆（不重疊，否則動作會打架）。
+	if _act != Act.NONE or _drop_cd > 0.0:
+		return
+	# 亂跑期間不吃（owner：驚嚇不可打斷）。
+	var idx := _pick_drop()
+	if idx < 0:
+		return
+	var d3: Dictionary = _drops[idx]
+	var col: Color = d3["col"]
+	_drops.remove_at(idx)
+	var world := global_position + (d3["p"] as Vector2)
+	_drop_cd = 0.12
+	_eat_world(world, col)
+
+
+## 暴風吸入：吸光 2.5W 內全部食物（owner 選 A：一次吸完，不留尾巴）。
+func _do_storm() -> void:
+	var body_c := Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+	var limit := _body_radius() * 2.0 * STORM_REACH
+	var keep: Array[Dictionary] = []
+	var any := false
+	var col := Color.WHITE
+	for d in _drops:
+		if (d["p"] as Vector2).distance_to(body_c) <= limit:
+			any = true
+			col = d["col"]
+		else:
+			keep.append(d)
+	_drops = keep
+	if any:
+		_drop_cd = 0.2
+		eat_storm(col)
+
+
+## eat_at 吃的是 global 座標；場上食物記的是 local，這裡換算後交給它。
+func _eat_world(world: Vector2, food_color: Color) -> void:
+	eat_at(world, food_color)
+
+
+## 型變動作推進（規格 §4）。每一態結束都呼叫 _reset_act()，不留殘值。
+func _tick_act(delta: float) -> void:
+	_wall_hit = move_toward(_wall_hit, 0.0, delta * 6.0)
+	match _act:
+		Act.NONE:
+			return
+		Act.ABSORB:
+			_act_t += delta
+			var k := clampf(_act_t / _act_dur, 0.0, 1.0)
+			# 前傾（吸）→ 回正（§4①）。
+			var lean := sin(k * PI) * 0.07
+			_deform_scale = Vector2(1.0 + lean * 0.6, 1.0 - lean * 0.5)
+			if k >= 1.0:
+				_reset_act()
+		Act.TENTACLE:
+			_act_t += delta
+			var k2 := clampf(_act_t / _act_dur, 0.0, 1.0)
+			# 伸出 40% → 抓握 15% → 回縮 45%（§4②）。
+			if k2 < 0.40:
+				_tentacle_k = _ease_out(k2 / 0.40)
+			elif k2 < 0.55:
+				_tentacle_k = 1.0
+			else:
+				var back := (k2 - 0.55) / 0.45
+				# 回縮帶 overshoot：身體被拉長再彈回。
+				# overshoot 會讓值短暫 < 0，夾在 0 才不會「先消失再出現」。
+				_tentacle_k = clampf(1.0 - _ease_in_back(clampf(back, 0.0, 1.0), 1.4), 0.0, 1.6)
+			var pull := sin(k2 * PI) * 0.08
+			_deform_scale = Vector2(1.0 - pull * 0.4, 1.0 + pull)
+			if k2 >= 1.0:
+				_tentacle_k = 0.0
+				_reset_act()
+		Act.POUNCE:
+			_act_t += delta
+			var k3 := clampf(_act_t / _act_dur, 0.0, 1.0)
+			# 預壓 → 起跳 → 空中拉長 → 落地回彈（§4③）。
+			if k3 < 0.16:
+				var c := k3 / 0.16
+				_deform_scale = Vector2(lerpf(1.0, 1.28, c), lerpf(1.0, 0.60, c))
+				_air_lift = 0.0
+			elif k3 < 0.40:
+				var c2 := (k3 - 0.16) / 0.24
+				_deform_scale = Vector2(lerpf(1.28, 0.90, c2), lerpf(0.60, 1.15, c2))
+				_deform_offset = _deform_offset.lerp(_to_pos, c2 * 0.75)
+				_air_lift = -sin(c2 * PI * 0.5) * _body_radius() * 0.55
+			elif k3 < 0.78:
+				var c3 := (k3 - 0.40) / 0.38
+				_deform_scale = Vector2(lerpf(0.90, 1.02, c3), lerpf(1.15, 1.0, c3))
+				_deform_offset = _deform_offset.lerp(_to_pos, 0.25)
+				_air_lift = -absf(cos(c3 * PI * 0.5)) * _body_radius() * 0.55
+			else:
+				var c4 := (k3 - 0.78) / 0.22
+				_deform_offset = _to_pos
+				_air_lift = 0.0
+				if c4 < 0.45:
+					var d := c4 / 0.45
+					_deform_scale = Vector2(lerpf(1.02, 1.16, d), lerpf(1.0, 0.55, d))
+				else:
+					var d2 := (c4 - 0.45) / 0.55
+					_deform_scale = Vector2(lerpf(1.16, 1.0, d2), lerpf(0.55, 1.06, d2))
+			_clamp_offset()
+			if k3 >= 1.0:
+				_deform_scale = Vector2.ONE
+				_air_lift = 0.0
+				_reset_act()
+		Act.CRAWL:
+			_act_t += delta
+			var k4 := clampf(_act_t / _act_dur, 0.0, 1.0)
+			_deform_offset = _crawl_from.lerp(_to_pos, _ease_in_out(k4))
+			# 位移與波紋相位綁死（§4④ 鐵則，防滑步）。
+			_crawl_phase += delta * _crawl_phase_rate * TAU
+			var bob := sin(_crawl_phase) * 0.055
+			_deform_scale = Vector2(1.02 + bob * 0.5, 1.0 - bob)
+			_air_lift = -absf(sin(_crawl_phase * 2.0)) * _body_radius() * 0.05
+			_clamp_offset()
+			if k4 >= 1.0:
+				var tgt := _pending_target
+				var had := _has_pending
+				var col := _pending_color
+				_deform_scale = Vector2.ONE
+				_air_lift = 0.0
+				_reset_act()
+				if had:
+					# 到位後立刻隨機二選一收尾（owner 定案：不固定用觸手）。
+					_pick_close_move(tgt, col)
+		Act.FLEE:
+			_act_t += delta
+			if _flee_i >= _flee_segs.size():
+				_air_lift = 0.0
+				_deform_scale = Vector2.ONE
+				_reset_act()
+				return
+			_flee_seg_t += delta
+			var seg: Dictionary = _flee_segs[_flee_i]
+			var dirv: Vector2 = seg["dir"]
+			# 1.6 倍衝刺速度（§4⑤）。
+			_deform_offset += dirv * _crawl_speed * 1.6 * delta
+			var wob := sin(_act_t * 26.0) * 0.06
+			_deform_scale = Vector2(1.0 + wob, 1.0 - wob * 0.8)
+			_lean_dir = -1.0 if dirv.x < 0.0 else 1.0
+			_clamp_offset()
+			if _flee_seg_t >= float(seg["dur"]):
+				_flee_seg_t = 0.0
+				_flee_i += 1
+				if _flee_i >= _flee_segs.size():
+					_air_lift = 0.0
+					_deform_scale = Vector2.ONE
+					_reset_act()
+
+
+func _ease_out(t: float) -> float:
+	return 1.0 - pow(1.0 - t, 2.0)
+
+
+func _ease_in_out(t: float) -> float:
+	return t * t * (3.0 - 2.0 * t)
+
+
+func _ease_in_back(t: float, s: float) -> float:
+	var c := s + 1.0
+	return 1.0 + c * pow(t - 1.0, 3.0) + s * pow(t - 1.0, 2.0)
 
 
 ## 跳一下（收成、戰鬥勝利時呼叫）
@@ -102,6 +341,234 @@ func show_food_burst(food_color: Color) -> void:
 
 func is_digesting() -> bool:
 	return _chew_t >= 0.0 or _food_t >= 0.0
+
+
+## ===== 型變動作 API（PLAN_deform_v1 §3／§4）=====
+
+func is_acting() -> bool:
+	return _act != Act.NONE
+
+
+## 場地軟牆（global 座標）。page 在版面變動時呼叫；沒設就用視窗可見範圍。
+func set_field(rect: Rect2) -> void:
+	if rect.size.x <= 1.0 or rect.size.y <= 1.0:
+		return
+	_field = rect
+	_field_ready = true
+
+
+func _body_center() -> Vector2:
+	return global_position + Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+
+
+func _body_radius() -> float:
+	return minf(size.x, size.y) * 0.30 * body_scale
+
+
+## 捕食決策（§3）：貼身 → 嘴吸；臂展內 → 觸手／撲食隨機；更遠 → 先爬。
+## 回傳 true 表示已接手演出，呼叫端可以從場上移除該食物。
+func eat_at(world_pos: Vector2, food_color: Color) -> bool:
+	# 亂跑不可打斷（owner 定案）：驚嚇期間一律不進食。
+	if _act == Act.FLEE:
+		return false
+	var r := _body_radius()
+	var w := r * 2.0
+	var d := _body_center().distance_to(world_pos) - r
+	if d <= w * 0.35:
+		_start_absorb(food_color, false)
+		return true
+	if d <= w * ARM_REACH:
+		_pick_close_move(world_pos, food_color)
+		return true
+	_start_crawl(world_pos, food_color)
+	return true
+
+
+## 臂展內：觸手抓與撲食隨機各半（owner 2026-12-25 11:52 定案）。
+func _pick_close_move(world_pos: Vector2, food_color: Color) -> void:
+	if randf() < 0.5:
+		_start_tentacle(world_pos, food_color)
+	else:
+		_start_pounce(world_pos, food_color)
+
+
+## 暴風吸入（§3）：半徑 2.5W，一次吸光，可被中斷（與亂跑不同）。
+func eat_storm(food_color: Color) -> void:
+	_start_absorb(food_color, true)
+
+
+## 驚嚇亂跑（§4⑤）：不可被點擊打斷，軟牆反彈，結束自動回呼吸。
+func flee(away_from: Vector2) -> void:
+	if _act == Act.FLEE:
+		return
+	_act = Act.FLEE
+	_act_t = 0.0
+	_act_dur = 0.0
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	_flee_segs.clear()
+	var dir := (_body_center() - away_from)
+	if dir.length() < 1.0:
+		dir = Vector2.RIGHT
+	dir = dir.normalized()
+	var segs := randi_range(3, 5)
+	for i in range(segs):
+		var ang := dir.angle() + randf_range(-1.15, 1.15)
+		_flee_segs.append({
+			"dir": Vector2(cos(ang), sin(ang)),
+			"dur": randf_range(0.25, 0.5),
+		})
+	queue_redraw()
+
+
+func _start_absorb(food_color: Color, storm: bool) -> void:
+	_act = Act.ABSORB
+	_act_t = 0.0
+	_act_dur = 1.05 if storm else 0.34
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	_start_chew(food_color, CHEW_BURST_DUR if storm else CHEW_SINGLE_DUR,
+		2.0 if storm else 1.0)
+	queue_redraw()
+
+
+func _start_tentacle(world_pos: Vector2, food_color: Color) -> void:
+	_act = Act.TENTACLE
+	_act_t = 0.0
+	_act_dur = 0.56
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	# 存的是 local 座標的目標點（不含位移），_draw 內再與 origin 相減。
+	var local := world_pos - global_position
+	_tentacle_aim = local
+	_tentacle_side = -1.0 if local.x < 0.0 else 1.0
+	_lean_dir = _tentacle_side
+	_start_chew(food_color, CHEW_SINGLE_DUR * 0.7, 0.7)
+	queue_redraw()
+
+
+func _start_pounce(world_pos: Vector2, food_color: Color) -> void:
+	_act = Act.POUNCE
+	_act_t = 0.0
+	_act_dur = 0.75
+	_deform_scale = Vector2.ONE
+	_tentacle_k = 0.0
+	var center := _body_center()
+	var dir := world_pos - center
+	if dir.length() < 1.0:
+		dir = Vector2.RIGHT * _lean_dir
+	_lean_dir = -1.0 if dir.x < 0.0 else 1.0
+	# 停在目標前方 0.6R 處，不要整隻壓在食物上。
+	var travel := dir.length() - _body_radius() * 0.6
+	travel = clampf(travel, 0.0, 900.0)
+	_to_pos = _deform_offset + dir.normalized() * travel
+	_start_chew(food_color, CHEW_SINGLE_DUR * 0.8, 0.8)
+	queue_redraw()
+
+
+func _start_crawl(world_pos: Vector2, food_color: Color) -> void:
+	_act = Act.CRAWL
+	_act_t = 0.0
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	_has_pending = true
+	_pending_target = world_pos
+	_pending_color = food_color
+	var center := _body_center()
+	var dir := world_pos - center
+	if dir.length() < 1.0:
+		dir = Vector2.RIGHT * _lean_dir
+	_crawl_dir = dir.normalized()
+	_lean_dir = -1.0 if _crawl_dir.x < 0.0 else 1.0
+	_crawl_from = _deform_offset
+	# 爬到「臂展內」就停（不要把整段路走完，留給觸手／撲食收尾）。
+	var stop_at := _body_radius() * (1.0 + ARM_REACH * 1.6)
+	var travel := maxf(0.0, dir.length() - stop_at)
+	_to_pos = _deform_offset + _crawl_dir * travel
+	_crawl_speed = 210.0
+	# 速度不是獨立參數：波紋頻率由位移量反推，位移與相位才不會脫鉤
+	# （規格 §4④ 鐵則，避免滑步）。1px 位移 = 固定弧度。
+	_act_dur = maxf(0.25, travel / _crawl_speed)
+	var crawl_spd := travel / _act_dur
+	# 相位推進速度 = 位移速度 × 常數 → 慢爬紋慢、衝刺紋快。
+	_crawl_phase_rate = maxf(1.5, crawl_spd * 0.0062)
+	if travel <= 1.0:
+		# 已經在臂展內：直接交給觸手／撲食，不停在原地爬。
+		_reset_act()
+		_pick_close_move(_pending_target, _pending_color)
+		return
+	_crawl_phase = 0.0
+	queue_redraw()
+
+
+func _clamp_offset() -> void:
+	var r := _body_radius() * 0.55
+	var rect := _field
+	if not _field_ready:
+		rect = get_viewport_rect()
+	# 位移是相對 Control 原點，先把允許範圍換到同樣的相對座標。
+	var base := global_position + Vector2(size.x * 0.5, size.y * 0.58)
+	var lo := rect.position + Vector2(r, r) - base
+	var hi := rect.position + rect.size - Vector2(r, r) - base
+	var before := _deform_offset
+	_deform_offset.x = clampf(_deform_offset.x, lo.x, maxf(lo.x, hi.x))
+	_deform_offset.y = clampf(_deform_offset.y, lo.y, maxf(lo.y, hi.y))
+	if not before.is_equal_approx(_deform_offset):
+		# 撞軟牆：阻尼壓扁，複用 §4③ 的曲線，不扣血不暈。
+		_wall_hit = 1.0
+
+
+func _reset_act() -> void:
+	_act = Act.NONE
+	_act_t = 0.0
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	_has_pending = false
+
+
+## ===== 場上食物（任意丟）=====
+
+## 丟一顆食物到場上（local 座標）。稀有度只影響「吃得比較大口」與排序權重，
+## 不做硬插隊（規格 §3：避免前面普通食物被晾著的怪畫面）。
+func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1) -> void:
+	_drops.append({
+		"p": local_pos,
+		"col": food_color,
+		"rarity": rarity,
+		"t": 0.0,
+	})
+	queue_redraw()
+
+
+func drop_count() -> int:
+	return _drops.size()
+
+
+## 挑下一個要吃哪顆：距離近的先吃、稀有往前排一點，但不硬插隊。
+func _pick_drop() -> int:
+	if _drops.is_empty():
+		return -1
+	var body_c := Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+	var best := -1
+	var best_score := -1e9
+	var max_d := 1.0
+	for d in _drops:
+		max_d = maxf(max_d, (d["p"] as Vector2).distance_to(body_c))
+	for i in range(_drops.size()):
+		var d2: Dictionary = _drops[i]
+		var dist := (d2["p"] as Vector2).distance_to(body_c) / max_d
+		var rar := clampf(float(d2["rarity"]) / 6.0, 0.0, 1.0)
+		var wait := clampf(float(d2["t"]) / 3.0, 0.0, 1.0)
+		var score := 0.62 * (1.0 - dist) + 0.28 * rar + 0.10 * wait
+		if score > best_score:
+			best_score = score
+			best = i
+	return best
 
 
 func _start_chew(food_color: Color, duration: float, power: float) -> void:
@@ -216,12 +683,24 @@ func _draw() -> void:
 	var stretch := 1.0 - breathe - _bounce_strength * 0.04
 	var radius := base_radius * (1.0 + _bounce_strength * 0.08)
 	var origin := center + Vector2(0, lift - _bounce_strength * 18.0)
+	# 型變動作（PLAN_deform_v1）：位移、抬升、非等比縮放都乘在這兒，
+	# 讓陰影/高光/臉/觸手跟著同一組變換，不會各部分各自漂移。
+	if _deform_scale != Vector2.ONE:
+		squash *= _deform_scale.x
+		stretch *= _deform_scale.y
+	# 撞軟牆：短暫壓扁（複用 §4③ 曲線），不扣血不暈。
+	if _wall_hit > 0.0:
+		squash *= 1.0 + 0.10 * _wall_hit
+		stretch *= 1.0 - 0.14 * _wall_hit
+	origin += _deform_offset + Vector2(0.0, _air_lift)
 
 	# 地面陰影（貼在身體底部，不隨尖頂浮動）
-	var shadow_w := radius * 1.6 * squash
-	var shadow_y := center.y + radius * 0.86
+	# 跳躍時陰影留在地面：不吸 _air_lift，改用半徑縮小表示離地高度。
+	var air_k := clampf(absf(_air_lift) / maxf(1.0, radius * 0.55), 0.0, 1.0)
+	var shadow_w := radius * 1.6 * squash * (1.0 - 0.35 * air_k)
+	var shadow_y := center.y + radius * 0.86 + _deform_offset.y
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
-	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0, 0, 0, 0.20))
+	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0, 0, 0, 0.20 * (1.0 - 0.4 * air_k)))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 身體：底部圓潤、上方略尖的果凍形
@@ -244,6 +723,11 @@ func _draw() -> void:
 			sy *= 0.92
 		pts.append(origin + Vector2(sx, sy))
 
+	# 觸手畫在身體「下面」：靜止時整條不畫；伸出時根部用漸層收掉，
+	# 因為身體是半透明的，只靠 z 序會透出來（規格 §2.3 選項 C）。
+	if _tentacle_k > 0.01:
+		_draw_tentacle(origin, radius)
+
 	draw_colored_polygon(pts, body_color)
 
 	# 高光（左上，配合尖頂稍微往上）
@@ -254,9 +738,100 @@ func _draw() -> void:
 
 	if SHOW_FOOD_IN_BODY:
 		_draw_food(origin, radius, squash, stretch)
+	_draw_drops(radius)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
+
+
+## 觸手（規格 §2.3）：3 節，根部在身體內部並以漸層收掉，
+## 因此靜止時看不到、伸出時像從膠體裡「長」出來。
+## _tentacle_aim 是相對 origin 的目標點，越遠伸越長（上限 1.2 身寬）。
+func _draw_tentacle(origin: Vector2, radius: float) -> void:
+	var k := clampf(_tentacle_k, 0.0, 1.0)
+	if k <= 0.01:
+		return
+	var w := radius * 2.0
+	var aim := _tentacle_aim - origin
+	if aim.length() < 1.0:
+		aim = Vector2(_tentacle_side, 0.0) * w
+	var max_len := w * ARM_REACH
+	var dir := aim.normalized()
+	var reach := clampf(aim.length(), 0.0, max_len) * k
+	var root := origin + Vector2(_tentacle_side * radius * 0.42, radius * 0.16)
+	var tip := root + dir * reach
+	# 中段往外鼓，才不會是一條直棍（水草感）。
+	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
+	var thick := radius * 0.085
+	var col := body_color.darkened(0.06)
+
+	# 根部漸層：由 alpha 0 長到 1，抵銷「半透明身體會透出觸手」的問題。
+	var segs := 18
+	var prev := root
+	for i in range(1, segs + 1):
+		var u := float(i) / float(segs)
+		var p := _quad_bezier(root, mid, tip, u)
+		var a := clampf(u / 0.35, 0.0, 1.0)
+		var wdt := thick * (1.0 - 0.45 * u)
+		draw_line(prev, p, Color(col.r, col.g, col.b, a), wdt * 2.0, true)
+		prev = p
+	# 末端抓握：小圓頭，抓握段放大 1.15 倍。
+	var grip := 1.0
+	if k > 0.40 and k < 0.62:
+		grip = 1.15
+	draw_circle(tip, thick * 1.25 * grip, col)
+	# 高光（左上）：一條細亮線，讓觸手和身體同一種材質。
+	draw_line(root.lerp(mid, 0.15) + Vector2(-thick * 0.3, -thick * 0.3),
+		mid.lerp(tip, 0.62) + Vector2(-thick * 0.2, -thick * 0.2),
+		Color(1, 1, 1, 0.30 * k), thick * 0.55, true)
+
+
+## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
+## 食物本體沿用「豆形 + 同色細描邊」語彙，與嘴裡的凹洞同一套材質。
+func _draw_drops(radius: float) -> void:
+	for d in _drops:
+		var p: Vector2 = d["p"]
+		var col: Color = d["col"]
+		var rar := float(d["rarity"])
+		var r := radius * (0.078 + 0.008 * minf(rar, 6.0))
+		var t := float(d["t"])
+		# 落地小彈一下（pop-in），之後靜止等待被吃。
+		var pop := 1.0
+		if t < 0.18:
+			pop = 0.55 + 0.45 * (t / 0.18)
+		var bob := sin(t * 2.4 + p.x * 0.05) * r * 0.06
+		_circle_blob(p + Vector2(0.0, bob), r * pop, col)
+		# 稀有食物：外圈一點微光，方便一眼看出哪顆值得留。
+		if rar >= 4.0:
+			draw_arc(p + Vector2(0.0, bob), r * 1.45, 0.0, TAU, 20,
+				Color(1.0, 0.95, 0.7, 0.18 + 0.10 * sin(t * 3.0)), maxf(1.0, r * 0.14), true)
+
+
+## 豆形食物本體：同 `_draw_food_blob` 的語彙，但不需要內凹（不是在嘴裡）。
+func _circle_blob(at: Vector2, r: float, col: Color) -> void:
+	if r <= 0.5:
+		return
+	var w := r * 2.0
+	var h := r * 1.78
+	var pts := PackedVector2Array()
+	var seg := 20
+	for i in range(seg):
+		var a := TAU * float(i) / float(seg)
+		var u := sin(a) * 0.5 + 0.5
+		var p := lerpf(3.2, 2.0, u)
+		var rx := pow(absf(cos(a)), 2.0 / p)
+		var ry := pow(absf(sin(a)), 2.0 / p)
+		pts.append(at + Vector2(cos(a) * rx * w * 0.5, sin(a) * ry * h * 0.5))
+	draw_colored_polygon(pts, col)
+	# 左上高光 + 同色細描邊（無外描邊，規格 §5 禁外發光）。
+	draw_circle(at + Vector2(-r * 0.32, -r * 0.36), r * 0.30, Color(1, 1, 1, 0.42))
+	pts.append(pts[0])
+	draw_polyline(pts, col.darkened(0.42), maxf(1.0, r * 0.10), true)
+
+
+func _quad_bezier(a: Vector2, b: Vector2, c: Vector2, t: float) -> Vector2:
+	var u := 1.0 - t
+	return a * (u * u) + b * (2.0 * u * t) + c * (t * t)
 
 
 ## 體內的料理：一個沒有高光、柔邊的圓，靠「縮小」消失。

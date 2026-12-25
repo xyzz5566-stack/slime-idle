@@ -38,6 +38,9 @@ var _feed_fx_box: CheckBox = null
 const UI_PREFS_PATH: String = "user://ui_prefs.cfg"
 const FEED_SFX_MIN_GAP: float = 0.06
 var _feed_sfx_cd: float = 0.0
+## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
+var _poke_ms: int = 0
+var _poke_hits: int = 0
 var _next_card: Control = null
 var _tutorial_card: Control = null
 var _guide_banner: Control = null
@@ -193,6 +196,13 @@ func _build_slime_area() -> Control:
 	_slime.custom_minimum_size = Vector2(420, 420)
 	_slime.position = Vector2(-210, -210)
 	holder.add_child(_slime)
+	# 軟牆：用史萊姆所在區塊的大小當活動範圍（真實位移，owner 定案）。
+	# 這裡給的是 global 座標，SlimeView 內部會自己換算。
+	_slime.set_field(holder.get_global_rect())
+	holder.resized.connect(func() -> void:
+		if _slime != null:
+			_slime.set_field(holder.get_global_rect())
+	)
 
 	# 點擊史萊姆 → 跳一下（回饋感）
 	var btn := Button.new()
@@ -203,7 +213,18 @@ func _build_slime_area() -> Control:
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	btn.pressed.connect(func() -> void:
 		if _slime != null:
-			_slime.play_bounce(1.0)
+			# 連點三下 = 把牠嚇到（owner 定案：亂跑不可被打斷）。
+			var now := Time.get_ticks_msec()
+			if now - _poke_ms < 700:
+				_poke_hits += 1
+			else:
+				_poke_hits = 1
+			_poke_ms = now
+			if _poke_hits >= 3:
+				_poke_hits = 0
+				_slime.flee(_slime.get_global_mouse_position())
+			else:
+				_slime.play_bounce(1.0)
 	)
 	holder.add_child(btn)
 
@@ -573,9 +594,35 @@ func _enqueue_feed_fx(report: Dictionary) -> void:
 		_play_feed_sfx("gulp")
 		return
 
+	# 改成「丟進場上」，由 SlimeView 自己決定用嘴吸／觸手／撲食／爬過去
+	# （docs/PLAN_deform_v1.md §3）。不再排隊直接播咀嚼——那是舊行為。
 	var n := clampi(count, 1, 8)
 	for i in range(n):
-		_feed_queue.append(col)
+		_drop_food_on_field(col)
+	_feed_queue.clear()
+	_feed_busy = false
+
+
+## 把食物「丟進場景」（owner 定案：任意位置、玩家挑選先丟再吃）。
+## 位置刻意避開身體正中央，否則一丟就被嘴吸走，看不到走位與觸手。
+func _drop_food_on_field(col: Color) -> void:
+	if _slime == null:
+		return
+	var rect: Rect2 = _slime.get_global_rect()
+	var body_c: Vector2 = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.58)
+	var body_r: float = minf(rect.size.x, rect.size.y) * 0.30 * _slime.body_scale
+	var pos := body_c
+	# 最多試 8 次，找一個離身體至少 0.8 身寬的位置。
+	for _i in range(8):
+		var ang := randf() * TAU
+		var dist := randf_range(body_r * 1.8, body_r * 3.2)
+		var cand := body_c + Vector2(cos(ang), sin(ang)) * dist
+		cand.x = clampf(cand.x, rect.position.x + 30.0, rect.position.x + rect.size.x - 30.0)
+		cand.y = clampf(cand.y, rect.position.y + 30.0, rect.position.y + rect.size.y - 30.0)
+		pos = cand
+		if cand.distance_to(body_c) >= body_r * 1.6:
+			break
+	_slime.drop_food(pos - rect.position, col, 1)
 
 
 func _load_feed_fx_pref() -> bool:
