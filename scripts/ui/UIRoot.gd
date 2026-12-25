@@ -68,6 +68,8 @@ var _modal_layer: Control = null
 var _toast: Label = null
 var _toast_timer: float = 0.0
 var _gm: Node = null
+## 目前是否處於全螢幕（UI 外框已收起）狀態。
+var _chrome_hidden: bool = false
 ## 啟動離線彈窗只檢查一次：避免場景初始化與聚焦事件各彈一次。
 var _offline_popup_checked: bool = false
 
@@ -429,6 +431,29 @@ func _build_layout() -> void:
 ## 為什麼要獨立於底部導覽：底部只留「玩法入口」（出海、戰鬥、探勘、料理、
 ## 市集、家園），而主頁、每日、地盤是「隨時要能回去看一眼」的功能，
 ## 擺在角落才不會跟玩法搶位置。
+## 全螢幕模式：把底部導覽、右上圓形鍵、左上小圖示列、返回鍵全部收起來，
+## 只留畫面內容。主頁（史萊姆）會呼叫這個，其他頁面切回去時要還原。
+## 只動可見性，不動版面結構，所以切換是零成本的。
+func set_chrome_visible(on: bool) -> void:
+	_chrome_hidden = not on
+	if _nav_scroll != null and is_instance_valid(_nav_scroll):
+		# 導覽列外層是 MarginContainer；只藏 ScrollContainer 會留下空白高度。
+		var nav_parent := _nav_scroll.get_parent()
+		if nav_parent is Control:
+			(nav_parent as Control).visible = on
+		_nav_scroll.visible = on
+	if _corner_holder != null and is_instance_valid(_corner_holder):
+		_corner_holder.visible = on
+	if _utility_holder != null and is_instance_valid(_utility_holder):
+		_utility_holder.visible = on
+	if _back_btn != null and is_instance_valid(_back_btn):
+		_back_btn.visible = on
+
+
+func is_chrome_hidden() -> bool:
+	return _chrome_hidden
+
+
 func _build_corner_buttons() -> void:
 	# 用明確的錨點偏移而不是 MarginContainer：
 	# MarginContainer 當 root 的直接子節點時，尺寸會隨子節點最小尺寸跑掉，

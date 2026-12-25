@@ -44,6 +44,8 @@ var _feed_sfx_cd: float = 0.0
 ## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
 var _poke_ms: int = 0
 var _poke_hits: int = 0
+## 全螢幕模式的舞台容器（史萊姆與食物的座標基準）。
+var _stage: Control = null
 var _next_card: Control = null
 var _tutorial_card: Control = null
 var _guide_banner: Control = null
@@ -56,7 +58,19 @@ var _pointer: Control = null
 const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
 
 
+## ===== 全螢幕模式（owner 2026-12-25）=====
+## 主頁改成「只有史萊姆 + 一顆食物」的展示畫面，其餘 UI 全部先隱藏。
+## 開關集中在 FULLSCREEN_HOME，未來要改回一般版面時改這一個常數即可。
+## 觸發方式：史萊姆頁再多加兩顆按鈕之外的入口都在右上角泡泡圈（占位）。
+const FULLSCREEN_HOME: bool = true
+
+
 func _build_body() -> void:
+	if FULLSCREEN_HOME:
+		_build_fullscreen_body()
+		return
+	# 一般模式：若上一次停在全螢幕，離開時要把外框還原。
+	_set_chrome_visible(true)
 	var column := content()
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
@@ -78,6 +92,124 @@ func _build_body() -> void:
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
 	enable_scroll()
 	_hide_sound_icon()
+
+
+## 全螢幕主頁：畫面只留史萊姆與一顆食物，其餘入口收進右上角泡泡圈。
+## 泡泡圈只是占位（點了會 toast），等之後真的接上各頁時再換成 goto()。
+func _build_fullscreen_body() -> void:
+	var column := content()
+	column.add_theme_constant_override("separation", 0)
+
+	# 全螢幕容器：蓋滿整個頁面，史萊姆用版面比例算大小而不是固定像素，
+	# 這樣 720p 手機到 1080p 桌面的相對比例一致。
+	var stage := Control.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage.clip_contents = true
+	column.add_child(stage)
+	_stage = stage
+
+	_slime = SlimeView.new()
+	_slime.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_slime.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(_slime)
+	# 中心放在畫面偏下（0.58）：上方留給泡泡圈，下方留給地面。
+	_slime.center_ratio = Vector2(0.5, 0.56)
+	_slime.base_radius_px = 0.0
+
+	stage.resized.connect(func() -> void:
+		if _slime == null:
+			return
+		var s := minf(stage.size.x, stage.size.y)
+		# 半徑 = 短邊 30%：史萊姆佔畫面高約 37%，跟美術示意圖接近。
+		_slime.base_radius_px = s * 0.30
+		_slime.set_field(stage.get_global_rect())
+	)
+	_sync_field_later(stage)
+
+	# 點擊史萊姆：輕點＝跳一下，連三下＝嚇跑。
+	var btn := Button.new()
+	btn.flat = true
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.pressed.connect(_on_stage_pressed)
+	stage.add_child(btn)
+
+	_build_food_marker(stage)
+	_build_bubble_ring(stage)
+	_set_chrome_visible(false)
+
+
+## 中央的一顆食物（占位美術）：目前用程序畫的金色圓，
+## 換成正式素材時只要把 _draw 那段換成 texture 即可。
+func _build_food_marker(stage: Control) -> void:
+	var marker: Control = load("res://scripts/ui/modules/home/food_marker.gd").new()
+	marker.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marker.custom_minimum_size = Vector2(220, 220)
+	# 離底部 18%：與示意圖（大圓在下方中央）一致。
+	marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	marker.offset_bottom = -120
+	marker.offset_top = -120 - 220
+	marker.offset_left = -110
+	marker.offset_right = 110
+	stage.add_child(marker)
+
+
+## 右上角泡泡圈：5 個主要入口的占位按鈕。
+## 用 CircleButton 風格（圓形 + 圖示 + 文字），之後接頁面時只改 on_press。
+func _build_bubble_ring(stage: Control) -> void:
+	var ring := VBoxContainer.new()
+	ring.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ring.add_theme_constant_override("separation", 12)
+	ring.offset_right = -18
+	ring.offset_top = 18
+	stage.add_child(ring)
+
+	var entries := [
+		["🍽", "廚房", "cook"],
+		["🎣", "捕魚", "fish"],
+		["⛏", "探勘", "mine"],
+		["⚔", "戰鬥", "battle"],
+		["🏠", "地盤", "territory"],
+		["📈", "能力", "stats"],
+	]
+	for e: Array in entries:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(64, 64)
+		b.flat = true
+		b.text = "%s\n%s" % [str(e[0]), str(e[1])]
+		b.add_theme_font_size_override("font_size", 15)
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var key := str(e[2])
+		b.pressed.connect(func() -> void: toast("%s　（施工中）" % str(e[1])))
+		ring.add_child(b)
+
+
+## 收起／還原 UIRoot 的固定外框（導覽列、角落鍵、左側圖示列）。
+func _set_chrome_visible(on: bool) -> void:
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root != null and root.has_method("set_chrome_visible"):
+		root.call("set_chrome_visible", on)
+
+
+func _on_stage_pressed() -> void:
+	if _slime == null:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _poke_ms < 700:
+		_poke_hits += 1
+	else:
+		_poke_hits = 1
+	_poke_ms = now
+	if _poke_hits >= 3:
+		_poke_hits = 0
+		_slime.flee(_slime.get_global_mouse_position())
+		return
+	_slime.play_bounce(1.0)
+	# 全螢幕模式下鎖住的入口改用 toast 提示，不要變成「按了沒反應」。
+	if FULLSCREEN_HOME:
+		toast("肚子餓了嗎？先用右上角丟一顆食物", 1.8)
 
 
 ## 主頁不需要左上角的音符（音效）小圖示：那顆是 UIRoot 的固定圖示列，
@@ -856,12 +988,17 @@ func _refresh_tutorial_visibility() -> void:
 ## 這裡等一幀再量位置，否則史萊姆會指在上一頁的舊座標。
 func on_page_shown() -> void:
 	super.on_page_shown()
+	if FULLSCREEN_HOME:
+		_set_chrome_visible(false)
 	_ensure_pointer()
 	_hide_sound_icon()
 	call_deferred("_refresh_pointer")
 
 
 func on_page_hidden() -> void:
+	# 離開主頁要把外框還原，否則其他頁會沒有底部導覽可回。
+	if FULLSCREEN_HOME:
+		_set_chrome_visible(true)
 	if _pointer != null and is_instance_valid(_pointer):
 		_pointer.call("set_target", null)
 	super.on_page_hidden()
@@ -896,7 +1033,9 @@ func _refresh_body() -> void:
 		return
 
 	if _slime != null:
-		_slime.set_body_scale(float(info.get("scale", 1.0)))
+		# 全螢幕模式體型固定，不隨等級放大（畫面上已經很大了）。
+		if not FULLSCREEN_HOME:
+			_slime.set_body_scale(float(info.get("scale", 1.0)))
 		_slime.set_looks(info.get("looks", []) as Array)
 
 	if _body_label == null:

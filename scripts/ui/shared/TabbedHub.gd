@@ -40,6 +40,11 @@ func default_tab() -> String:
 	return ""
 
 
+## 子類別覆寫：要不要畫分頁按鈕列。預設要。
+func wants_tab_row() -> bool:
+	return true
+
+
 ## 子類別覆寫：要不要顯示資源列。
 func wants_resource_bar() -> bool:
 	return true
@@ -64,10 +69,11 @@ func _build_body() -> void:
 
 	# 分頁按鈕直接放在標題列右側，跟 ModuleHub 的「玩法／掛機」同一個位置，
 	# 這樣視線高度一致，玩家不用重新學一次。
-	_tab_row = HBoxContainer.new()
-	_tab_row.add_theme_constant_override("separation", 8)
-	_tab_row.size_flags_horizontal = Control.SIZE_SHRINK_END
-	header.add_child(_tab_row)
+	if wants_tab_row():
+		_tab_row = HBoxContainer.new()
+		_tab_row.add_theme_constant_override("separation", 8)
+		_tab_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+		header.add_child(_tab_row)
 
 	if wants_resource_bar():
 		_resource_bar = ResourceBar.new()
@@ -112,7 +118,8 @@ func _build_body() -> void:
 		btn.custom_minimum_size = Vector2(104, 0)
 		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		btn.pressed.connect(switch_to.bind(key))
-		_tab_row.add_child(btn)
+		if _tab_row != null:
+			_tab_row.add_child(btn)
 		_buttons[key] = btn
 
 	_refresh_tab_locks()

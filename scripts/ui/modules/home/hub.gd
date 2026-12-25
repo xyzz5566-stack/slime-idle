@@ -48,6 +48,22 @@ func tab_locked(key: String) -> bool:
 	return not bool(tutorial.call("is_tab_unlocked", page_id, key))
 
 
+## 全螢幕主頁：分頁列、資源列、頁面標題全部不畫（owner 2026-12-25）。
+## 其餘入口改由主頁右上角泡泡圈（占位）提供，等接好再逐項開回來。
+func is_fullscreen_home() -> bool:
+	return true
+
+
+## 全螢幕時不畫分頁按鈕列。
+func wants_tab_row() -> bool:
+	return not is_fullscreen_home()
+
+
+## 全螢幕時不畫資源列。
+func wants_resource_bar() -> bool:
+	return not is_fullscreen_home()
+
+
 ## 只有「史萊姆」那一頁顯示資源列；能力值／外觀／圖鑑保持乾淨。
 func resource_bar_visible_for(key: String) -> bool:
 	return key == "home"

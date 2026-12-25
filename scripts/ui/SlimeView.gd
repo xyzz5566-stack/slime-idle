@@ -16,6 +16,11 @@ var expression_id: String = ""
 ## 體型成長倍率（SlimeLevelSystem.get_body_scale()）：1.0 = 原始大小。
 ## 只用來放大「身體半徑」，不動物件本身的 Control 尺寸，版面才不會跳動。
 var body_scale: float = 1.0
+## 版面用的基準半徑（px）。>0 時完全取代「依控制項尺寸推算」的算法，
+## 讓 SlimeView 可以鋪滿整個畫面而不會被 min(w,h)*0.3 綁死。
+var base_radius_px: float = 0.0
+## body 中心在控制項內的相對位置（0..1）。全螢幕模式會往下調。
+var center_ratio: Vector2 = Vector2(0.5, 0.58)
 ## 進階外觀特徵（大突破解鎖）：aura / crown。
 var look_ids: Array[String] = []
 
@@ -98,6 +103,12 @@ var _storm_last_count: int = 0
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
+## 11 色身體貼圖（assets/body/body_<key>.png，由 art/out 512 化）。
+## 造型以貼圖為準，程式只在沒有貼圖時退回多邊形，避免「有圖卻畫成色塊」。
+const BODY_KEYS: Array[String] = ["blue", "cyan", "teal", "green", "lime",
+	"yellow", "orange", "red", "pink", "magenta", "purple"]
+var _body_key: String = "blue"
+var _body_tex: Dictionary = {}
 
 
 func _ready() -> void:
@@ -180,7 +191,7 @@ func _tick_drops(delta: float) -> void:
 
 ## 暴風吸入：吸光 2.5W 內全部食物（owner 選 A：一次吸完，不留尾巴）。
 func _do_storm() -> void:
-	var body_c := Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+	var body_c := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 	var limit := _body_radius() * 2.0 * STORM_REACH
 	var keep: Array[Dictionary] = []
 	var any := false
@@ -361,10 +372,12 @@ func set_field(rect: Rect2) -> void:
 
 
 func _body_center() -> Vector2:
-	return global_position + Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+	return global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 
 
 func _body_radius() -> float:
+	if base_radius_px > 0.0:
+		return base_radius_px
 	return minf(size.x, size.y) * 0.30 * body_scale
 
 
@@ -514,7 +527,7 @@ func _clamp_offset() -> void:
 	if not _field_ready:
 		rect = get_viewport_rect()
 	# 位移是相對 Control 原點，先把允許範圍換到同樣的相對座標。
-	var base := global_position + Vector2(size.x * 0.5, size.y * 0.58)
+	var base := global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
 	var lo := rect.position + Vector2(r, r) - base
 	var hi := rect.position + rect.size - Vector2(r, r) - base
 	var before := _deform_offset
@@ -575,7 +588,7 @@ func drop_count() -> int:
 func _pick_drop() -> int:
 	if _drops.is_empty():
 		return -1
-	var body_c := Vector2(size.x * 0.5, size.y * 0.58) + _deform_offset
+	var body_c := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 	var best := -1
 	var best_score := -1e9
 	var max_d := 1.0
@@ -677,7 +690,50 @@ func set_cosmetics(new_headwear: String, new_expression: String) -> void:
 
 func set_body_color(color: Color) -> void:
 	body_color = color
+	_body_key = _nearest_body_key(color)
 	queue_redraw()
+
+
+## 11 色貼圖的鍵值：用色相比對（不看明度，避免深色被歸到別色）。
+func _nearest_body_key(color: Color) -> String:
+	var h := color.h
+	if color.s < 0.08:
+		return _body_key
+	var best := _body_key
+	var best_d := 9.0
+	for k: String in BODY_KEYS:
+		var ref := _body_ref_hue(k)
+		var d := absf(wrapf(h - ref, -0.5, 0.5))
+		if d < best_d:
+			best_d = d
+			best = k
+	return best
+
+
+func _body_ref_hue(k: String) -> float:
+	match k:
+		"blue": return 0.58
+		"cyan": return 0.51
+		"teal": return 0.46
+		"green": return 0.34
+		"lime": return 0.25
+		"yellow": return 0.14
+		"orange": return 0.08
+		"red": return 0.0
+		"pink": return 0.93
+		"magenta": return 0.85
+		_: return 0.76
+
+
+func _ensure_body_tex() -> void:
+	if _body_tex.size() == BODY_KEYS.size():
+		return
+	for k: String in BODY_KEYS:
+		if _body_tex.has(k):
+			continue
+		var path := "res://assets/body/body_%s.png" % k
+		if ResourceLoader.exists(path):
+			_body_tex[k] = load(path)
 
 
 ## 設定體型倍率（帶平滑過渡，避免升級瞬間「啪」地變大）。
@@ -700,8 +756,10 @@ func set_looks(ids: Array) -> void:
 
 func _draw() -> void:
 	var size := get_size()
-	var center := Vector2(size.x * 0.5, size.y * 0.58)
+	var center := Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
 	var base_radius := minf(size.x, size.y) * 0.30 * body_scale
+	if base_radius_px > 0.0:
+		base_radius = base_radius_px
 
 	# 呼吸 + 跳躍位移
 	var breathe := sin(_bounce_t * 1.8) * 0.012
@@ -725,8 +783,10 @@ func _draw() -> void:
 	# 地面陰影（貼在身體底部，不隨尖頂浮動）
 	# 跳躍時陰影留在地面：不吸 _air_lift，改用半徑縮小表示離地高度。
 	var air_k := clampf(absf(_air_lift) / maxf(1.0, radius * 0.55), 0.0, 1.0)
-	var shadow_w := radius * 1.6 * squash * (1.0 - 0.35 * air_k)
-	var shadow_y := center.y + radius * 0.86 + _deform_offset.y
+	# 影子整個沉到輪廓下方：抬高會被身體壓住看不到，但上緣若切進身體
+	# 就會沿著下緣出現一條深色帶（看起來像黑色塗層）。
+	var shadow_w := radius * 1.42 * squash * (1.0 - 0.35 * air_k)
+	var shadow_y := center.y + radius * 0.96 + _deform_offset.y
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
 	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0, 0, 0, 0.20 * (1.0 - 0.4 * air_k)))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -756,7 +816,18 @@ func _draw() -> void:
 	if _tentacle_k > 0.01:
 		_draw_tentacle(origin, radius)
 
-	draw_colored_polygon(pts, body_color)
+	# 有 11 色貼圖就畫貼圖（造型以美術為準），否則退回多邊形。
+	_ensure_body_tex()
+	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
+	if tex != null:
+		# 貼圖裡身體寬度 = 畫布 74%，換算成目前 squash/stretch 下的顯示寬高。
+		var body_w := radius * 2.0 * squash / 0.742
+		var body_h := body_w  # 1024 方形畫布，等比
+		var dest := Rect2(origin - Vector2(body_w * 0.5, body_h * 0.5),
+			Vector2(body_w, body_h * (stretch / squash)))
+		draw_texture_rect(tex, dest, false, Color(1, 1, 1, 1))
+	else:
+		draw_colored_polygon(pts, body_color)
 
 	# 高光（左上，配合尖頂稍微往上）
 	draw_circle(origin + Vector2(-radius * 0.34, -radius * 0.46), radius * 0.16,
@@ -786,12 +857,15 @@ func _draw_tentacle(origin: Vector2, radius: float) -> void:
 	var max_len := w * ARM_REACH
 	var dir := aim.normalized()
 	var reach := clampf(aim.length(), 0.0, max_len) * k
-	var root := origin + Vector2(_tentacle_side * radius * 0.42, radius * 0.16)
+	# 根部起點往身體內部縮（0.42 → 0.18），漸層才有足夠距離淡出，
+	# 不然貼在輪廓上的那一段會直接露出「一條帶子」。
+	var root := origin + Vector2(_tentacle_side * radius * 0.18, radius * 0.20)
 	var tip := root + dir * reach
 	# 中段往外鼓，才不會是一條直棍（水草感）。
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
 	var thick := radius * 0.085
-	var col := body_color.darkened(0.06)
+	# 用身體色略亮、不加暗邊：暗邊貼到身體側面會被讀成「一圈黑色塗層」。
+	var col := body_color.lerp(Color(1, 1, 1, 1), 0.12)
 
 	# 根部漸層：由 alpha 0 長到 1，抵銷「半透明身體會透出觸手」的問題。
 	var segs := 18
@@ -799,7 +873,7 @@ func _draw_tentacle(origin: Vector2, radius: float) -> void:
 	for i in range(1, segs + 1):
 		var u := float(i) / float(segs)
 		var p := _quad_bezier(root, mid, tip, u)
-		var a := clampf(u / 0.35, 0.0, 1.0)
+		var a := clampf((u - 0.12) / 0.45, 0.0, 1.0)
 		var wdt := thick * (1.0 - 0.45 * u)
 		draw_line(prev, p, Color(col.r, col.g, col.b, a), wdt * 2.0, true)
 		prev = p
@@ -808,10 +882,12 @@ func _draw_tentacle(origin: Vector2, radius: float) -> void:
 	if k > 0.40 and k < 0.62:
 		grip = 1.15
 	draw_circle(tip, thick * 1.25 * grip, col)
-	# 高光（左上）：一條細亮線，讓觸手和身體同一種材質。
-	draw_line(root.lerp(mid, 0.15) + Vector2(-thick * 0.3, -thick * 0.3),
-		mid.lerp(tip, 0.62) + Vector2(-thick * 0.2, -thick * 0.2),
-		Color(1, 1, 1, 0.30 * k), thick * 0.55, true)
+	# 高光：只在觸手「離開身體之後」才出現，否則貼在身體上的亮線會變成接縫。
+	var hl_a := clampf((k - 0.35) / 0.4, 0.0, 1.0) * 0.28
+	if hl_a > 0.01:
+		draw_line(root.lerp(mid, 0.45) + Vector2(-thick * 0.25, -thick * 0.25),
+			mid.lerp(tip, 0.6) + Vector2(-thick * 0.2, -thick * 0.2),
+			Color(1, 1, 1, hl_a), thick * 0.5, true)
 
 
 ## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
