@@ -55,6 +55,18 @@ var _job_badge: PanelContainer = null
 var _job_badge_label: Label = null
 ## 迷你史萊姆指路（掛在 UIRoot 上，才不會被頁面的捲動容器裁掉）。
 var _pointer: Control = null
+## 全螢幕模式：被收起來的頁面區塊與左側抽屜。
+var _drawer: PanelContainer = null
+var _drawer_scroll: ScrollContainer = null
+var _drawer_idx: int = -1
+var _sections: Array[Control] = []
+var _badge_row: Control = null
+var _tut_card: Control = null
+var _level_card: Control = null
+var _feed_card: Control = null
+## 中央黃色球球（食物庫存入口）與它的選單。
+var _food_marker: Control = null
+var _food_picker: PanelContainer = null
 const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
 
 
@@ -134,7 +146,10 @@ func _build_fullscreen_body() -> void:
 	stage.add_child(btn)
 
 	_build_food_marker(stage)
-	_build_bubble_ring(stage)
+	# 右側泡泡圈已移除：那 6 個系統本來就在底部導覽上，重複只是擋住角落鍵。
+	# 改成左側一列「本頁被收起來的區塊」入口。
+	_build_left_bubbles(stage)
+	_build_section_drawer(stage)
 
 
 ## 中央的一顆食物（占位美術）：目前用程序畫的金色圓，
@@ -142,7 +157,7 @@ func _build_fullscreen_body() -> void:
 func _build_food_marker(stage: Control) -> void:
 	var marker: Control = load("res://scripts/ui/modules/home/food_marker.gd").new()
 	marker.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marker.mouse_filter = Control.MOUSE_FILTER_STOP
 	marker.custom_minimum_size = Vector2(220, 220)
 	# 離底部 18%：與示意圖（大圓在下方中央）一致。
 	marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -150,7 +165,220 @@ func _build_food_marker(stage: Control) -> void:
 	marker.offset_top = -120 - 220
 	marker.offset_left = -110
 	marker.offset_right = 110
+	marker.gui_input.connect(_on_food_marker_input)
 	stage.add_child(marker)
+	_food_marker = marker
+
+
+func _on_food_marker_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_toggle_food_picker()
+
+
+## 左側泡泡列：把「本頁被收起來的區塊」做成圓形入口。
+## 點泡泡 = 從左側滑出抽屜並跳到那個區塊；再點一次收起來。
+func _build_left_bubbles(stage: Control) -> void:
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	col.offset_left = 10
+	col.offset_top = -170
+	col.add_theme_constant_override("separation", 10)
+	stage.add_child(col)
+
+	var entries := [
+		["⭐", "等級"],
+		["🍱", "食物欄"],
+		["⚡", "突破"],
+		["📖", "教學"],
+		["🧭", "指引"],
+		["🏅", "徽章"],
+	]
+	for i in range(entries.size()):
+		var e: Array = entries[i]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(62, 62)
+		b.flat = true
+		b.text = "%s\n%s" % [str(e[0]), str(e[1])]
+		b.add_theme_font_size_override("font_size", 14)
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var idx := i
+		b.pressed.connect(func() -> void: _open_section(idx))
+		col.add_child(b)
+
+
+## 抽屜：這些區塊本來就是頁面內容，只是全螢幕模式下收起來。
+## 不重寫內容 —— 直接把原本的 _build_* 產物塞進來，_refresh() 才會照常更新。
+func _build_section_drawer(stage: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(Color(0.06, 0.09, 0.14, 0.97), 18))
+	panel.anchor_left = 0.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
+	panel.anchor_right = 0.0
+	panel.offset_left = 0
+	panel.offset_right = 430
+	panel.offset_top = 0
+	panel.offset_bottom = 0
+	panel.visible = false
+	stage.add_child(panel)
+	_drawer = panel
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	_drawer_scroll = scroll
+
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", UIStyle.GAP)
+	scroll.add_child(box)
+
+	# 依序建立（順序 = 泡泡順序），每一段都記下來以支援「跳到該段」。
+	_sections.clear()
+	_guide_banner = _build_guide_banner()
+	_add_section(box, _guide_banner)        # 指引 = index 4
+	_badge_row = _build_badge_row()
+	_add_section(box, _badge_row)           # 徽章 = index 5
+	_next_card = _build_next_step_card()
+	_add_section(box, _next_card)           # 教學/下一步
+	_tut_card = _build_tutorial_card()
+	_add_section(box, _tut_card)
+	_level_card = _build_level_card()
+	_add_section(box, _level_card)          # 等級
+	_break_card = _build_breakthrough_card()
+	_add_section(box, _break_card)          # 突破
+	_feed_card = _build_feed_section()
+	_add_section(box, _feed_card)           # 食物欄
+
+
+func _add_section(box: VBoxContainer, node: Control) -> void:
+	if node == null:
+		return
+	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(node)
+	_sections.append(node)
+
+
+## 泡泡點擊：開抽屜並捲到對應區塊。索引對照 entries。
+func _open_section(idx: int) -> void:
+	if _drawer == null:
+		return
+	if _drawer.visible and _drawer_idx == idx:
+		_drawer.visible = false
+		return
+	_drawer.visible = true
+	_drawer_idx = idx
+	# entries → _sections 的實際索引（指引/徽章/教學...建構順序與泡泡不同）
+	# sections 實際順序：0 指引、1 徽章、2 下一步、3 教學、4 等級、5 突破、6 食物欄
+	var map := [4, 6, 5, 3, 0, 1]
+	var si: int = int(map[clampi(idx, 0, map.size() - 1)])
+	if si < 0 or si >= _sections.size():
+		return
+	await get_tree().process_frame
+	if _drawer_scroll != null:
+		var target: Control = _sections[si]
+		_drawer_scroll.scroll_vertical = int(target.position.y)
+
+
+## 右下角黃色球球 = 食物庫存。列出目前有的料理，點一道就丟一顆進場。
+func _toggle_food_picker() -> void:
+	if _food_picker != null and is_instance_valid(_food_picker):
+		_food_picker.queue_free()
+		_food_picker = null
+		return
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking == null:
+		toast("料理系統還沒載入", 2.0)
+		return
+	var stock: Dictionary = cooking.call("get_dish_stock") as Dictionary
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(Color(0.06, 0.09, 0.14, 0.98), 18))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.offset_left = -280
+	panel.offset_right = 280
+	panel.offset_top = -240
+	panel.offset_bottom = 240
+	_stage.add_child(panel)
+	_food_picker = panel
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := UIStyle.label("食物庫存", 28, UIStyle.GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := UIStyle.button("關閉", UIStyle.TEXT_MUTED, UIStyle.TEXT_LIGHT, 20)
+	close.pressed.connect(_toggle_food_picker)
+	head.add_child(close)
+
+	if stock.is_empty():
+		box.add_child(UIStyle.label("目前沒有做好的料理，先去廚房煮。", 22, UIStyle.TEXT_MUTED))
+		return
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+
+	for recipe_id: Variant in stock.keys():
+		var rid := str(recipe_id)
+		var count := int(stock[recipe_id])
+		var recipe: Dictionary = cooking.call("get_recipe", rid) as Dictionary
+		var nm := str(recipe.get("name", rid))
+		var col := Color(str(recipe.get("color", "#ffd166")))
+		var row := Button.new()
+		row.custom_minimum_size = Vector2(0, 62)
+		row.text = "%s   x%d" % [nm, count]
+		row.add_theme_font_size_override("font_size", 22)
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_stylebox_override("normal", UIStyle.panel(col.darkened(0.55), 12))
+		row.add_theme_stylebox_override("hover", UIStyle.panel(col.darkened(0.35), 12))
+		row.add_theme_stylebox_override("pressed", UIStyle.panel(col.darkened(0.25), 12))
+		row.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var c := col
+		row.pressed.connect(func() -> void: _drop_dish_to_field(rid, c))
+		list.add_child(row)
+
+
+## 從庫存丟一顆到場上：真正扣庫存與結算屬性都走 CookingSystem，
+## 這裡只負責把「食物出現在畫面」演出來。演出順序（先扣再飛）是刻意的，
+## 避免玩家連點兩下時庫存被扣成負數。
+func _drop_dish_to_field(recipe_id: String, color: Color) -> void:
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking == null:
+		return
+	var report: Dictionary = cooking.call("feed_slime", recipe_id, 1) as Dictionary
+	if not bool(report.get("ok", false)):
+		toast(str(report.get("reason", "這道不能餵")), 2.0)
+		return
+	_toggle_food_picker()
+	if _slime == null:
+		return
+	var c := _slime.size * _slime.center_ratio
+	var ang := randf() * TAU
+	var dist := _slime.base_radius_px * randf_range(0.9, 1.5)
+	var p := c + Vector2(cos(ang), sin(ang) * 0.6) * dist
+	_slime.drop_food(p, color, 1)
+	toast("丟了一顆 %s" % _dish_name(recipe_id), 1.6)
+
+
+func _dish_name(recipe_id: String) -> String:
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking == null:
+		return recipe_id
+	var recipe: Dictionary = cooking.call("get_recipe", recipe_id) as Dictionary
+	return str(recipe.get("name", recipe_id))
 
 
 ## 右上角泡泡圈：5 個主要入口的占位按鈕。
