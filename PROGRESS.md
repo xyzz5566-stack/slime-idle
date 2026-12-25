@@ -680,3 +680,44 @@ batch11 72、codex 52、feedjump 61。
 ### 部署
 main `d6f72a2` 已推送；gh-pages `5270645`，`index.pck` 10256076 bytes、
 sha256 `9d4a2b167ef9aefdb5c2901201de363910af6c20d629a7b1acf24a5dfc823581`，線上 MATCH。
+
+## 第 36 批（2026-12-25）：進食演出第一階段（未跑引擎驗證）
+
+> 依 owner 融斷令執行：全程未執行任何 godot 指令／測試／語法檢查（工作區 AGENTS.md 禁止）。
+> 只做靜態檢查：tab 縮排 0 處空白縮排、括號平衡與 baseline 相同（CookingSystem 的 −2 是原本就有）。
+
+### 已完成
+- [x] `data/recipes.json`：17 道料理補 `color`。按類型分色系（果凍／莓果／烘焙／南瓜／海鮮／盛宴／星辰／快炒／暗黑），同色系內用 8° 色相偏移分開（果凍 158/166、烘焙 70/78）。
+- [x] `data/audio.json`：新增 `eat`（0.09s 三角波 300→180Hz）與 `gulp`（0.16s 200→120Hz）兩個合成音效。
+- [x] `scripts/ui/SlimeView.gd`：新增 `show_food(color)` / `show_food_burst(color)` / `is_digesting()`，以及 `_draw_food()`。
+      - 依 `docs/DIGEST_TREATMENT_SPEC.md`：**只縮小消失、不 alpha 淡出**，色相全程不動，只把亮度往身體拉（`body_L ∓ 0.22`，方向跟隨身體亮度）。
+      - 進嘴 0.18s 由 0.55 彈到 1.0（吞入感），之後 1.35s 縮到 0 並下沉。
+- [x] `scripts/CookingSystem.gd`：`feed_all()` 回傳新增 `all: true` 與代表色 `color`（第一道有顏色的料理），供 UI 播「一次吞入」特寫。
+- [x] `scripts/ui/modules/home/page.gd`：
+      - 進食演出**排隊**：`_feed_queue`，前一顆 `is_digesting()` 變 false 才播下一顆（連餵 0.15s/份比演出短，不排會疊三顆在嘴裡）。
+      - 一次餵 N 份 → 佇列丟 N 顆（上限 8）；`feed_all` → `show_food_burst()` 特寫，清空佇列。
+      - 食物欄標題列加「演出」勾選框（`CheckBox`），取消勾選即清空佇列、不再播特效。
+      - 音效節流 `FEED_SFX_MIN_GAP = 0.06s`，避免連餵時音效風暴。
+
+### 已跳過 / 未做
+- [ ] 食物「從食物欄飛到嘴邊」的位移演出：需要跨容器座標換算（ScrollContainer 內 → SlimeView），風險高，本輪跳過。
+- [ ] 粒子系統（`SparkSystem`）：全專案 0 筆 particle，屬新系統，屬第二階段。
+- [ ] 稀有度染色（base_hue + 偏移 + OKLCH 0.8s 插值）：第三階段。
+- [ ] 表情泡泡 + 皇冠避讓（+0.82R, −1.32R 動態抬高）：owner 指示先放置。
+- [ ] 引擎實跑驗證（截圖／測試）：受工作區規範禁止。
+
+### 修改檔案清單
+- `data/recipes.json`
+- `data/audio.json`
+- `scripts/ui/SlimeView.gd`
+- `scripts/CookingSystem.gd`
+- `scripts/ui/modules/home/page.gd`
+- `PROGRESS.md`
+
+### 下次開工先驗證
+1. `SlimeView._draw_food()` 的 `_with_luma()` 用乘法逼近保色相調亮度，深色身體（L<0.45）沒有實測樣本。
+2. `home/page.gd` 新增的 `_process` 是否與 hub 的分頁切換衝突（UIPage 本身沒有 `_process`，理論上安全）。
+3. 「演出」勾選框目前只存在記憶體、不持久化；若要記住需接 `GameManager` 存檔欄位。
+
+### 未驗證警語
+本批**完全沒有跑過 Godot**（依規範）。首次開工請先 `--headless --quit` 確認編譯，再跑既有 suite。

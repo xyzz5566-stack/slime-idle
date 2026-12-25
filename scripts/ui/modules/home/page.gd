@@ -26,6 +26,15 @@ var _break_title: Label = null
 var _break_box: VBoxContainer = null
 var _break_btn: Button = null
 var _feed_shelf: Control = null
+## 進食演出排隊：連餵 0.15 秒一份比一趟演出（約 1.5 秒）短很多，
+## 直接播會三顆食物疊在嘴裡；改成「前一顆演完才播下一顆」。
+var _feed_queue: Array[Color] = []
+var _feed_busy: bool = false
+## 玩家可關掉的演出開關（老玩家嫌慢）。持久化在 GameManager 的 dev_config 旁。
+var _show_feed_fx: bool = true
+var _feed_fx_box: CheckBox = null
+const FEED_SFX_MIN_GAP: float = 0.06
+var _feed_sfx_cd: float = 0.0
 var _next_card: Control = null
 var _tutorial_card: Control = null
 var _guide_banner: Control = null
@@ -459,6 +468,18 @@ func _build_feed_section() -> Control:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 
+	_feed_fx_box = CheckBox.new()
+	_feed_fx_box.text = "演出"
+	_feed_fx_box.button_pressed = true
+	_feed_fx_box.add_theme_font_size_override("font_size", 22)
+	_feed_fx_box.toggled.connect(func(on: bool) -> void:
+		_show_feed_fx = on
+		if not on:
+			_feed_queue.clear()
+			_feed_busy = false
+	)
+	head.add_child(_feed_fx_box)
+
 	var all_btn := UIStyle.button("一鍵餵食", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
 	all_btn.custom_minimum_size = Vector2(180, 72)
 	all_btn.pressed.connect(_on_feed_all)
@@ -525,6 +546,74 @@ func _on_feed_all() -> void:
 	_after_feed(report)
 
 
+## 把這次餵食換成「幾顆食物」丟進佇列。一次餵 N 份 → N 顆；
+## feed_all 的彙總報告沒有逐道料理，就用平均色丟一顆大的特寫。
+func _enqueue_feed_fx(report: Dictionary) -> void:
+	if not _show_feed_fx or _slime == null:
+		return
+
+	var rid := str(report.get("recipe_id", ""))
+	var count := int(report.get("count", 1))
+	var col := _dish_color(rid)
+	# feed_all 沒有單一 recipe_id，改吃它帶回來的代表色。
+	var rep_hex := str(report.get("color", ""))
+	if not rep_hex.is_empty():
+		col = Color(rep_hex)
+
+	if bool(report.get("all", false)) or rid.is_empty():
+		# 一鍵餵全部：一堆食物一次吞入的特寫。
+		_slime.show_food_burst(col)
+		_feed_busy = false
+		_feed_queue.clear()
+		_play_feed_sfx("gulp")
+		return
+
+	var n := clampi(count, 1, 8)
+	for i in range(n):
+		_feed_queue.append(col)
+
+
+func _dish_color(recipe_id: String) -> Color:
+	var cooking := get_node_or_null("/root/CookingSystem")
+	if cooking != null and cooking.has_method("get_recipe"):
+		var r: Dictionary = cooking.call("get_recipe", recipe_id) as Dictionary
+		var hex := str(r.get("color", ""))
+		if not hex.is_empty():
+			return Color(hex)
+	return Color("#ffb86b")
+
+
+func _play_feed_sfx(id: String) -> void:
+	if _feed_sfx_cd > 0.0:
+		return
+	_feed_sfx_cd = FEED_SFX_MIN_GAP
+	var audio := get_node_or_null("/root/AudioSystem")
+	if audio != null and audio.has_method("play"):
+		audio.call("play", id)
+
+
+## 排隊播放：前一顆演完（is_digesting 變 false）才播下一顆。
+## UIPage 本身沒有 _process，所以這裡自己宣告不會蓋掉任何既有邏輯。
+func _process(delta: float) -> void:
+	_tick_feed_fx(delta)
+
+
+func _tick_feed_fx(delta: float) -> void:
+	if _feed_sfx_cd > 0.0:
+		_feed_sfx_cd -= delta
+	if not _show_feed_fx or _slime == null:
+		return
+	if _feed_queue.is_empty():
+		_feed_busy = false
+		return
+	if _slime.is_digesting():
+		return
+	var col: Color = _feed_queue.pop_front()
+	_slime.show_food(col)
+	_feed_busy = not _feed_queue.is_empty()
+	_play_feed_sfx("eat")
+
+
 ## 餵食演出：史萊姆跳一下 + 屬性飄字 + 更新食物欄。
 func _after_feed(report: Dictionary) -> void:
 	if not bool(report.get("ok", false)):
@@ -535,6 +624,7 @@ func _after_feed(report: Dictionary) -> void:
 		_slime.play_bounce(0.6)
 		# Q 彈回饋：0.25 秒 1.0 → 1.15 → 1.0（owner 指定的手感）。
 		_pop_slime()
+	_enqueue_feed_fx(report)
 	_float_feed_gain(report)
 	_refresh_feed()
 	_refresh_breakthrough()

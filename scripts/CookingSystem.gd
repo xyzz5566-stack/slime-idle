@@ -1646,6 +1646,8 @@ func feed_all() -> Dictionary:
 	var total_gain: Dictionary = {}
 	var total_count := 0
 	var total_shape := 0.0
+	## 特寫用的代表色：取第一道有顏色的料理，沒有就退回料理金。
+	var color := "#ffb86b"
 	for recipe_id: Variant in get_dish_stock().keys():
 		var rid := str(recipe_id)
 		var n := get_feedable_amount(rid)
@@ -1654,6 +1656,10 @@ func feed_all() -> Dictionary:
 		var r := feed_slime(rid, n)
 		if not bool(r.get("ok", false)):
 			continue
+		if color == "#ffb86b":
+			var hex := str(get_recipe(rid).get("color", ""))
+			if not hex.is_empty():
+				color = hex
 		total_count += int(r.get("count", 0))
 		total_shape += float(r.get("shape_exp", 0.0))
 		var g: Dictionary = r.get("gain", {}) as Dictionary
@@ -1666,6 +1672,9 @@ func feed_all() -> Dictionary:
 		"count": total_count,
 		"gain": total_gain,
 		"shape_exp": total_shape,
+		# 一鍵餵食沒有單一 recipe_id，UI 靠這個旗標改播「一次吞入」特寫。
+		"all": true,
+		"color": str(color),
 	}
 	slime_fed.emit(report)
 	return report

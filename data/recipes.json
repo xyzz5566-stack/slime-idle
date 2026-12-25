@@ -18,7 +18,8 @@
         "dish": 2
       },
       "_comment": "最便宜的練功料理：5 分鐘、只吃農作。",
-      "style": "slow"
+      "style": "slow",
+      "color": "#72ce9b"
     },
     {
       "id": "recipe_berry_stew",
@@ -37,7 +38,8 @@
       "bonus_rewards": {
         "dish": 6
       },
-      "style": "slow"
+      "style": "slow",
+      "color": "#cb6ea5"
     },
     {
       "id": "recipe_iron_cookie",
@@ -57,7 +59,8 @@
         "dish": 14
       },
       "_comment": "第一個吃礦石的配方，讓探勘有出口。",
-      "style": "slow"
+      "style": "slow",
+      "color": "#d8953d"
     },
     {
       "id": "recipe_honey_toast",
@@ -78,7 +81,8 @@
         "dish": 30,
         "heart_coins": 1
       },
-      "style": "slow"
+      "style": "slow",
+      "color": "#e5ac4c"
     },
     {
       "id": "recipe_pumpkin_pie",
@@ -99,7 +103,8 @@
         "dish": 70,
         "heart_coins": 2
       },
-      "style": "slow"
+      "style": "slow",
+      "color": "#f6964e"
     },
     {
       "id": "recipe_deep_sea_soup",
@@ -121,7 +126,8 @@
         "heart_coins": 3
       },
       "_comment": "純魚礦料理：不吃農作，讓三個產區都有用途。",
-      "style": "slow"
+      "style": "slow",
+      "color": "#27a8c9"
     },
     {
       "id": "recipe_royal_feast",
@@ -144,7 +150,8 @@
         "dish": 340,
         "heart_coins": 5
       },
-      "style": "slow"
+      "style": "slow",
+      "color": "#e7bf4a"
     },
     {
       "id": "recipe_star_dish",
@@ -169,7 +176,8 @@
         "heart_coins": 9
       },
       "_comment": "最高階：四種產區都要，對應 12 小時的放置取向。",
-      "style": "slow"
+      "style": "slow",
+      "color": "#7f77d9"
     },
     {
       "id": "recipe_quick_stirfry_greens",
@@ -188,7 +196,8 @@
       "bonus_rewards": {
         "dish": 10
       },
-      "_comment": "快炒：1 分鐘、材料換算 CP 約 0.19，低於慢燉長時配方。"
+      "_comment": "快炒：1 分鐘、材料換算 CP 約 0.19，低於慢燉長時配方。",
+      "color": "#89c566"
     },
     {
       "id": "recipe_quick_stirfry_fish",
@@ -207,7 +216,8 @@
       "bonus_rewards": {
         "dish": 22
       },
-      "_comment": "快炒：2 分鐘、CP 約 0.20。"
+      "_comment": "快炒：2 分鐘、CP 約 0.20。",
+      "color": "#4eccd3"
     },
     {
       "id": "recipe_quick_stirfry_beef",
@@ -227,7 +237,8 @@
       "bonus_rewards": {
         "dish": 40
       },
-      "_comment": "快炒：3 分鐘、CP 約 0.19，吃戰鬥素材。"
+      "_comment": "快炒：3 分鐘、CP 約 0.19，吃戰鬥素材。",
+      "color": "#b45151"
     },
     {
       "id": "recipe_quick_stirfry_feast",
@@ -249,7 +260,8 @@
       "bonus_rewards": {
         "dish": 80
       },
-      "_comment": "快炒最高階：5 分鐘、四產區都吃，CP 約 0.205，仍低於同級慢燉。"
+      "_comment": "快炒最高階：5 分鐘、四產區都吃，CP 約 0.205，仍低於同級慢燉。",
+      "color": "#e87a65"
     },
     {
       "id": "recipe_hidden_herb_jelly",
@@ -274,7 +286,8 @@
       },
       "bonus_rewards": {
         "dish": 25
-      }
+      },
+      "color": "#58c29a"
     },
     {
       "id": "recipe_hidden_abyss_bisque",
@@ -300,7 +313,8 @@
       },
       "bonus_rewards": {
         "dish": 60
-      }
+      },
+      "color": "#008f89"
     },
     {
       "id": "recipe_hidden_magma_steak",
@@ -326,7 +340,8 @@
       },
       "bonus_rewards": {
         "dish": 130
-      }
+      },
+      "color": "#c34b69"
     },
     {
       "id": "recipe_hidden_star_ambrosia",
@@ -354,7 +369,8 @@
       "bonus_rewards": {
         "dish": 300,
         "heart_coins": 5
-      }
+      },
+      "color": "#b484e8"
     },
     {
       "id": "recipe_dark_dish",
@@ -366,7 +382,8 @@
       "style": "slow",
       "cost": {},
       "base_gain": {},
-      "bonus_rewards": {}
+      "bonus_rewards": {},
+      "color": "#492757"
     }
   ],
   "auto": {

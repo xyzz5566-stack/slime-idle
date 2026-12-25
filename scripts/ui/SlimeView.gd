@@ -24,6 +24,16 @@ var _bounce_strength: float = 0.0
 var _blink_t: float = 0.0
 var _next_blink: float = 3.0
 
+## 體內食物演出（進食回饋）。-1 = 沒東西在消化。
+## 規格見 docs/DIGEST_TREATMENT_SPEC.md：只縮小、不淡出，色相全程不動。
+var _food_color: Color = Color.WHITE
+var _food_t: float = -1.0
+var _burst: bool = false
+## 食物在嘴裡待幾秒才開始縮（吞下去的那一拍）。
+const FOOD_SWALLOW_DELAY: float = 0.18
+## 從「進嘴」到「完全消失」的總時長。
+const FOOD_DIGEST_TIME: float = 1.35
+
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
@@ -43,12 +53,39 @@ func _process(delta: float) -> void:
 	if _blink_t > 0.0:
 		_blink_t -= delta
 
+	if _food_t >= 0.0:
+		_food_t += delta
+		if _food_t >= FOOD_SWALLOW_DELAY + FOOD_DIGEST_TIME:
+			_food_t = -1.0
+			_burst = false
+
 	queue_redraw()
 
 
 ## 跳一下（收成、戰鬥勝利時呼叫）
 func play_bounce(strength: float = 1.0) -> void:
 	_bounce_strength = clampf(strength, 0.0, 2.0)
+
+
+## 餵食演出入口：把一顆料理畫進體內再讓它消失。
+## 同一時間只演一顆——呼叫端要負責排隊（連餵 0.15 秒一份比這短很多）。
+func show_food(food_color: Color) -> void:
+	_food_color = food_color
+	_food_t = 0.0
+	queue_redraw()
+
+
+## 一鍵餵全部的特寫：多顆同時湧入，比單顆大也消失得慢一點。
+func show_food_burst(food_color: Color) -> void:
+	_food_color = food_color
+	_food_t = 0.0
+	_burst = true
+	_bounce_strength = 1.2
+	queue_redraw()
+
+
+func is_digesting() -> bool:
+	return _food_t >= 0.0
 
 
 func set_cosmetics(new_headwear: String, new_expression: String) -> void:
@@ -128,9 +165,57 @@ func _draw() -> void:
 	draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
 		Color(1, 1, 1, 0.32))
 
+	_draw_food(origin, radius, squash, stretch)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
+
+
+## 體內的料理：一個沒有高光、柔邊的圓，靠「縮小」消失。
+## 為什麼不淡出：兩個對立色相以 RGB 線性混合必經中性灰（見消化規格 §4）。
+func _draw_food(origin: Vector2, radius: float, squash: float, stretch: float) -> void:
+	if _food_t < 0.0:
+		return
+
+	var digest := maxf(0.0, _food_t - FOOD_SWALLOW_DELAY) / FOOD_DIGEST_TIME
+	digest = clampf(digest, 0.0, 1.0)
+	var grow := 1.0
+	if _food_t < FOOD_SWALLOW_DELAY:
+		# 進嘴的那 0.18 秒：從 0.55 彈到 1.0，讀成「吞進來」。
+		grow = lerpf(0.55, 1.0, _food_t / FOOD_SWALLOW_DELAY)
+	var shrink := 1.0 - digest
+	var food_r := radius * (0.34 if not _burst else 0.46) * grow * shrink * shrink
+	if food_r <= 1.0:
+		return
+
+	# 色相不動，只把亮度往身體拉。
+	var body_l := _luma(body_color)
+	var food_l := _luma(_food_color)
+	var target_l := body_l - 0.22 if body_l > 0.45 else body_l + 0.22
+	var mix_l := lerpf(food_l, target_l, digest * 0.85)
+	var blob := _with_luma(_food_color, mix_l)
+	# 越消化越沉下去，像被身體吸收而不是浮在表面。
+	var sink := radius * 0.10 * digest
+	var pos := origin + Vector2(0.0, radius * 0.30 + sink)
+	draw_set_transform(pos, 0.0, Vector2(squash, stretch))
+	draw_circle(Vector2.ZERO, food_r, blob)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _luma(c: Color) -> float:
+	return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+
+
+## 近似保色相調亮度：往灰階靠或往白靠，色相分量比例不變。
+func _with_luma(c: Color, target: float) -> Color:
+	var cur := _luma(c)
+	if cur <= 0.001:
+		return Color(target, target, target)
+	var k := target / cur
+	var r := clampf(c.r * k, 0.0, 1.0)
+	var g := clampf(c.g * k, 0.0, 1.0)
+	var b := clampf(c.b * k, 0.0, 1.0)
+	return Color(r, g, b, 1.0)
 
 
 ## 大突破解鎖的進階外觀：光環畫在身體後面，王冠交給 headwear 那條路。

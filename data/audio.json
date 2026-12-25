@@ -73,6 +73,24 @@
       "duration": 0.14,
       "volume": 0.16,
       "decay": 1.5
+    },
+    {
+      "id": "eat",
+      "wave": "triangle",
+      "freq_start": 300,
+      "freq_end": 180,
+      "duration": 0.09,
+      "volume": 0.13,
+      "decay": 2.6
+    },
+    {
+      "id": "gulp",
+      "wave": "triangle",
+      "freq_start": 200,
+      "freq_end": 120,
+      "duration": 0.16,
+      "volume": 0.16,
+      "decay": 1.8
     }
   ],
   "max_concurrent": 6,
