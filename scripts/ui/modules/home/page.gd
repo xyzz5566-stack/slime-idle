@@ -1302,3 +1302,30 @@ func _rank_threshold() -> int:
 	if gm_node != null and gm_node.has_method("get_rank_threshold"):
 		return int(gm_node.call("get_rank_threshold"))
 	return 50
+
+
+## 除錯快捷鍵（只在 debug build）：不用等隨機就能一個一個看動作。
+##   1 嘴吸　2 觸手　3 撲食　4 爬行　5 亂跑　0 暴風吸入
+##   F  在隨機位置丟一顆食物（測真正的捕食決策）
+## 正式版不會進來，所以不必擔心誤觸。
+func _unhandled_input(event: InputEvent) -> void:
+	if not OS.is_debug_build():
+		return
+	if _slime == null:
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var rect: Rect2 = _slime.get_global_rect()
+	var c: Vector2 = rect.get_center()
+	var r: float = minf(rect.size.x, rect.size.y) * 0.30 * _slime.body_scale
+	var far: Vector2 = c + Vector2(r * 3.0, 0.0)
+	var near: Vector2 = c + Vector2(r * 1.1, r * 0.4)
+	match key.keycode:
+		KEY_1: _slime.debug_force("absorb", near, Color("#ff8a7a"))
+		KEY_2: _slime.debug_force("tentacle", far, Color("#8fd8e8"))
+		KEY_3: _slime.debug_force("pounce", far, Color("#ffd166"))
+		KEY_4: _slime.debug_force("crawl", c + Vector2(r * 5.0, -r * 0.5), Color("#a8e6cf"))
+		KEY_5: _slime.debug_force("flee", c, Color.WHITE)
+		KEY_0: _slime.debug_force("storm", c, Color("#9aa7b4"))
+		KEY_F: _drop_food_on_field(Color("#ff8a7a"))

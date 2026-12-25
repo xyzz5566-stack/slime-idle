@@ -531,6 +531,25 @@ func _reset_act() -> void:
 	_has_pending = false
 
 
+## ===== 除錯（只在 debug build 由 page 呼叫）=====
+## 讓 owner 不用等隨機，能指定每個動作單獨看。
+## action: absorb / tentacle / pounce / crawl / flee / storm
+func debug_force(action: String, world_pos: Vector2, food_color: Color) -> void:
+	match action:
+		"absorb":
+			_start_absorb(food_color, false)
+		"tentacle":
+			_start_tentacle(world_pos, food_color)
+		"pounce":
+			_start_pounce(world_pos, food_color)
+		"crawl":
+			_start_crawl(world_pos, food_color)
+		"flee":
+			flee(world_pos)
+		"storm":
+			eat_storm(food_color)
+
+
 ## ===== 場上食物（任意丟）=====
 
 ## 丟一顆食物到場上（local 座標）。稀有度只影響「吃得比較大口」與排序權重，
