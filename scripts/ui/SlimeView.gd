@@ -95,6 +95,9 @@ var _drops: Array[Dictionary] = []
 var _drop_cd: float = 0.0
 var _storm_hold: float = 0.0
 var _storm_last_count: int = 0
+## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
+## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
+var _draw_radius: float = 0.0
 
 
 func _ready() -> void:
@@ -605,6 +608,11 @@ func _start_chew(food_color: Color, duration: float, power: float) -> void:
 ## 粒子：從嘴巴外緣往斜上/斜下噴，受一點重力後淡出。
 ## 用固定順序的偽亂數表（seed 由 _chew_dur 與索引決定）避免每幀跳動。
 func _spawn_eat_sparks(food_color: Color, power: float) -> void:
+	# radius 在 _draw 才存在；第一次餵食前就先畫過一帧，所以 _draw_radius 一定有值。
+	# 保險起見仍給一個以控制項尺寸推算的後備值。
+	var radius := _draw_radius
+	if radius <= 0.0:
+		radius = minf(size.x, size.y) * 0.30 * body_scale
 	var count := int(12.0 * power)
 	var table := [0.13, 0.71, 0.35, 0.88, 0.52, 0.24, 0.66, 0.41,
 		0.95, 0.08, 0.60, 0.77, 0.31, 0.49, 0.83, 0.19]
@@ -701,6 +709,7 @@ func _draw() -> void:
 	var squash := 1.0 + breathe + _bounce_strength * 0.06
 	var stretch := 1.0 - breathe - _bounce_strength * 0.04
 	var radius := base_radius * (1.0 + _bounce_strength * 0.08)
+	_draw_radius = radius
 	var origin := center + Vector2(0, lift - _bounce_strength * 18.0)
 	# 型變動作（PLAN_deform_v1）：位移、抬升、非等比縮放都乘在這兒，
 	# 讓陰影/高光/臉/觸手跟著同一組變換，不會各部分各自漂移。

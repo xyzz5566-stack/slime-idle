@@ -198,11 +198,13 @@ func _build_slime_area() -> Control:
 	holder.add_child(_slime)
 	# 軟牆：用史萊姆所在區塊的大小當活動範圍（真實位移，owner 定案）。
 	# 這裡給的是 global 座標，SlimeView 內部會自己換算。
-	_slime.set_field(holder.get_global_rect())
+	# 注意：holder 這時還沒進場景樹，get_global_rect() 會是 (0,0,0,0)，
+	# 直接 set 會把活動範圍鎖成一個點（史萊姆就動不了），所以延後一帧再設。
 	holder.resized.connect(func() -> void:
 		if _slime != null:
 			_slime.set_field(holder.get_global_rect())
 	)
+	_sync_field_later(holder)
 
 	# 點擊史萊姆 → 跳一下（回饋感）
 	var btn := Button.new()
@@ -1304,7 +1306,18 @@ func _rank_threshold() -> int:
 	return 50
 
 
+## 版面要等節點進樹才算得準；延後到 idle 再取一次 global rect。
+func _sync_field_later(holder: Control) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _slime != null and is_instance_valid(holder):
+		_slime.set_field(holder.get_global_rect())
+
+
 ## 除錯快捷鍵（只在 debug build）：不用等隨機就能一個一個看動作。
+## 注意：Web（HTML5）匯出後 OS.is_debug_build() 一律回 false，
+## 所以線上版按鍵不會有反應——這是刻意的，正式版不該有除錯入口。
+## 要在瀏覽器裡測單一動作，請用主頁的連點三下（亂跑）與正常餵食流程。
 ##   1 嘴吸　2 觸手　3 撲食　4 爬行　5 亂跑　0 暴風吸入
 ##   F  在隨機位置丟一顆食物（測真正的捕食決策）
 ## 正式版不會進來，所以不必擔心誤觸。
