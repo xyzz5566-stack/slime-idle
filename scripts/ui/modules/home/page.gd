@@ -186,6 +186,13 @@ func _build_bubble_ring(stage: Control) -> void:
 		ring.add_child(b)
 
 
+## 目前還沒有真正的食物資料來源，先從固定的幾個顏色裡挑，
+## 等接上 CookingSystem 的料理色時，把這支換掉即可（其餘不動）。
+func _random_food_color() -> Color:
+	var palette := ["#ff8a7a", "#ffd166", "#a8e6cf", "#8fd8e8", "#c9a0ff", "#ffb86b"]
+	return Color(str(palette[randi() % palette.size()]))
+
+
 ## 收起／還原 UIRoot 的固定外框（導覽列、角落鍵、左側圖示列）。
 func _set_chrome_visible(on: bool) -> void:
 	var root := get_tree().get_first_node_in_group("ui_root")
@@ -193,9 +200,20 @@ func _set_chrome_visible(on: bool) -> void:
 		root.call("set_chrome_visible", on)
 
 
+## 全螢幕模式：點空白處＝丟一顆食物到那個位置，點到史萊姆＝跳一下／嚇跑。
+## 不這樣做的話，餵食面板被收起來後就完全沒辦法丟食物了。
 func _on_stage_pressed() -> void:
 	if _slime == null:
 		return
+	var mouse: Vector2 = _slime.get_global_mouse_position()
+	if FULLSCREEN_HOME:
+		var body_c: Vector2 = _slime.global_position + Vector2(
+			_slime.size.x * _slime.center_ratio.x, _slime.size.y * _slime.center_ratio.y)
+		var body_r: float = _slime.base_radius_px if _slime.base_radius_px > 0.0 else 100.0
+		if mouse.distance_to(body_c) > body_r * 1.15:
+			var local: Vector2 = mouse - _slime.global_position
+			_slime.drop_food(local, _random_food_color(), 1)
+			return
 	var now := Time.get_ticks_msec()
 	if now - _poke_ms < 700:
 		_poke_hits += 1
