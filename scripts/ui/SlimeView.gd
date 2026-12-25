@@ -34,6 +34,20 @@ const FOOD_SWALLOW_DELAY: float = 0.18
 ## 從「進嘴」到「完全消失」的總時長。
 const FOOD_DIGEST_TIME: float = 1.35
 
+## 體內食物動畫暫時關閉（owner 2026-12-25：先只做咀嚼與粒子）。
+## 程式碼保留、不刪，之後要把食物畫回體內只需改這一個常數。
+const SHOW_FOOD_IN_BODY: bool = false
+
+## 咀嚼演出：嘴巴開合 + 嘴邊粒子。-1 = 沒在吃。
+var _chew_t: float = -1.0
+var _chew_dur: float = 1.0
+var _chew_color: Color = Color.WHITE
+## 粒子池。每個元素是 Dictionary：p / v / life / max / r / col
+var _eat_sparks: Array[Dictionary] = []
+const CHEW_SINGLE_DUR: float = 1.0
+const CHEW_BURST_DUR: float = 1.5
+const CHEW_CYCLES: float = 3.0
+
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
@@ -59,6 +73,13 @@ func _process(delta: float) -> void:
 			_food_t = -1.0
 			_burst = false
 
+	if _chew_t >= 0.0:
+		_chew_t += delta
+		if _chew_t >= _chew_dur:
+			_chew_t = -1.0
+
+	_advance_eat_sparks(delta)
+
 	queue_redraw()
 
 
@@ -67,25 +88,91 @@ func play_bounce(strength: float = 1.0) -> void:
 	_bounce_strength = clampf(strength, 0.0, 2.0)
 
 
-## 餵食演出入口：把一顆料理畫進體內再讓它消失。
-## 同一時間只演一顆——呼叫端要負責排隊（連餵 0.15 秒一份比這短很多）。
+## 餵食演出入口：咀嚼（嘴巴開合）+ 嘴邊粒子。
+## 同一時間只演一次——呼叫端負責排隊。
 func show_food(food_color: Color) -> void:
-	_food_color = food_color
-	_food_t = 0.0
-	queue_redraw()
+	_start_chew(food_color, CHEW_SINGLE_DUR, 1.0)
 
 
-## 一鍵餵全部的特寫：多顆同時湧入，比單顆大也消失得慢一點。
+## 一鍵餵全部：一次大咀嚼，粒子量與擴散半徑都加倍。
 func show_food_burst(food_color: Color) -> void:
-	_food_color = food_color
-	_food_t = 0.0
-	_burst = true
+	_start_chew(food_color, CHEW_BURST_DUR, 2.0)
 	_bounce_strength = 1.2
-	queue_redraw()
 
 
 func is_digesting() -> bool:
-	return _food_t >= 0.0
+	return _chew_t >= 0.0 or _food_t >= 0.0
+
+
+func _start_chew(food_color: Color, duration: float, power: float) -> void:
+	_chew_color = food_color
+	_chew_t = 0.0
+	_chew_dur = duration
+	if SHOW_FOOD_IN_BODY:
+		_food_color = food_color
+		_food_t = 0.0
+		_burst = power >= 2.0
+	_spawn_eat_sparks(food_color, power)
+	queue_redraw()
+
+
+## 粒子：從嘴巴外緣往斜上/斜下噴，受一點重力後淡出。
+## 用固定順序的偽亂數表（seed 由 _chew_dur 與索引決定）避免每幀跳動。
+func _spawn_eat_sparks(food_color: Color, power: float) -> void:
+	var count := int(12.0 * power)
+	var table := [0.13, 0.71, 0.35, 0.88, 0.52, 0.24, 0.66, 0.41,
+		0.95, 0.08, 0.60, 0.77, 0.31, 0.49, 0.83, 0.19]
+	for i in range(count):
+		var t: float = table[i % table.size()]
+		# 角度鋪滿嘴的上半圈再多一點（-2.9…-0.24 rad），避免全部擠成一條弧帶。
+		var ang := lerpf(-2.90, -0.24, t)
+		var speed := lerpf(90.0, 230.0, t) * power
+		# 起點貼在嘴緣：嘴的半寬 = radius*0.33*0.5、半高 = radius*0.245*0.5。
+		# 每顆再往外錯開 0.85…1.25 倍，粒子才不會排成一條整齊的線。
+		# 一定要 ≥1.15：嘴巴的洞是實心深色，粒子若從洞內出生會整片壓住嘴巴，
+		# 讀成「嘴裡冒泡」而不是「噴出碎屑」。
+		var stagger := lerpf(1.18, 1.62, fmod(t * 7.0, 1.0))
+		var rim := Vector2(cos(ang) * radius * 0.165, sin(ang) * radius * 0.1225) * stagger
+		# 切線速度：純徑向噴射會讓粒子沿嘴緣排成一條弧帶，看起來像「嘴巴發光」
+		# 而不是「碎屑炸開」。加一股正負交錯的側向才散得開。
+		var dir := Vector2(cos(ang), sin(ang))
+		var tan_dir := Vector2(-dir.y, dir.x)
+		var tang := lerpf(-130.0, 130.0, fmod(t * 13.0, 1.0)) * power
+		_eat_sparks.append({
+			"p": rim,
+			"v": dir * speed + tan_dir * tang,
+			"life": 0.0,
+			"max": lerpf(0.46, 0.86, t),
+			# 半徑以身體半徑為基準（不是固定像素），才不會在大史萊姆身上變成芝麻。
+			"r": 0.0,
+			"r_base": lerpf(0.042, 0.085, t) * power,
+			"col": food_color.lerp(Color(1, 1, 1, 1), 0.55 if i % 3 == 0 else 0.0),
+			"t": t,
+		})
+
+
+func _advance_eat_sparks(delta: float) -> void:
+	if _eat_sparks.is_empty():
+		return
+	var keep: Array[Dictionary] = []
+	for sp in _eat_sparks:
+		sp["life"] = float(sp["life"]) + delta
+		if float(sp["life"]) >= float(sp["max"]):
+			continue
+		sp["v"] = (sp["v"] as Vector2) + Vector2(0.0, 180.0 * delta)
+		sp["p"] = (sp["p"] as Vector2) + (sp["v"] as Vector2) * delta
+		keep.append(sp)
+	_eat_sparks = keep
+
+
+## 咀嚼曲線：0→1→0 重複 CHEW_CYCLES 次，最後收成微笑。
+func _chew_curve() -> float:
+	if _chew_t < 0.0:
+		return 0.0
+	var k := clampf(_chew_t / _chew_dur, 0.0, 1.0)
+	# 尾巴 18% 收口，避免最後一格還大開
+	var kk := minf(k / 0.82, 1.0)
+	return 0.5 + 0.5 * cos(TAU * CHEW_CYCLES * kk)
 
 
 func set_cosmetics(new_headwear: String, new_expression: String) -> void:
@@ -165,7 +252,8 @@ func _draw() -> void:
 	draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
 		Color(1, 1, 1, 0.32))
 
-	_draw_food(origin, radius, squash, stretch)
+	if SHOW_FOOD_IN_BODY:
+		_draw_food(origin, radius, squash, stretch)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
@@ -386,7 +474,36 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 			open_amt = 0.18
 		"excited":
 			open_amt = 1.0
+	# 咀嚼時把開口量往上推，閉合那幾格才讀得出「咬」
+	var chew := _chew_curve()
+	if chew > 0.0:
+		# 咀嚼時不看表情，直接 0.12（近乎閉合）→ 1.0（大開），
+		# 否則基礎值 0.55 會讓曲線的最小值看起來「一直半開」。
+		open_amt = clampf(0.12 + chew * 0.88, 0.0, 1.0)
 	_draw_mouth(origin.x, mouth_y, radius, open_amt)
+
+	_draw_eat_sparks(origin, radius)
+
+
+## 嘴邊粒子：位置以「嘴巴」為原點換算，才不必和 _draw_food 的座標打架。
+func _draw_eat_sparks(origin: Vector2, radius: float) -> void:
+	if _eat_sparks.is_empty():
+		return
+	var mouth := origin + Vector2(0.0, radius * 0.24)
+	for sp in _eat_sparks:
+		var life := float(sp["life"])
+		var max_life := float(sp["max"])
+		var u := clampf(life / max_life, 0.0, 1.0)
+		var a := (1.0 - u) * 0.9
+		var col: Color = sp["col"]
+		var rad := radius * float(sp.get("r_base", 0.05)) * (1.0 - 0.45 * u)
+		if rad <= 0.3:
+			continue
+		var at := mouth + (sp["p"] as Vector2)
+		# 外圈淡光暈 + 內圈亮芯：單層圓在淺色身體上會糊掉。
+		draw_circle(at, rad * 1.7, Color(col.r, col.g, col.b, a * 0.34))
+		draw_circle(at, rad, Color(col.r, col.g, col.b, a))
+		draw_circle(at, rad * 0.34, Color(1, 1, 1, a * 0.85))
 
 
 ## 嘴巴凹洞：上緣偏平微彎、下緣圓潤的豆形。
