@@ -310,6 +310,25 @@ func _build_section_drawer(stage: Control) -> void:
 	_add_section(box, _break_card)          # 突破
 	# 食物欄不放進來：中央黃色球球就是食物入口，兩份是重複的。
 
+	# 底部固定一顆「重播本頁操作教學」：owner 定案新手可自由中斷，
+	# 所以複習入口要在看得到的地方，不能只藏在左上 ↻（很多人不會發現）。
+	var replay := UIStyle.button("▶ 重播本頁操作教學", UIStyle.MINT, UIStyle.TEXT_DARK, 24)
+	replay.custom_minimum_size = Vector2(0, 76)
+	replay.pressed.connect(func() -> void: _replay_page_tutorial())
+	box.add_child(replay)
+
+
+## 叫出「目前這一頁」的操作教學。實際掛載交給 UIRoot，頁面不管節點結構。
+func _replay_page_tutorial() -> void:
+	var root := get_tree().get_first_node_in_group("ui_root")
+	if root == null:
+		root = get_tree().root.get_node_or_null("UIRoot")
+	if root != null and root.has_method("replay_tutorial"):
+		root.call("replay_tutorial", "home")
+		_set_drawer_open(false)
+		return
+	toast("找不到教學入口", 1.8)
+
 
 func _add_section(box: VBoxContainer, node: Control) -> void:
 	if node == null:

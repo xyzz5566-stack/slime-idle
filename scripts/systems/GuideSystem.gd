@@ -47,6 +47,12 @@ const TAB_TITLES: Dictionary = {
 }
 const HOME_TAB: String = "home"
 
+## 自由探索（owner 2026-12-25 定案）：新手不再被鎖分頁。
+## 教學仍然存在、仍然記錄進度，但「鎖住入口」改成「只提示」——
+## 玩家可以自己中斷引導去亂逛，想回來再按左上 ↻ 叫出當前頁教學。
+## 要恢復舊的強制解鎖流程時，把這個改成 false 即可（其餘程式不用動）。
+const FREE_ROAM: bool = true
+
 ## 跳過教程的起步禮包。
 const STARTER_PACK: Dictionary = {
 	"gold": 300,
@@ -193,6 +199,8 @@ func is_newbie_mode() -> bool:
 
 ## 分頁是否開放。home 永遠開放；未選模式時只開 home。
 func is_tab_unlocked(page_id: String) -> bool:
+	if FREE_ROAM:
+		return true
 	if page_id == HOME_TAB:
 		return true
 	# 還沒選教程（開場選擇框還在）時不鎖任何分頁，避免玩家被鎖在門外。

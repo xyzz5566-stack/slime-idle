@@ -29,6 +29,12 @@ const SAVE_SECTION_ID: String = "tutorial"
 ## 檢查間隔（秒）。全部查詢都是 O(1)～O(少量)，1 秒一次不會有感。
 const CHECK_INTERVAL: float = 1.0
 
+## 自由探索（owner 2026-12-25 定案）：分頁不再被鎖。
+## 教學步驟照舊記錄與給獎，但入口全部開放；玩家可自行中斷探索，
+## 要複習時按左上 ↻ 叫出當前頁的操作教學。
+## 要恢復「必須照順序解鎖」時，把這個改成 false。
+const FREE_ROAM: bool = true
+
 var enabled: bool = true
 var steps: Array[Dictionary] = []
 ## 已通關這麼多場的帳號直接視為教學完成（老存檔不強迫重跑）。
@@ -205,6 +211,8 @@ func step_of_page(page_id: String) -> Dictionary:
 ##   2. 沒有被任何步驟管到的頁面（市集、商店、每日、外觀）→ 全開
 ##   3. 步驟本身已完成或就是「當前步驟」→ 開
 func is_page_unlocked(page_id: String) -> bool:
+	if FREE_ROAM:
+		return true
 	if not enabled or steps.is_empty():
 		return true
 	if page_id == "home":
@@ -217,6 +225,8 @@ func is_page_unlocked(page_id: String) -> bool:
 
 ## 分頁鎖（圖鑑掛在「史萊姆」頁底下，不是獨立頁面）。
 func is_tab_unlocked(page_id: String, tab: String) -> bool:
+	if FREE_ROAM:
+		return true
 	if not enabled or steps.is_empty():
 		return true
 	for step: Dictionary in steps:
