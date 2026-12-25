@@ -1,0 +1,103 @@
+================================================================
+SlimeIdle 表情素材規格 v1（2026-12-25 draft，未施工）
+目標：所有表情完全落在身體裡面，不出框、不切邊
+================================================================
+
+【一、核心決定：臉層不畫在身體畫布裡】
+每張臉層自己一張畫布，內容置中在自己畫布的正中央。
+引擎把「臉層中心」貼到「該 body 的 face_center + 該層偏移」。
+→ 你不用把眼睛嘴巴擺進身體圖，也就不會擺歪、不會出框。
+
+【二、畫布】
+A. body_*.png     1024 x 1024，RGBA，內部 alpha 一律 255（不可 253/254）
+B. 臉層 *.png     1024 x 1024（若你的生成器固定 1024 就照這個，不用改）
+                  內容 bbox 中心 = 畫布中心 (512,512)，誤差 ±2px
+C. 建議（非必要）：臉層另存 512x512 版，檔案小 4 倍、載入快，規則一樣中心對中心。
+
+【三、身體锚點（三張都已符合，維持不變）】
+地面線       y = 850
+水平中心     x = 512
+身體寬度     760 px（bbox 左右各 132 / 891）
+高度         ball 590 (top 260) / base 408 (top 442) / puddle 270 (top 580)
+光源         左上 45 度，不可中途改方向
+
+【四、臉部定位（引擎計算用，你只要給圖）】
+body         face_center (x,y)    安全框 寬 x 高
+body_ball    (512, 437)           280 x 160
+body_base    (512, 565)           280 x 160
+body_puddle  (512, 680)           280 x 160
+→ 三種 body 共用同一組數值，最嚴格的框是 puddle/base，故統一 280 x 160。
+
+【五、硬性規則：表情不出框】
+1. 任一表情層的可見 bbox 必須 <= 280 x 160 px
+2. 眼睛層整體中心 = face_center + (0, -50)；嘴層 = (0, +45)；腮紅 = (0, -5)
+3. 眼睛「一對」的整體寬度 240 ~ 250 px，兩眼內緣間距 36 ~ 44 px
+4. 嘴巴寬 90 ~ 200 px，高度 <= 110 px
+5. 不可外發光、不可 drop shadow、不可外描邊（會超出 bbox 並在身體上出現方塊感）
+6. 透明區必須乾淨 alpha=0，不要留下 alpha 1~10 的霧邊
+
+【六、風格（照你這次的三張 body 走）】
+線條    卡通厚塗、圓角收邊，禁用純黑 #000000 描邊
+        建議描邊色 #062B4D（深海軍藍），線寬 10~12 px @1024
+眼睛    實心 #031534 深藍，左上白色高光點（約眼寬 1/4）
+        眼型：開口圓潤、下緣略平，不要銳角三角形
+嘴巴    #062B4D 或 #031534，線寬 8~10 px，弧線飽滿
+腮紅    #FF8FA8，alpha 建議 0.40~0.50（引擎再乘），柔邊羽化 8 px
+身體     
+  主色   #74D2F5（中段）、#7BD8FB（上緣亮）
+  亮面   #F4FBFB（高光）
+  暗面   #61C3EF ~ #56CAF7（底部）
+  描邊   深藍，比主色暗 3~4 階
+陰影層   建議獨立 shadow.png（柔邊橢圓，alpha <= 0.25），不要畫進 body
+高光層   若要支援變形動畫，把高光拆成獨立層；否則三張 body 高光位置要完全一致
+
+【七、要交的檔案（共 19 張 + 1 json）】
+body:    body_ball, body_base, body_puddle                        (3)
+eye:     eye_open(成對!), eye_joy, eye_shock, eye_dizzy,
+         eye_blink, eye_sleepy, eye_angry                         (7)
+mouth:   mouth_normal, mouth_smile, mouth_open, mouth_eat,
+         mouth_chew, mouth_drool, mouth_disappointed              (7)
+其他:    blush.png, shadow.png                                     (2)
+設定:    manifest.json
+
+【八、manifest.json 範本】
+{
+  "batch": "2026-12-25_slime_faces_v2",
+  "canvas": [1024, 1024],
+  "ground_anchor": [512, 850],
+  "bodies": {
+    "body_ball":   { "face_center": [512, 437] },
+    "body_base":   { "face_center": [512, 565] },
+    "body_puddle": { "face_center": [512, 680] }
+  },
+  "face_layers": {
+    "eye_open":  { "mode": "pair",   "offset": [0, -50] },
+    "eye_joy":   { "mode": "pair",   "offset": [0, -50] },
+    "eye_shock": { "mode": "pair",   "offset": [0, -50] },
+    "eye_dizzy": { "mode": "pair",   "offset": [0, -50] },
+    "eye_blink": { "mode": "pair",   "offset": [0, -50] },
+    "eye_sleepy":{ "mode": "pair",   "offset": [0, -50] },
+    "eye_angry": { "mode": "pair",   "offset": [0, -50] },
+    "mouth_normal":       { "offset": [0,  45] },
+    "mouth_smile":        { "offset": [0,  45] },
+    "mouth_open":         { "offset": [0,  45] },
+    "mouth_eat":          { "offset": [0,  45] },
+    "mouth_chew":         { "offset": [0,  45] },
+    "mouth_drool":        { "offset": [0,  45] },
+    "mouth_disappointed": { "offset": [0,  45] },
+    "blush": { "mode": "pair", "offset": [0, -5], "alpha": 0.45 }
+  }
+}
+
+【九、這次第一批要修的（沿用已收到檔案）】
+1. eye_open 只有單眼（中心 401.5，偏左 110px）→ 必須改成成對
+2. body 內部 alpha 253 → 補成 255
+3. 缺 mouth_* 全部、blush.png
+4. 臉層畫布 1024 只有 ~2% 有內容 → 可用 512，或維持 1024 但務必中心對齊
+5. 三張 body 高光/陰影各自不同 → 拆層或統一
+
+【十、給我時怎麼放】
+projects/slime_idle/art_inbox/incoming/drop/
+檔名照上面第七點，不要加 (1)、(2)、不要改成中文名。
+整批丟完跟我說，我只看、不動遊戲，等你說開工。
+================================================================
