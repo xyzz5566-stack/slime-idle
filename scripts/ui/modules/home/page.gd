@@ -67,6 +67,10 @@ var _feed_card: Control = null
 ## 中央黃色球球（食物庫存入口）與它的選單。
 var _food_marker: Control = null
 var _food_picker: PanelContainer = null
+## 點窗外關閉用的全螢幕遮罩（有面板開著才顯示）。
+var _backdrop: Button = null
+## 左側泡泡列（抽屜打開時要往右讓開，否則會被 430px 的抽屜蓋住點不到）。
+var _bubble_col: VBoxContainer = null
 const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
 
 
@@ -145,6 +149,7 @@ func _build_fullscreen_body() -> void:
 	btn.pressed.connect(_on_stage_pressed)
 	stage.add_child(btn)
 
+	_build_backdrop(stage)
 	_build_food_marker(stage)
 	# 右側泡泡圈已移除：那 6 個系統本來就在底部導覽上，重複只是擋住角落鍵。
 	# 改成左側一列「本頁被收起來的區塊」入口。
@@ -185,11 +190,15 @@ func _build_left_bubbles(stage: Control) -> void:
 	col.offset_left = 10
 	col.offset_top = -170
 	col.add_theme_constant_override("separation", 10)
+	# 容器本身設 IGNORE：只有裡面那幾顆按鈕吃事件，
+	# 否則整條隱形欄位會蓋住左半邊，點旁邊關不掉抽屜。
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(col)
+	_bubble_col = col
 
+	# 「食物欄」已移除：與中央黃色球球的食物庫存重複（owner 2026-12-25）。
 	var entries := [
 		["⭐", "等級"],
-		["🍱", "食物欄"],
 		["⚡", "突破"],
 		["📖", "教學"],
 		["🧭", "指引"],
@@ -210,6 +219,56 @@ func _build_left_bubbles(stage: Control) -> void:
 
 ## 抽屜：這些區塊本來就是頁面內容，只是全螢幕模式下收起來。
 ## 不重寫內容 —— 直接把原本的 _build_* 產物塞進來，_refresh() 才會照常更新。
+## 點「當前視窗以外」一律關閉（抽屜與食物庫存都適用）。
+## 用一片幾乎透明的全螢幕按鈕當遮罩，比逐層判斷誰吃掉事件可靠：
+## 只要有東西開著，遮罩就墊在它下面、蓋住整個舞台，點哪都收。
+func _build_backdrop(stage: Control) -> void:
+	var bd := Button.new()
+	bd.flat = true
+	bd.focus_mode = Control.FOCUS_NONE
+	bd.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bd.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	bd.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	bd.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	bd.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	bd.visible = false
+	bd.pressed.connect(_close_overlays)
+	stage.add_child(bd)
+	_backdrop = bd
+
+
+func _close_overlays() -> void:
+	_set_drawer_open(false)
+	_close_food_picker()
+
+
+func _set_drawer_open(on: bool) -> void:
+	if _drawer == null:
+		return
+	_drawer.visible = on
+	_refresh_backdrop()
+
+
+func _refresh_backdrop() -> void:
+	if _backdrop == null or not is_instance_valid(_backdrop):
+		return
+	var drawer_open := _drawer != null and is_instance_valid(_drawer) and _drawer.visible
+	var picker_open := _food_picker != null and is_instance_valid(_food_picker)
+	var open := drawer_open or picker_open
+	_backdrop.visible = open
+	# 抽屜寬 430，泡泡在 x=10 會被完全蓋住 —— 點不到就等於「關不掉」。
+	# 打開時把泡泡列推到抽屜右緣外。
+	if _bubble_col != null and is_instance_valid(_bubble_col):
+		_bubble_col.offset_left = 442.0 if drawer_open else 10.0
+	if open:
+		# 遮罩要壓在兩個面板下面，但蓋住舞台與泡泡列。
+		_backdrop.move_to_front()
+		if drawer_open:
+			_drawer.move_to_front()
+		if picker_open:
+			_food_picker.move_to_front()
+
+
 func _build_section_drawer(stage: Control) -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIStyle.panel(Color(0.06, 0.09, 0.14, 0.97), 18))
@@ -249,8 +308,7 @@ func _build_section_drawer(stage: Control) -> void:
 	_add_section(box, _level_card)          # 等級
 	_break_card = _build_breakthrough_card()
 	_add_section(box, _break_card)          # 突破
-	_feed_card = _build_feed_section()
-	_add_section(box, _feed_card)           # 食物欄
+	# 食物欄不放進來：中央黃色球球就是食物入口，兩份是重複的。
 
 
 func _add_section(box: VBoxContainer, node: Control) -> void:
@@ -266,13 +324,13 @@ func _open_section(idx: int) -> void:
 	if _drawer == null:
 		return
 	if _drawer.visible and _drawer_idx == idx:
-		_drawer.visible = false
+		_set_drawer_open(false)
 		return
-	_drawer.visible = true
 	_drawer_idx = idx
+	_set_drawer_open(true)
 	# entries → _sections 的實際索引（指引/徽章/教學...建構順序與泡泡不同）
-	# sections 實際順序：0 指引、1 徽章、2 下一步、3 教學、4 等級、5 突破、6 食物欄
-	var map := [4, 6, 5, 3, 0, 1]
+	# sections 實際順序：0 指引、1 徽章、2 下一步、3 教學、4 等級、5 突破
+	var map := [4, 5, 3, 0, 1]
 	var si: int = int(map[clampi(idx, 0, map.size() - 1)])
 	if si < 0 or si >= _sections.size():
 		return
@@ -285,8 +343,7 @@ func _open_section(idx: int) -> void:
 ## 右下角黃色球球 = 食物庫存。列出目前有的料理，點一道就丟一顆進場。
 func _toggle_food_picker() -> void:
 	if _food_picker != null and is_instance_valid(_food_picker):
-		_food_picker.queue_free()
-		_food_picker = null
+		_close_food_picker()
 		return
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
@@ -305,6 +362,8 @@ func _toggle_food_picker() -> void:
 	_stage.add_child(panel)
 	_food_picker = panel
 
+	_refresh_backdrop()
+
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
@@ -315,7 +374,7 @@ func _toggle_food_picker() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := UIStyle.button("關閉", UIStyle.TEXT_MUTED, UIStyle.TEXT_LIGHT, 20)
-	close.pressed.connect(_toggle_food_picker)
+	close.pressed.connect(_close_food_picker)
 	head.add_child(close)
 
 	if stock.is_empty():
@@ -351,6 +410,13 @@ func _toggle_food_picker() -> void:
 		list.add_child(row)
 
 
+func _close_food_picker() -> void:
+	if _food_picker != null and is_instance_valid(_food_picker):
+		_food_picker.queue_free()
+	_food_picker = null
+	_refresh_backdrop()
+
+
 ## 從庫存丟一顆到場上：真正扣庫存與結算屬性都走 CookingSystem，
 ## 這裡只負責把「食物出現在畫面」演出來。演出順序（先扣再飛）是刻意的，
 ## 避免玩家連點兩下時庫存被扣成負數。
@@ -362,7 +428,7 @@ func _drop_dish_to_field(recipe_id: String, color: Color) -> void:
 	if not bool(report.get("ok", false)):
 		toast(str(report.get("reason", "這道不能餵")), 2.0)
 		return
-	_toggle_food_picker()
+	_close_food_picker()
 	if _slime == null:
 		return
 	var c := _slime.size * _slime.center_ratio
