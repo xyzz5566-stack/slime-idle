@@ -180,11 +180,22 @@ func _draw_food(origin: Vector2, radius: float, squash: float, stretch: float) -
 	var digest := maxf(0.0, _food_t - FOOD_SWALLOW_DELAY) / FOOD_DIGEST_TIME
 	digest = clampf(digest, 0.0, 1.0)
 	var grow := 1.0
+	# 進嘴階段：0.18 秒內從身體下緣「飛」到嘴邊，順便由 0.55 彈到 1.0。
+	# 不跨容器做座標換算 —— 起點與終點都用身體半徑表示，SlimeView 自己算得出來。
+	var fly := Vector2(0.0, radius * 0.30)
 	if _food_t < FOOD_SWALLOW_DELAY:
-		# 進嘴的那 0.18 秒：從 0.55 彈到 1.0，讀成「吞進來」。
-		grow = lerpf(0.55, 1.0, _food_t / FOOD_SWALLOW_DELAY)
+		var k := _food_t / FOOD_SWALLOW_DELAY
+		grow = lerpf(0.55, 1.0, k)
+		var ease_k := 1.0 - pow(1.0 - k, 2.0)
+		fly = Vector2(lerpf(-radius * 0.34, 0.0, ease_k),
+			lerpf(radius * 1.20, radius * 0.30, ease_k))
 	var shrink := 1.0 - digest
-	var food_r := radius * (0.34 if not _burst else 0.46) * grow * shrink * shrink
+	# 一鍵餵食：5 顆從不同方位同時湧入，最後合併成一顆大的吞下。
+	if _burst:
+		_draw_food_burst_blobs(origin, radius, grow, digest)
+		return
+
+	var food_r := radius * 0.34 * grow * shrink * shrink
 	if food_r <= 1.0:
 		return
 
@@ -196,10 +207,60 @@ func _draw_food(origin: Vector2, radius: float, squash: float, stretch: float) -
 	var blob := _with_luma(_food_color, mix_l)
 	# 越消化越沉下去，像被身體吸收而不是浮在表面。
 	var sink := radius * 0.10 * digest
-	var pos := origin + Vector2(0.0, radius * 0.30 + sink)
+	var pos := origin + fly + Vector2(0.0, sink)
 	draw_set_transform(pos, 0.0, Vector2(squash, stretch))
 	draw_circle(Vector2.ZERO, food_r, blob)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 光子碎屑：只在消化後半段出現，環繞食物往外飄。
+	# 用固定相位表而不是亂數，才不會每幀跳動（_draw 每幀都跑）。
+	if digest > 0.45:
+		_draw_food_sparks(origin + fly + Vector2(0.0, sink), food_r, digest, blob)
+
+
+## 一次吞入：5 顆從身體外圍往嘴邊收，收斂時才合成一顆。
+## 角度用固定表，避免每幀亂跳；半徑用 ease 曲線收，讀成「被吸進去」。
+func _draw_food_burst_blobs(origin: Vector2, radius: float, grow: float, digest: float) -> void:
+	var converge := clampf(digest / 0.55, 0.0, 1.0)
+	var ease_k := 1.0 - pow(1.0 - converge, 3.0)
+	var mouth := origin + Vector2(0.0, radius * 0.30)
+	var target_r := radius * 0.16 * (1.0 - converge) + radius * 0.40 * converge
+	target_r *= (1.0 - maxf(0.0, digest - 0.75) / 0.25)
+	if target_r <= 1.0:
+		return
+	var body_l := _luma(body_color)
+	var food_l := _luma(_food_color)
+	var target_l := body_l - 0.22 if body_l > 0.45 else body_l + 0.22
+	var blob := _with_luma(_food_color, lerpf(food_l, target_l, digest * 0.85))
+	# 收斂完成後只剩一顆，避免同時畫 5 顆疊出黑塊。
+	if converge >= 1.0:
+		draw_circle(mouth, target_r, blob)
+		_draw_food_sparks(mouth, target_r, digest, blob)
+		return
+	for i in range(5):
+		var ang := -PI * 0.5 + (float(i) - 2.0) * 0.62
+		var far := Vector2(cos(ang), sin(ang)) * radius * 1.55 * (1.0 - ease_k)
+		var p := mouth + far
+		var r := target_r * 0.62 * grow
+		if r <= 1.0:
+			continue
+		draw_circle(p, r, blob)
+	_draw_food_sparks(mouth, target_r, maxf(digest, 0.5), blob)
+
+
+## 8 顆固定相位的亮點，隨 digest 往外擴散並淡出。
+func _draw_food_sparks(at: Vector2, food_r: float, digest: float, tint: Color) -> void:
+	var t := (digest - 0.45) / 0.55
+	var spread := food_r * (1.1 + 1.6 * t)
+	var alpha := (1.0 - t) * 0.85
+	for i in range(8):
+		var ang := TAU * float(i) / 8.0 + digest * 2.2
+		var rr := spread * (0.75 + 0.25 * float(i % 3))
+		var p := at + Vector2(cos(ang) * rr, sin(ang) * rr * 0.7)
+		var size := food_r * 0.16 * (1.0 - 0.5 * t)
+		if size <= 0.4:
+			continue
+		draw_circle(p, size, Color(tint.r, tint.g, tint.b, alpha))
 
 
 func _luma(c: Color) -> float:

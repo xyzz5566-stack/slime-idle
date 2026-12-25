@@ -33,6 +33,9 @@ var _feed_busy: bool = false
 ## 玩家可關掉的演出開關（老玩家嫌慢）。持久化在 GameManager 的 dev_config 旁。
 var _show_feed_fx: bool = true
 var _feed_fx_box: CheckBox = null
+## 演出開關的持久化位置。刻意獨立成 ui_prefs.cfg，不碰 GameManager 的存檔版本
+## （SAVE_VERSION 升版要處理遷移，為了 UI 偏好不值得）。
+const UI_PREFS_PATH: String = "user://ui_prefs.cfg"
 const FEED_SFX_MIN_GAP: float = 0.06
 var _feed_sfx_cd: float = 0.0
 var _next_card: Control = null
@@ -470,10 +473,12 @@ func _build_feed_section() -> Control:
 
 	_feed_fx_box = CheckBox.new()
 	_feed_fx_box.text = "演出"
-	_feed_fx_box.button_pressed = true
+	_show_feed_fx = _load_feed_fx_pref()
+	_feed_fx_box.button_pressed = _show_feed_fx
 	_feed_fx_box.add_theme_font_size_override("font_size", 22)
 	_feed_fx_box.toggled.connect(func(on: bool) -> void:
 		_show_feed_fx = on
+		_save_feed_fx_pref(on)
 		if not on:
 			_feed_queue.clear()
 			_feed_busy = false
@@ -571,6 +576,20 @@ func _enqueue_feed_fx(report: Dictionary) -> void:
 	var n := clampi(count, 1, 8)
 	for i in range(n):
 		_feed_queue.append(col)
+
+
+func _load_feed_fx_pref() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(UI_PREFS_PATH) != OK:
+		return true
+	return bool(cfg.get_value("feed", "show_fx", true))
+
+
+func _save_feed_fx_pref(on: bool) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(UI_PREFS_PATH)
+	cfg.set_value("feed", "show_fx", on)
+	cfg.save(UI_PREFS_PATH)
 
 
 func _dish_color(recipe_id: String) -> Color:
