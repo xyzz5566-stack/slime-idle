@@ -4,13 +4,14 @@
 
 ## 1. 檔案放哪裡（三條路，任選）
 
-### A. 直接丟進 inbox 資料夾（最推薦，不用解壓縮）
-```
-projects/slime_idle/art_inbox/incoming/
-```
-- PNG / ZIP / PSD / JSON 都可以放，**原始檔名不要改**
+### A. 直接丟進 fix 的 drop 資料夾（最推薦，改用 GitHub 網頁上傳即可）
+開啟（按右上角 Code ▾ 旁邊的 branch 選單確認是 `main`）：
+`art_inbox/incoming/drop/`
+- GitHub 網頁 → Add file → **Upload files** → 把檔案拖進去 → Commit changes
+- 或本機 `projects/slime_idle/art_inbox/incoming/drop/`
+- PNG / ZIP / PSD / JSON 都可以，**原始檔名不要改**
 - 檔名格式：`<部位>_<狀態>.png`，例：`mouth_normal.png`、`body_melt1.png`
-- 一次一批就放同一個子資料夾，例：`art_inbox/incoming/2026-12-25_slime_faces/`
+- 我處理完會搬進 `art_inbox/incoming/drop/_processed/`，你只要往 drop 丟就好，不用自己開資料夾
 - 我會先跑體檢（尺寸/alpha/bbox/錨點/透明度）再回報，**不會先動手改遊戲**
 - 通過的我才會複製到 `art_inbox/approved/<部位>/`，那邊是之後施工的唯一來源
 
@@ -91,7 +92,7 @@ projects/slime_idle/art_inbox/incoming/
 
 ```
 art_inbox/
-  incoming/    ← 你丟這裡，我不會直接拿去用
+  incoming/drop/  ← 你上傳這裡，我不會直接拿去用（處理完搬 _processed/）
   approved/    ← 通過體檢，之後施工只讀這裡
   manifest.json（之後每批可放）
 ```
