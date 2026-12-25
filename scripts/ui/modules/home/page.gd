@@ -37,6 +37,9 @@ var _feed_fx_box: CheckBox = null
 ## （SAVE_VERSION 升版要處理遷移，為了 UI 偏好不值得）。
 const UI_PREFS_PATH: String = "user://ui_prefs.cfg"
 const FEED_SFX_MIN_GAP: float = 0.06
+## 除錯快捷鍵開關。Web 匯出後 OS.is_debug_build() 一律 false，
+## 所以另外開這個常數讓線上版也能測動作。**出正式版前改成 false**。
+const DEBUG_HOTKEYS: bool = true
 var _feed_sfx_cd: float = 0.0
 ## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
 var _poke_ms: int = 0
@@ -1316,13 +1319,12 @@ func _sync_field_later(holder: Control) -> void:
 
 ## 除錯快捷鍵（只在 debug build）：不用等隨機就能一個一個看動作。
 ## 注意：Web（HTML5）匯出後 OS.is_debug_build() 一律回 false，
-## 所以線上版按鍵不會有反應——這是刻意的，正式版不該有除錯入口。
-## 要在瀏覽器裡測單一動作，請用主頁的連點三下（亂跑）與正常餵食流程。
+## 所以額外開了 DEBUG_HOTKEYS 常數讓線上版也能測。
 ##   1 嘴吸　2 觸手　3 撲食　4 爬行　5 亂跑　0 暴風吸入
 ##   F  在隨機位置丟一顆食物（測真正的捕食決策）
 ## 正式版不會進來，所以不必擔心誤觸。
 func _unhandled_input(event: InputEvent) -> void:
-	if not OS.is_debug_build():
+	if not (OS.is_debug_build() or DEBUG_HOTKEYS):
 		return
 	if _slime == null:
 		return
