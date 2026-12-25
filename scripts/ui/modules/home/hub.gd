@@ -56,12 +56,12 @@ func is_fullscreen_home() -> bool:
 
 ## 全螢幕時不畫分頁按鈕列。
 func wants_tab_row() -> bool:
-	return not is_fullscreen_home()
+	return true
 
 
 ## 全螢幕時不畫資源列。
 func wants_resource_bar() -> bool:
-	return not is_fullscreen_home()
+	return true
 
 
 ## 只有「史萊姆」那一頁顯示資源列；能力值／外觀／圖鑑保持乾淨。

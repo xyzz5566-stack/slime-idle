@@ -84,7 +84,7 @@ var _tentacle_aim: Vector2 = Vector2.RIGHT
 var _tentacle_side: float = 1.0
 var _crawl_phase: float = 0.0
 var _crawl_dir: Vector2 = Vector2.RIGHT
-var _crawl_speed: float = 210.0
+var _crawl_speed: float = 460.0
 var _crawl_phase_rate: float = 1.15
 var _crawl_from: Vector2 = Vector2.ZERO
 var _flee_segs: Array[Dictionary] = []
@@ -103,6 +103,8 @@ var _storm_last_count: int = 0
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
+## 嘴巴美術（owner 提供：深藍口腔 + 較亮口底）。沒有檔案時退回不畫嘴。
+var _mouth_tex: Texture2D = null
 ## 11 色身體貼圖（assets/body/body_<key>.png，由 art/out 512 化）。
 ## 造型以貼圖為準，程式只在沒有貼圖時退回多邊形，避免「有圖卻畫成色塊」。
 const BODY_KEYS: Array[String] = ["blue", "cyan", "teal", "green", "lime",
@@ -309,7 +311,7 @@ func _tick_act(delta: float) -> void:
 			var seg: Dictionary = _flee_segs[_flee_i]
 			var dirv: Vector2 = seg["dir"]
 			# 1.6 倍衝刺速度（§4⑤）。
-			_deform_offset += dirv * _crawl_speed * 1.6 * delta
+			_deform_offset += dirv * _crawl_speed * 1.35 * delta
 			var wob := sin(_act_t * 26.0) * 0.06
 			_deform_scale = Vector2(1.0 + wob, 1.0 - wob * 0.8)
 			_lean_dir = -1.0 if dirv.x < 0.0 else 1.0
@@ -505,10 +507,10 @@ func _start_crawl(world_pos: Vector2, food_color: Color) -> void:
 	var stop_at := _body_radius() * (1.0 + ARM_REACH * 1.6)
 	var travel := maxf(0.0, dir.length() - stop_at)
 	_to_pos = _deform_offset + _crawl_dir * travel
-	_crawl_speed = 210.0
+	_crawl_speed = 460.0
 	# 速度不是獨立參數：波紋頻率由位移量反推，位移與相位才不會脫鉤
 	# （規格 §4④ 鐵則，避免滑步）。1px 位移 = 固定弧度。
-	_act_dur = maxf(0.25, travel / _crawl_speed)
+	_act_dur = maxf(0.16, travel / _crawl_speed)
 	var crawl_spd := travel / _act_dur
 	# 相位推進速度 = 位移速度 × 常數 → 慢爬紋慢、衝刺紋快。
 	_crawl_phase_rate = maxf(1.5, crawl_spd * 0.0062)
@@ -1199,54 +1201,38 @@ func _draw_eat_sparks(origin: Vector2, radius: float) -> void:
 ##   3. 下緣外側的果凍濕潤微反光
 ## 口腔基底用 #331f2e，禁用純黑；無舌頭。
 func _draw_mouth(cx: float, cy: float, radius: float, open_amt: float) -> void:
-	# 尺寸上限（owner 規格）：寬 ≤200px、高 ≤160px @ 身體半徑 295px。
-	# 0.33 → 約 195px 寬，留 5px 餘裕給描邊。
-	var w := radius * 0.33
-	var h := lerpf(radius * 0.055, radius * 0.245, clampf(open_amt, 0.0, 1.0))
-	var base := Color("#331f2e")
-
-	if h < radius * 0.075:
-		# 幾乎閉合：收成一條微微笑的小短弧，不縮成單一小點。
-		var arc_r := radius * 0.13
-		draw_arc(Vector2(cx, cy - arc_r * 0.35), arc_r,
-			deg_to_rad(28.0), deg_to_rad(152.0), 14,
-			base.darkened(0.15), maxf(1.5, radius * 0.022), true)
+	# 嘴巴改用美術圖（assets/face/mouth.png，owner 2026-12-25 提供）。
+	# 圖是「張開的口腔」：外圍深藍凹面 + 底部較亮的橢圓（舌／口底）。
+	# 開合不再重畫形狀，而是垂直「裁切」——嘴巴張多大就露出多少，
+	# 這樣每一格都是同一張圖的同一段材質，不會出現「換一個嘴巴」的廉價感。
+	if _mouth_tex == null:
+		_load_mouth_tex()
+	var tex: Texture2D = _mouth_tex
+	if tex == null:
 		return
 
-	# 豆形輪廓（上半壓平、下半撐圓）
-	var pts := PackedVector2Array()
-	var seg := 30
-	for i in range(seg):
-		var a := TAU * float(i) / float(seg)
-		var u := sin(a) * 0.5 + 0.5
-		var p := lerpf(3.2, 2.0, u)
-		var rx := pow(absf(cos(a)), 2.0 / p)
-		var ry := pow(absf(sin(a)), 2.0 / p)
-		pts.append(Vector2(cx + cos(a) * rx * w * 0.5, cy + sin(a) * ry * h * 0.5))
-	draw_colored_polygon(pts, base)
+	# 顯示寬度：沿用規格上限（約身寬 0.33 → 半徑的 0.66）。
+	var w := radius * 0.62
+	var full_h := w * (614.0 / 848.0)          # 美術 bbox 比例 848 x 614
+	var open := clampf(open_amt, 0.0, 1.0)
+	# 閉合時只留最上面那一小段（唇線），全開時露出整張圖。
+	var show := lerpf(0.18, 1.0, open)
+	var vis_h := full_h * show
 
-	# 內凹漸層：上方偏暗、下方微亮（光源左上 45°）
-	var dark := base.darkened(0.30)
-	var lit := base.lightened(0.30)
-	var steps := int(maxf(4.0, h))
-	for i in range(steps):
-		var t := (float(i) + 0.5) / float(steps)
-		var y := cy - h * 0.5 + t * h
-		var half := _bean_half_width(t, w) * 0.92
-		if half < 0.5:
-			continue
-		draw_rect(Rect2(cx - half, y, half * 2.0, maxf(1.0, h / float(steps)) + 0.6),
-			dark.lerp(lit, pow(t, 1.7)))
+	# 以「嘴角」為錨點：上緣固定，往下長——和真實張嘴一樣，上唇不會飄。
+	var top := cy - full_h * 0.5
+	# 來源只取 bbox 上緣開始的 show 比例（不從整張畫布取，否則會帶到大片透明）。
+	var bbox_top := 388.0
+	var bbox_h := 614.0
+	var src := Rect2(203.0, bbox_top, 848.0, bbox_h * show)
+	var dst := Rect2(cx - w * 0.5, top, w, vis_h)
+	draw_texture_rect_region(tex, dst, src, Color(1, 1, 1, 1))
 
-	# 同色系細描邊
-	pts.append(pts[0])
-	draw_polyline(pts, base.darkened(0.45), maxf(1.2, radius * 0.010), true)
 
-	# 下緣外側的濕潤反光
-	var wet := Vector2(cx, cy + h * 0.48)
-	draw_set_transform(wet, 0.0, Vector2(1.0, 0.34))
-	draw_circle(Vector2.ZERO, w * 0.26, Color(1, 1, 1, 0.22))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+func _load_mouth_tex() -> void:
+	var path := "res://assets/face/mouth.png"
+	if ResourceLoader.exists(path):
+		_mouth_tex = load(path)
 
 
 func _draw_headwear(origin: Vector2, radius: float) -> void:

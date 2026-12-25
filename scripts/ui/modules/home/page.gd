@@ -69,8 +69,6 @@ func _build_body() -> void:
 	if FULLSCREEN_HOME:
 		_build_fullscreen_body()
 		return
-	# 一般模式：若上一次停在全螢幕，離開時要把外框還原。
-	_set_chrome_visible(true)
 	var column := content()
 	column.add_theme_constant_override("separation", UIStyle.GAP)
 
@@ -137,7 +135,6 @@ func _build_fullscreen_body() -> void:
 
 	_build_food_marker(stage)
 	_build_bubble_ring(stage)
-	_set_chrome_visible(false)
 
 
 ## 中央的一顆食物（占位美術）：目前用程序畫的金色圓，
@@ -1006,17 +1003,12 @@ func _refresh_tutorial_visibility() -> void:
 ## 這裡等一幀再量位置，否則史萊姆會指在上一頁的舊座標。
 func on_page_shown() -> void:
 	super.on_page_shown()
-	if FULLSCREEN_HOME:
-		_set_chrome_visible(false)
 	_ensure_pointer()
 	_hide_sound_icon()
 	call_deferred("_refresh_pointer")
 
 
 func on_page_hidden() -> void:
-	# 離開主頁要把外框還原，否則其他頁會沒有底部導覽可回。
-	if FULLSCREEN_HOME:
-		_set_chrome_visible(true)
 	if _pointer != null and is_instance_valid(_pointer):
 		_pointer.call("set_target", null)
 	super.on_page_hidden()
