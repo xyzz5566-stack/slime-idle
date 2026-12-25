@@ -820,20 +820,27 @@ func _draw() -> void:
 	_ensure_body_tex()
 	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
 	if tex != null:
-		# 貼圖裡身體寬度 = 畫布 74%，換算成目前 squash/stretch 下的顯示寬高。
-		var body_w := radius * 2.0 * squash / 0.742
-		var body_h := body_w  # 1024 方形畫布，等比
-		var dest := Rect2(origin - Vector2(body_w * 0.5, body_h * 0.5),
-			Vector2(body_w, body_h * (stretch / squash)))
+		# 美術 bbox 在 1024 畫布內是 760 x 590（寬 74.2%、高 57.6%）。
+		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.742 寬。
+		var canvas_w := radius * 2.0 * squash * (1024.0 / 760.0)
+		var canvas_h := canvas_w * (stretch / squash)
+		# 對齊接地線：可見下緣固定在 origin.y + 0.92R（與多邊形底座一致）。
+		var ground_y := origin.y + radius * 0.92 * stretch
+		# 可見下緣在畫布的 849/1024 = 0.829 處。
+		var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * 0.829),
+			Vector2(canvas_w, canvas_h))
 		draw_texture_rect(tex, dest, false, Color(1, 1, 1, 1))
 	else:
 		draw_colored_polygon(pts, body_color)
 
-	# 高光（左上，配合尖頂稍微往上）
-	draw_circle(origin + Vector2(-radius * 0.34, -radius * 0.46), radius * 0.16,
-		Color(1, 1, 1, 0.45))
-	draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
-		Color(1, 1, 1, 0.32))
+
+	# 高光（左上）：只有退回多邊形時才畫；貼圖本身已烤好高光，
+	# 再疊兩顆白圓會變成「貼紙」而不是同一個材質。
+	if tex == null:
+		draw_circle(origin + Vector2(-radius * 0.34, -radius * 0.46), radius * 0.16,
+			Color(1, 1, 1, 0.45))
+		draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
+			Color(1, 1, 1, 0.32))
 
 	if SHOW_FOOD_IN_BODY:
 		_draw_food(origin, radius, squash, stretch)
