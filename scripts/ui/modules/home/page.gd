@@ -71,7 +71,10 @@ var _food_picker: PanelContainer = null
 var _backdrop: Button = null
 ## 左側泡泡列（抽屜打開時要往右讓開，否則會被 430px 的抽屜蓋住點不到）。
 var _bubble_col: VBoxContainer = null
+## 左上角三條浮空資訊（物資／狀態／突破）。owner 2026-12-26 手繪定案。
+var _hud: Control = null
 const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
+const HomeHUDScript := preload("res://scripts/ui/modules/home/home_hud.gd")
 
 
 ## ===== 全螢幕模式（owner 2026-12-25）=====
@@ -151,6 +154,11 @@ func _build_fullscreen_body() -> void:
 
 	_build_backdrop(stage)
 	_build_food_marker(stage)
+	# 左上角三條浮空資訊：透明背景 + 深色描邊字，直接浮在舞臺上。
+	_hud = HomeHUDScript.new() as Control
+	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(_hud)
 	# 右側泡泡圈已移除：那 6 個系統本來就在底部導覽上，重複只是擋住角落鍵。
 	# 改成左側一列「本頁被收起來的區塊」入口。
 	_build_left_bubbles(stage)
@@ -513,6 +521,10 @@ func _set_chrome_visible(on: bool) -> void:
 ## 全螢幕模式：點空白處＝丟一顆食物到那個位置，點到史萊姆＝跳一下／嚇跑。
 ## 不這樣做的話，餵食面板被收起來後就完全沒辦法丟食物了。
 func _on_stage_pressed() -> void:
+	# 物資提示框開著時，點畫面任何地方都先關它（owner 規格：空白處提前關閉）。
+	if _hud != null and bool(_hud.call("has_open_tip")):
+		_hud.call("close_tip")
+		return
 	if _slime == null:
 		return
 	var mouse: Vector2 = _slime.get_global_mouse_position()
@@ -1291,6 +1303,8 @@ func _refresh() -> void:
 	_refresh_feed()
 	_refresh_tutorial_visibility()
 	_refresh_codex_button()
+	if _hud != null:
+		_hud.call("refresh")
 	if _next_card != null and _next_card.has_method("refresh"):
 		_next_card.call("refresh")
 
@@ -1562,7 +1576,7 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
 	# 料理不足的整列可以點：直接跳廚房那道食譜。
-	# 素材（獸肉／皮革）沒有這種捷徑 —— 它們只能打關卡，跳過去也沒東西可按。
+	# 素材（獸肉）沒有這種捷徑 —— 它只能打關卡，跳過去也沒東西可按。
 	var tappable := kind == "dish" and not enough
 	if tappable:
 		line.mouse_filter = Control.MOUSE_FILTER_STOP

@@ -137,8 +137,7 @@
       "tier": "t8h",
       "cost": {
         "crops": 420,
-        "meat": 90,
-        "leather": 30
+        "meat": 90
       },
       "base_gain": {
         "max_hp": 1100,
@@ -227,7 +226,6 @@
       "minutes": 3,
       "cost": {
         "meat": 80,
-        "leather": 30,
         "crops": 100
       },
       "base_gain": {

@@ -606,7 +606,7 @@ func _domain_of(resource_id: String) -> String:
 		"ore": return "mining"
 		"fish": return "fishing"
 		"crops": return "homestead"
-		"meat", "leather": return "battle"
+		"meat": return "battle"
 		_: return "meta"
 
 

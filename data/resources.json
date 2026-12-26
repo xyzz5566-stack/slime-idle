@@ -1,312 +1,301 @@
 {
- "_comment": "資源註冊表：唯一真相。每個資源屬於一個『產地』(domain)，系統只能產出自己 domain 的資源。新增資源只改這裡，程式與 UI 都從此讀取。sell_price = 市集每單位可換的金幣（0 = 不可賣）。",
- "_domain_comment": "battle=戰鬥狩獵（金幣唯一來源，另有肉類與皮革）、mining=礦場、fishing=出海、homestead=農作、cooking=料理（料理）、territory=領地爭奪、meta=系統性特殊貨幣。",
- "resources": [
-  {
-   "id": "gold",
-   "name": "金幣",
-   "short": "金幣",
-   "domain": "battle",
-   "color": "#ffd166",
-   "show_in_bar": true,
-   "_comment": "戰鬥掉落的唯一貨幣來源。其他產物只能在市集賣掉換金幣，離線掛機則靠自動掃蕩戰鬥取得。",
-   "sell_price": 0
-  },
-  {
-   "id": "ore",
-   "name": "礦石",
-   "short": "礦石",
-   "domain": "mining",
-   "color": "#9aa7b4",
-   "show_in_bar": true,
-   "_comment": "只有礦場產出。鍛造、部分建築與配方會消耗；多餘的可在市集賣掉。",
-   "sell_price": 2
-  },
-  {
-   "id": "fish",
-   "name": "魚獲",
-   "short": "魚",
-   "domain": "fishing",
-   "color": "#8fd8e8",
-   "show_in_bar": true,
-   "_comment": "只有出海產出（手動射魚 + 魚網掛機）；多餘的可在市集賣掉。魚價刻意高於礦石，出海才有『賣錢』的動機。",
-   "sell_price": 5
-  },
-  {
-   "id": "crops",
-   "name": "農作物",
-   "short": "農作",
-   "domain": "homestead",
-   "color": "#a8e6cf",
-   "show_in_bar": true,
-   "_comment": "只有家園農地與佃農產出；多餘的可在市集賣掉。",
-   "sell_price": 1
-  },
-  {
-   "id": "meat",
-   "name": "肉類",
-   "short": "肉",
-   "domain": "battle",
-   "color": "#ff8a7a",
-   "show_in_bar": true,
-   "_comment": "只有戰鬥掉落。料理的高階料理會消耗；多餘的可在市集賣掉。",
-   "sell_price": 6
-  },
-  {
-   "id": "leather",
-   "name": "皮革",
-   "short": "皮革",
-   "domain": "battle",
-   "color": "#c98a5b",
-   "show_in_bar": true,
-   "_comment": "只有戰鬥掉落。裝備與建築升級會消耗；多餘的可在市集賣掉。",
-   "sell_price": 8
-  },
-  {
-   "id": "dish",
-   "name": "料理",
-   "short": "料理",
-   "domain": "cooking",
-   "color": "#ffb86b",
-   "show_in_bar": false,
-   "sell_price": 14,
-   "_comment": "料理產出。自動廚房持續生產，可在市集賣成金幣；不佔主資源列以免擠掉區塊資源。"
-  },
-  {
-   "id": "war_token",
-   "name": "戰令",
-   "short": "戰令",
-   "domain": "battle",
-   "color": "#ff9e6b",
-   "show_in_bar": true,
-   "sell_price": 0,
-   "_comment": "戰鬥專屬資源（手動通關與離線掃蕩都會給）。唯一用途是進攻領地；不可賣、不可購買。"
-  },
-  {
-   "id": "honor",
-   "name": "領地榮譽",
-   "short": "榮譽",
-   "domain": "territory",
-   "color": "#b892ff",
-   "show_in_bar": true,
-   "_comment": "只有領地爭奪產出；季末依排名結算。屬於戰功，不可賣成金幣。",
-   "sell_price": 0
-  },
-  {
-   "id": "heart_coins",
-   "name": "愛心幣",
-   "short": "愛心",
-   "domain": "meta",
-   "color": "#ff9ec4",
-   "show_in_bar": true,
-   "_comment": "特殊貨幣：離線雙倍領取、外觀解鎖。不列入任何系統的常態產出，也不可賣。",
-   "sell_price": 0
-  },
-  {
-   "id": "monster_essence",
-   "name": "魔物精華",
-   "short": "魔物精華",
-   "domain": "battle",
-   "color": "#b892ff",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/monster_essence.png"
-  },
-  {
-   "id": "crown_shard",
-   "name": "史萊姆王冠碎片",
-   "short": "史萊姆王冠碎片",
-   "domain": "battle",
-   "color": "#ffd166",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/crown_shard.png"
-  },
-  {
-   "id": "deep_fish_oil",
-   "name": "深海魚油",
-   "short": "深海魚油",
-   "domain": "fishing",
-   "color": "#8fd8e8",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/deep_fish_oil.png"
-  },
-  {
-   "id": "golden_scale",
-   "name": "黃金魚鱗",
-   "short": "黃金魚鱗",
-   "domain": "fishing",
-   "color": "#ffd166",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/golden_scale.png"
-  },
-  {
-   "id": "fish_king_scale",
-   "name": "魚王鱗片",
-   "short": "魚王鱗片",
-   "domain": "fishing",
-   "color": "#7ee0ff",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "魚王專屬掉落：只在釣獲魚王時額外 +1，用於出海面板的魚王鱗片專屬兌換（外觀／高階素材），不可賣、不可換愛心幣。",
-   "icon": "res://assets/icons/rare/deep_fish_oil.png"
-  },
-  {
-   "id": "salt_crystal",
-   "name": "鹽晶",
-   "short": "鹽晶",
-   "domain": "mining",
-   "color": "#e6f0f7",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/salt_crystal.png"
-  },
-  {
-   "id": "magma_core",
-   "name": "火成岩核心",
-   "short": "火成岩核心",
-   "domain": "mining",
-   "color": "#ff8a7a",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/magma_core.png"
-  },
-  {
-   "id": "mutant_fruit",
-   "name": "變異黃金果實",
-   "short": "變異黃金果實",
-   "domain": "homestead",
-   "color": "#ffb86b",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/mutant_fruit.png"
-  },
-  {
-   "id": "herb_leaf",
-   "name": "香草葉",
-   "short": "香草葉",
-   "domain": "homestead",
-   "color": "#a8e6cf",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
-   "icon": "res://assets/icons/rare/herb_leaf.png"
-  },
-  {
-   "id": "mutation_essence",
-   "name": "變異精華",
-   "short": "精華",
-   "domain": "homestead",
-   "color": "#c79bff",
-   "show_in_bar": true,
-   "sell_price": 0,
-   "_comment": "只有家園變異收成產出。連續加速會讓地力衰減，連帶減少精華產量。"
-  },
-  {
-   "id": "seed_wheat",
-   "name": "小麥種子",
-   "short": "小麥種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_carrot",
-   "name": "胡蘿蔔種子",
-   "short": "胡蘿蔔種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_berry",
-   "name": "莓果種子",
-   "short": "莓果種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_pumpkin",
-   "name": "南瓜種子",
-   "short": "南瓜種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_golden_melon",
-   "name": "黃金瓜種子",
-   "short": "黃金瓜種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_starfruit",
-   "name": "星星果種子",
-   "short": "星星果種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_moonflower",
-   "name": "月光花種子",
-   "short": "月光花種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "seed_world_tree_fruit",
-   "name": "世界樹之果種子",
-   "short": "世界樹之果種",
-   "domain": "homestead",
-   "color": "#c8e6b0",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
-  },
-  {
-   "id": "speed_ticket",
-   "name": "加速券",
-   "short": "加速券",
-   "domain": "meta",
-   "color": "#8fd8e8",
-   "show_in_bar": false,
-   "sell_price": 0,
-   "_comment": "神秘寶箱產出。取得時立即把進行中的料理與農作各推進 10 分鐘（自動生效，不需手動使用）。"
+  "_comment": "資源註冊表：唯一真相。每個資源屬於一個『產地』(domain)，系統只能產出自己 domain 的資源。新增資源只改這裡，程式與 UI 都從此讀取。sell_price = 市集每單位可換的金幣（0 = 不可賣）。",
+  "_domain_comment": "battle=戰鬥狩獵（金幣唯一來源，另有肉類）、mining=礦場、fishing=出海、homestead=農作、cooking=料理（料理）、territory=領地爭奪、meta=系統性特殊貨幣。",
+  "resources": [
+    {
+      "id": "gold",
+      "name": "金幣",
+      "short": "金幣",
+      "domain": "battle",
+      "color": "#ffd166",
+      "show_in_bar": true,
+      "_comment": "戰鬥掉落的唯一貨幣來源。其他產物只能在市集賣掉換金幣，離線掛機則靠自動掃蕩戰鬥取得。",
+      "sell_price": 0
+    },
+    {
+      "id": "ore",
+      "name": "礦石",
+      "short": "礦石",
+      "domain": "mining",
+      "color": "#9aa7b4",
+      "show_in_bar": true,
+      "_comment": "只有礦場產出。鍛造、部分建築與配方會消耗；多餘的可在市集賣掉。",
+      "sell_price": 2
+    },
+    {
+      "id": "fish",
+      "name": "魚獲",
+      "short": "魚",
+      "domain": "fishing",
+      "color": "#8fd8e8",
+      "show_in_bar": true,
+      "_comment": "只有出海產出（手動射魚 + 魚網掛機）；多餘的可在市集賣掉。魚價刻意高於礦石，出海才有『賣錢』的動機。",
+      "sell_price": 5
+    },
+    {
+      "id": "crops",
+      "name": "農作物",
+      "short": "農作",
+      "domain": "homestead",
+      "color": "#a8e6cf",
+      "show_in_bar": true,
+      "_comment": "只有家園農地與佃農產出；多餘的可在市集賣掉。",
+      "sell_price": 1
+    },
+    {
+      "id": "meat",
+      "name": "肉類",
+      "short": "肉",
+      "domain": "battle",
+      "color": "#ff8a7a",
+      "show_in_bar": true,
+      "_comment": "只有戰鬥掉落。料理的高階料理會消耗；多餘的可在市集賣掉。",
+      "sell_price": 6
+    },
+    {
+      "id": "dish",
+      "name": "料理",
+      "short": "料理",
+      "domain": "cooking",
+      "color": "#ffb86b",
+      "show_in_bar": false,
+      "sell_price": 14,
+      "_comment": "料理產出。自動廚房持續生產，可在市集賣成金幣；不佔主資源列以免擠掉區塊資源。"
+    },
+    {
+      "id": "war_token",
+      "name": "戰令",
+      "short": "戰令",
+      "domain": "battle",
+      "color": "#ff9e6b",
+      "show_in_bar": true,
+      "sell_price": 0,
+      "_comment": "戰鬥專屬資源（手動通關與離線掃蕩都會給）。唯一用途是進攻領地；不可賣、不可購買。"
+    },
+    {
+      "id": "honor",
+      "name": "領地榮譽",
+      "short": "榮譽",
+      "domain": "territory",
+      "color": "#b892ff",
+      "show_in_bar": true,
+      "_comment": "只有領地爭奪產出；季末依排名結算。屬於戰功，不可賣成金幣。",
+      "sell_price": 0
+    },
+    {
+      "id": "heart_coins",
+      "name": "愛心幣",
+      "short": "愛心",
+      "domain": "meta",
+      "color": "#ff9ec4",
+      "show_in_bar": true,
+      "_comment": "特殊貨幣：離線雙倍領取、外觀解鎖。不列入任何系統的常態產出，也不可賣。",
+      "sell_price": 0
+    },
+    {
+      "id": "monster_essence",
+      "name": "魔物精華",
+      "short": "魔物精華",
+      "domain": "battle",
+      "color": "#b892ff",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/monster_essence.png"
+    },
+    {
+      "id": "crown_shard",
+      "name": "史萊姆王冠碎片",
+      "short": "史萊姆王冠碎片",
+      "domain": "battle",
+      "color": "#ffd166",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/crown_shard.png"
+    },
+    {
+      "id": "deep_fish_oil",
+      "name": "深海魚油",
+      "short": "深海魚油",
+      "domain": "fishing",
+      "color": "#8fd8e8",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/deep_fish_oil.png"
+    },
+    {
+      "id": "golden_scale",
+      "name": "黃金魚鱗",
+      "short": "黃金魚鱗",
+      "domain": "fishing",
+      "color": "#ffd166",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/golden_scale.png"
+    },
+    {
+      "id": "fish_king_scale",
+      "name": "魚王鱗片",
+      "short": "魚王鱗片",
+      "domain": "fishing",
+      "color": "#7ee0ff",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "魚王專屬掉落：只在釣獲魚王時額外 +1，用於出海面板的魚王鱗片專屬兌換（外觀／高階素材），不可賣、不可換愛心幣。",
+      "icon": "res://assets/icons/rare/deep_fish_oil.png"
+    },
+    {
+      "id": "salt_crystal",
+      "name": "鹽晶",
+      "short": "鹽晶",
+      "domain": "mining",
+      "color": "#e6f0f7",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/salt_crystal.png"
+    },
+    {
+      "id": "magma_core",
+      "name": "火成岩核心",
+      "short": "火成岩核心",
+      "domain": "mining",
+      "color": "#ff8a7a",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/magma_core.png"
+    },
+    {
+      "id": "mutant_fruit",
+      "name": "變異黃金果實",
+      "short": "變異黃金果實",
+      "domain": "homestead",
+      "color": "#ffb86b",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/mutant_fruit.png"
+    },
+    {
+      "id": "herb_leaf",
+      "name": "香草葉",
+      "short": "香草葉",
+      "domain": "homestead",
+      "color": "#a8e6cf",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "跨系統稀有掉落物：只由對應玩法機率掉落，用於作物／配方升級與突破。不顯示在資源列、不可賣。",
+      "icon": "res://assets/icons/rare/herb_leaf.png"
+    },
+    {
+      "id": "mutation_essence",
+      "name": "變異精華",
+      "short": "精華",
+      "domain": "homestead",
+      "color": "#c79bff",
+      "show_in_bar": true,
+      "sell_price": 0,
+      "_comment": "只有家園變異收成產出。連續加速會讓地力衰減，連帶減少精華產量。"
+    },
+    {
+      "id": "seed_wheat",
+      "name": "小麥種子",
+      "short": "小麥種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_carrot",
+      "name": "胡蘿蔔種子",
+      "short": "胡蘿蔔種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_berry",
+      "name": "莓果種子",
+      "short": "莓果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_pumpkin",
+      "name": "南瓜種子",
+      "short": "南瓜種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_golden_melon",
+      "name": "黃金瓜種子",
+      "short": "黃金瓜種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_starfruit",
+      "name": "星星果種子",
+      "short": "星星果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_moonflower",
+      "name": "月光花種子",
+      "short": "月光花種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "seed_world_tree_fruit",
+      "name": "世界樹之果種子",
+      "short": "世界樹之果種",
+      "domain": "homestead",
+      "color": "#c8e6b0",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "作物種子：戰鬥掉落／種子商店購買。種植時優先消耗，不足才用金幣。"
+    },
+    {
+      "id": "speed_ticket",
+      "name": "加速券",
+      "short": "加速券",
+      "domain": "meta",
+      "color": "#8fd8e8",
+      "show_in_bar": false,
+      "sell_price": 0,
+      "_comment": "神秘寶箱產出。取得時立即把進行中的料理與農作各推進 10 分鐘（自動生效，不需手動使用）。"
+    }
+  ],
+  "legacy_map": {
+    "_comment": "舊存檔欄位遷移：stage_drops 已廢除，全部併入肉類（皮革已於 2026-12-26 移除）。",
+    "stage_drops": {
+      "meat": 1.0
+    }
   }
- ],
- "legacy_map": {
-  "_comment": "舊存檔欄位遷移：stage_drops 已廢除，依此比例拆成戰鬥資源。",
-  "stage_drops": {
-   "meat": 0.6,
-   "leather": 0.4
-  }
- }
 }

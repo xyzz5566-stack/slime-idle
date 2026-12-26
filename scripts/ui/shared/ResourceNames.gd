@@ -18,7 +18,6 @@ const FALLBACK_FULL: Dictionary = {
 	"fish": "魚獲",
 	"crops": "農作物",
 	"meat": "肉類",
-	"leather": "皮革",
 	"honor": "領地榮譽",
 	"heart_coins": "愛心幣",
 }
@@ -29,7 +28,6 @@ const FALLBACK_SHORT: Dictionary = {
 	"fish": "魚",
 	"crops": "農作",
 	"meat": "肉",
-	"leather": "皮革",
 	"honor": "榮譽",
 	"heart_coins": "愛心",
 }
@@ -87,7 +85,7 @@ static func bar_ids() -> Array[String]:
 	return all_ids()
 
 
-## 某個 domain 的資源（例：battle → meat, leather）。
+## 某個 domain 的資源（例：battle → meat）。
 static func ids_in_domain(domain: String) -> Array[String]:
 	var db := _db()
 	if db != null:
@@ -97,6 +95,6 @@ static func ids_in_domain(domain: String) -> Array[String]:
 		return out
 	var out: Array[String] = []
 	for key: String in FALLBACK_FULL.keys():
-		if key in ["meat", "leather"] and domain == "battle":
+		if key == "meat" and domain == "battle":
 			out.append(key)
 	return out

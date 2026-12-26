@@ -31,7 +31,6 @@
     "battle": [
       "gold",
       "meat",
-      "leather",
       "war_token",
       "monster_essence",
       "crown_shard",
@@ -91,13 +90,6 @@
       "id": "meat",
       "name": "肉類",
       "short": "肉",
-      "domain": "battle",
-      "show_in_bar": true
-    },
-    {
-      "id": "leather",
-      "name": "皮革",
-      "short": "皮革",
       "domain": "battle",
       "show_in_bar": true
     },

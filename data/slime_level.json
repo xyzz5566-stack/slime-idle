@@ -15,8 +15,7 @@
       "level": 5,
       "kind": "minor",
       "require": {
-        "meat": 12,
-        "leather": 4
+        "meat": 12
       },
       "reward": {
         "max_hp": 12,
@@ -27,8 +26,7 @@
       "level": 10,
       "kind": "major",
       "require": {
-        "meat": 40,
-        "leather": 15
+        "meat": 40
       },
       "dish": {
         "id": "recipe_slime_jelly",
@@ -43,8 +41,7 @@
       "level": 15,
       "kind": "minor",
       "require": {
-        "meat": 70,
-        "leather": 28
+        "meat": 70
       },
       "reward": {
         "max_hp": 30,
@@ -55,8 +52,7 @@
       "level": 20,
       "kind": "major",
       "require": {
-        "meat": 120,
-        "leather": 50
+        "meat": 120
       },
       "dish": {
         "id": "recipe_berry_stew",
@@ -72,8 +68,7 @@
       "level": 25,
       "kind": "minor",
       "require": {
-        "meat": 200,
-        "leather": 80
+        "meat": 200
       },
       "reward": {
         "max_hp": 65,
@@ -84,8 +79,7 @@
       "level": 30,
       "kind": "major",
       "require": {
-        "meat": 300,
-        "leather": 120
+        "meat": 300
       },
       "dish": {
         "id": "recipe_iron_cookie",
@@ -101,8 +95,7 @@
       "level": 35,
       "kind": "minor",
       "require": {
-        "meat": 480,
-        "leather": 190
+        "meat": 480
       },
       "reward": {
         "max_hp": 120,
@@ -113,8 +106,7 @@
       "level": 40,
       "kind": "major",
       "require": {
-        "meat": 700,
-        "leather": 280
+        "meat": 700
       },
       "dish": {
         "id": "recipe_honey_toast",
@@ -131,8 +123,7 @@
       "level": 45,
       "kind": "minor",
       "require": {
-        "meat": 1000,
-        "leather": 400
+        "meat": 1000
       },
       "reward": {
         "max_hp": 200,
@@ -143,8 +134,7 @@
       "level": 50,
       "kind": "major",
       "require": {
-        "meat": 1500,
-        "leather": 600
+        "meat": 1500
       },
       "dish": {
         "id": "recipe_deep_sea_soup",
@@ -160,8 +150,7 @@
       "level": 55,
       "kind": "minor",
       "require": {
-        "meat": 2200,
-        "leather": 900
+        "meat": 2200
       },
       "reward": {
         "max_hp": 320,

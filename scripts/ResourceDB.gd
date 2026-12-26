@@ -121,7 +121,6 @@ func _fallback_list() -> Array:
 		{"id": "fish", "name": "魚獲", "short": "魚", "domain": "fishing"},
 		{"id": "crops", "name": "農作物", "short": "農作", "domain": "homestead"},
 		{"id": "meat", "name": "肉類", "short": "肉", "domain": "battle"},
-		{"id": "leather", "name": "皮革", "short": "皮革", "domain": "battle"},
 		{"id": "honor", "name": "領地榮譽", "short": "榮譽", "domain": "territory"},
 		{"id": "heart_coins", "name": "愛心幣", "short": "愛心", "domain": "meta"},
 	]
@@ -198,7 +197,7 @@ func bar_ids() -> Array[String]:
 	return out
 
 
-## 某個 domain 底下的資源（例：battle → [meat, leather]）。
+## 某個 domain 底下的資源（例：battle → [meat]）。
 func ids_in_domain(domain: String) -> Array[String]:
 	var value: Variant = by_domain.get(domain, [])
 	if typeof(value) != TYPE_ARRAY:
@@ -247,7 +246,7 @@ func filter_for(system_id: String, gains: Dictionary) -> Dictionary:
 	return out
 
 
-## 舊存檔遷移：stage_drops → meat/leather。
+## 舊存檔遷移：stage_drops → meat。
 func migrate_legacy(inventory: Dictionary) -> Dictionary:
 	var out := inventory.duplicate(true)
 	for old_key: Variant in legacy_map.keys():

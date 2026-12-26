@@ -2253,7 +2253,7 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 		_gm.call("mark_dirty")
 		return {"ok": true, "discovered": true, "recipe_id": matched_id}
 
-	# 全為基礎產區素材（農作／魚／礦／肉／皮革）且未命中：改抽對應基礎料理，
+	# 全為基礎產區素材（農作／魚／礦／肉）且未命中：改抽對應基礎料理，
 	# 額外再吃 0.5 倍素材（合計 1.5 倍），且不加熟練度。
 	var category_counts: Dictionary = {}
 	var is_all_basic := true
@@ -2291,7 +2291,7 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 	research_fail_streak += 1
 	var pity_triggered := research_fail_streak >= RESEARCH_PITY_MAX
 	var refunded: Dictionary = {}
-	var basic_keys := ["crops", "fish", "ore", "meat", "leather", "gold"]
+	var basic_keys := ["crops", "fish", "ore", "meat", "gold"]
 	for k: Variant in amounts.keys():
 		var key := str(k)
 		var amt := int(amounts[k])
@@ -2326,7 +2326,7 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 	}
 
 
-## 基礎產區分類：把資源 domain 收斂成 農作／魚／礦／肉／皮革；非基礎素材回傳空字串。
+## 基礎產區分類：把資源 domain 收斂成 農作／魚／礦／肉；非基礎素材回傳空字串。
 const BASIC_CATEGORY_BY_DOMAIN: Dictionary = {
 	"homestead": "crops",
 	"fishing": "fish",
@@ -2337,7 +2337,7 @@ const BASIC_CATEGORY_BY_DOMAIN: Dictionary = {
 func _basic_category_of(item_id: String) -> String:
 	if item_id.is_empty():
 		return ""
-	if item_id == "meat" or item_id == "leather":
+	if item_id == "meat":
 		return item_id
 	var db := get_node_or_null("/root/ResourceDB")
 	if db == null:

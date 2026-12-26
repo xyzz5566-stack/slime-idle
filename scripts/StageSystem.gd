@@ -438,7 +438,7 @@ func _reward_source(key: String) -> String:
 ## 回傳 {ok, stage_id, drops, first_clear, progress}。
 ## bonus_mult：每日首勝加成。只放大「已擲出的掉落量」，
 ## 不參與 rolls_multiplier（那個變數還被拿來判斷是不是掃蕩）。
-## loot_mult：戰鬥素材（肉類／皮革／種子）的額外倍率，由職業被動提供。
+## loot_mult：戰鬥素材（肉類／種子）的額外倍率，由職業被動提供。
 ## 刻意不含金幣——金幣是戰鬥唯一的產幣來源，讓職業直接放大金幣
 ## 等於繞過經濟設計（owner 只要求素材掉落率）。
 func complete_stage(
@@ -460,7 +460,7 @@ func complete_stage(
 				continue
 			drops[key] = int(round(float(int(drops[key])) * loot_mult))
 
-	# 發放掉落資源。戰鬥只掉金幣與狩獵素材（肉類／皮革），
+	# 發放掉落資源。戰鬥只掉金幣與狩獵素材（肉類），
 	# 其他資源由各自的區塊產出——add_resource_from 會擋掉越界的掉寶。
 	for key: Variant in drops.keys():
 		var amount := int(_number(drops, key, 0.0))

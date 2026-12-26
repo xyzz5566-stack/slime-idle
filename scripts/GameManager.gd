@@ -71,7 +71,6 @@ const DEFAULT_INVENTORY: Dictionary = {
 	"fish": 0,
 	"crops": 0,
 	"meat": 0,
-	"leather": 0,
 	"honor": 0,
 	"heart_coins": 0,
 }
@@ -123,7 +122,6 @@ const DEFAULT_OFFLINE_RATES: Dictionary = {
 	"fish": 0.1,
 	"crops": 0.15,
 	"meat": 0.03,
-	"leather": 0.02,
 	"honor": 0.0,
 	"heart_coins": 0.0,
 }
@@ -800,7 +798,7 @@ func calculate_offline_bundle(elapsed_seconds: float) -> Dictionary:
 
 	# 戰鬥：金幣的唯一來源。離線時玩家不在，改成「自動掃蕩目前打得贏的最高關卡」，
 	# 用的是一般戰鬥掉落表（can_challenge／resolve_battle 的規則完全一致），
-	# 只是不扣入場費、不計「今日手動出戰」，這樣離線才有金幣、肉與皮革。
+	# 只是不扣入場費、不計「今日手動出戰」，這樣離線才有金幣與肉。
 	var battle_gain := _offline_battle_yield(effective)
 	if not battle_gain.is_empty():
 		by_system["battle"] = battle_gain
@@ -1911,7 +1909,7 @@ func _apply_save_data(data: Dictionary) -> void:
 	var inventory_data: Variant = data.get("inventory", {})
 	if typeof(inventory_data) == TYPE_DICTIONARY:
 		var inventory_dict: Dictionary = inventory_data
-		# 舊存檔遷移（例如 stage_drops → meat/leather）在這裡做，
+		# 舊存檔遷移（例如 stage_drops → meat）在這裡做，
 		# 之後才逐 key 套用，才不會讓已廢除的 key 留在背包裡。
 		var db := _resource_db()
 		if db != null and db.has_method("migrate_legacy"):

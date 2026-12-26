@@ -120,17 +120,6 @@
           "currency": "gold",
           "price": 400,
           "status": "live"
-        },
-        {
-          "id": "leather_bundle",
-          "name": "皮革 ×30",
-          "desc": "小節點突破素材",
-          "grant": {
-            "leather": 30
-          },
-          "currency": "gold",
-          "price": 480,
-          "status": "live"
         }
       ]
     },

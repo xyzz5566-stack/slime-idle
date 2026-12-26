@@ -302,7 +302,7 @@
       "passive": {
         "id": "treasure_sense",
         "name": "尋寶直覺",
-        "desc": "戰鬥素材（肉類、皮革、種子）掉落率 +15%；農莊、礦場、漁場產出效率 +10%。",
+        "desc": "戰鬥素材（肉類、種子）掉落率 +15%；農莊、礦場、漁場產出效率 +10%。",
         "battle_material_percent": 0.15,
         "backfield_percent": 0.1
       },

@@ -11,7 +11,7 @@ extends PanelContainer
 ## 一律訂閱 GameManager.inventory_changed，不在本地快取數值。
 ##
 ## 資源清單改由 ResourceDB（data/resources.json）提供：
-## 以前這裡寫死 6 個 key，新增肉類／皮革／榮譽就得改三個檔案。
+## 以前這裡寫死 6 個 key，新增肉類／榮譽就得改三個檔案。
 ## ============================================================================
 
 ## 資源為 0 時是否仍顯示。預設顯示：玩家要看得見「哪一項是 0」才知道
@@ -152,7 +152,7 @@ func _update_columns() -> void:
 
 func _visible_keys() -> Array[String]:
 	if _db == null:
-		return ["gold", "ore", "fish", "crops", "meat", "leather", "honor", "heart_coins"]
+		return ["gold", "ore", "fish", "crops", "meat", "honor", "heart_coins"]
 	var all: Array[String] = []
 	for id: String in _db.call("bar_ids") as Array:
 		if domains.is_empty() or domains.has(str(_db.call("domain_of", id))):
@@ -177,7 +177,7 @@ func _short_name(key: String) -> String:
 		return str(_db.call("short_name", key))
 	var fallback := {
 		"gold": "金幣", "ore": "礦石", "fish": "魚", "crops": "農作",
-		"meat": "肉", "leather": "皮革", "honor": "榮譽", "heart_coins": "愛心",
+		"meat": "肉", "honor": "榮譽", "heart_coins": "愛心",
 	}
 	return str(fallback.get(key, key))
 

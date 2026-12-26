@@ -59,9 +59,10 @@ func wants_tab_row() -> bool:
 	return true
 
 
-## 全螢幕時不畫資源列。
+## 全螢幕時不畫「深色面板資源列」：左上角改由 HomeHUD 的透明浮空三條代替
+## （owner 2026-12-26 手繪定案）。其他頁面各自的外框不受影響。
 func wants_resource_bar() -> bool:
-	return true
+	return false
 
 
 ## 只有「史萊姆」那一頁顯示資源列；能力值／外觀／圖鑑保持乾淨。
