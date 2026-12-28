@@ -80,6 +80,10 @@ jobs:
             build/web/index.html
           grep -a -q "index-${SHA}.wasm" build/web/index.html
           ls -la build/web
+          # 保險：仍被舊快取 HTML 指到的無版本檔名也要存在，否則舊頁 fetch 直接 404 卡在 wasm-instantiate。
+          cp "build/web/index-${SHA}.pck" build/web/index.pck
+          cp "build/web/index-${SHA}.wasm" build/web/index.wasm
+          ls -la build/web
 
       - name: Verify build is not stale
         run: |
@@ -88,6 +92,9 @@ jobs:
           test -s build/web/index-*.pck
           test -s build/web/index-*.wasm
           grep -a -q "轉職" build/web/index-*.pck
+          # 防快取 meta 必須真的進到匯出的 shell，否則舊頁會繼續指向已刪除的 wasm 檔名。
+          grep -a -q 'http-equiv="cache-control"' build/web/index.html
+          grep -a -q 'http-equiv="pragma"' build/web/index.html
 
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4
