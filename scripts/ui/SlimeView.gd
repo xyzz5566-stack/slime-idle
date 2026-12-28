@@ -709,9 +709,15 @@ const STAGE_MIN_W: float = 480.0
 const STAGE_MIN_H: float = 300.0
 
 
+## 目前這一帧是否鋪了暖色舞台底（淺底需要更重的接地陰影才讀得出立體感）。
+var _stage_light: bool = false
+
+
 func _draw_stage_bg(sz: Vector2) -> void:
+	_stage_light = false
 	if not stage_enabled or sz.x < STAGE_MIN_W or sz.y < STAGE_MIN_H:
 		return
+	_stage_light = true
 	draw_rect(Rect2(Vector2.ZERO, sz), STAGE_BG, true)
 	# 細點陣：固定 44px 間距，螢幕小就自動減量，不做逐點分支外的額外配置。
 	var step := STAGE_DOT_STEP
@@ -1314,7 +1320,10 @@ func _draw() -> void:
 	# 就會沿著下緣出現一條深色帶（看起來像黑色塗層）。
 	# 依高度縮放：越高影子越小越淡（claw.js renderSlime 的 0.56／0.64 係數）。
 	var shadow_scale := 1.0 - air_k * 0.56
-	var shadow_alpha := 0.24 * (1.0 - air_k * 0.64)
+	# 淺暖底（舞台）上 0.24 會糊掉，乘 1.45 才看得出「貼地」；
+	# 深色卡片底維持原值，不动既有手感。
+	var shadow_boost := 1.45 if _stage_light else 1.0
+	var shadow_alpha := clampf(0.24 * (1.0 - air_k * 0.64) * shadow_boost, 0.0, 0.55)
 	var shadow_w := radius * 1.42 * squash * shadow_scale
 	# 陰影留在「地面平面」，不可跟著 heightZ / air_lift 飛起來。
 	# 原版畫在 0.96R，身體底緣 0.92R → 只看得到影子最下緣一小條，
@@ -1327,7 +1336,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 接觸暗部：貼著底緣一小圈，把「落地」寫死；離地時自動消失。
 	if air_k < 0.9:
-		var contact_a := 0.30 * (1.0 - air_k)
+		var contact_a := clampf(0.30 * (1.0 - air_k) * shadow_boost, 0.0, 0.55)
 		draw_set_transform(Vector2(origin.x, contact_y), 0.0, Vector2(1.0, 0.18))
 		draw_circle(Vector2.ZERO, radius * 0.80 * squash, Color(0.02, 0.09, 0.19, contact_a))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
