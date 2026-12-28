@@ -167,6 +167,7 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
 	set_process(true)
 	_build_quick_bar()
+	_fit_quick_bar()
 
 
 ## ===== 互動層：點擊空處丟食物 + 底部快捷餌料列 =====
@@ -192,6 +193,9 @@ func _build_quick_bar() -> void:
 	bar.offset_right = 150.0
 	bar.offset_top = -QUICK_BAR_H - 6.0
 	bar.offset_bottom = -6.0
+	# 底部留安全邊距：避免壓到底部六格面板，也讓窄機身（<520px）不出界。
+	bar.offset_bottom = -SAFE_BOTTOM
+	bar.offset_top = -QUICK_BAR_H - SAFE_BOTTOM
 	for item: Dictionary in QUICK_FOODS:
 		var b := _quick_button(str(item["label"]))
 		var col: Color = item["col"]
@@ -202,6 +206,21 @@ func _build_quick_bar() -> void:
 	bar.add_child(rnd)
 	add_child(bar)
 	_quick_bar = bar
+
+
+## 快捷列與底部安全區：寬度隨機身收斂，避免蓋住底部面板或被切掉。
+const SAFE_BOTTOM: float = 18.0
+const QUICK_BAR_MAX_W: float = 300.0
+
+
+func _fit_quick_bar() -> void:
+	if _quick_bar == null:
+		return
+	var w := minf(QUICK_BAR_MAX_W, maxf(180.0, size.x - 48.0))
+	_quick_bar.offset_left = -w * 0.5
+	_quick_bar.offset_right = w * 0.5
+	_quick_bar.offset_bottom = -SAFE_BOTTOM
+	_quick_bar.offset_top = -QUICK_BAR_H - SAFE_BOTTOM
 
 
 func _quick_button(label: String) -> Button:
@@ -228,16 +247,22 @@ func _quick_button(label: String) -> Button:
 func _spawn_food_random(col: Color) -> void:
 	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 	var r := _body_radius()
+	# 落點禁區：甜點不可生在快捷列／底部安全區上，否則一丟就被面板蓋住。
+	var floor_y := size.y - (QUICK_BAR_H + SAFE_BOTTOM + 8.0)
 	for _i in range(8):
 		var a := randf() * TAU
 		var p := body + Vector2(cos(a), sin(a)) * randf_range(r * 1.8, r * 3.0)
 		var lo := Vector2(r * 0.5, r * 0.5)
-		var hi := size - lo
+		var hi := Vector2(size.x - lo.x, floor_y)
 		if p.x < lo.x or p.y < lo.y or p.x > hi.x or p.y > hi.y:
 			continue
 		drop_food(p, col, 1)
 		return
-	drop_food(size * 0.5 + Vector2(r * 2.0, 0.0), col, 1)
+	# 全部落點都不合法時，改丟身體正上方（永遠在面板之外）。
+	var fallback := Vector2(size.x * 0.5, maxf(r, floor_y * 0.5))
+	if fallback.distance_to(body) < r * 1.4:
+		fallback.y = maxf(r * 0.6, floor_y * 0.35)
+	drop_food(fallback, col, 1)
 
 
 func _spawn_food_scatter() -> void:
@@ -255,10 +280,21 @@ func _input(event: InputEvent) -> void:
 		return
 	if _quick_bar != null and _quick_bar.get_rect().has_point(local):
 		return
+	# 只在「本控制項真正拿到這一下點擊」時才丟食物。
+	# 分頁切換／面板覆蓋時史萊姆可能仍收到 input，靠 visible 與焦點判斷擋掉，
+	# 避免切分頁後誤投食物。
+	if not is_visible_in_tree():
+		return
 	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 	if local.distance_to(body) < _body_radius() * 1.3:
 		return
 	drop_food(local, QUICK_FOODS[randi() % QUICK_FOODS.size()]["col"], 1)
+
+
+## 尺寸變動時把快捷列重新貼齊底部（轉向、視窗縮放、平板/手機）。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_fit_quick_bar()
 
 
 func _process(delta: float) -> void:
