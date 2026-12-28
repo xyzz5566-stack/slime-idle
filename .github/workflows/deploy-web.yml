@@ -63,13 +63,31 @@ jobs:
           cp .github/web/nojekyll build/web/.nojekyll
           ls -la build/web
 
+      - name: Version asset filenames (cache-bust)
+        run: |
+          set -euo pipefail
+          # GitHub Pages 對 index.pck / index.wasm 只給 10 分鐘快取，檔名又永遠一樣。
+          # 玩家在部署途中或剛部署完開頁，瀏覽器／CDN 會拿到「舊的 pck + 新的 wasm」，
+          # 引擎在 wasm-instantiate 階段等 run dependencies 就永遠卡住（紅字迴圈）。
+          # 解法：把兩個大檔改成帶 commit 版本的檔名，URL 一旦變動就不可能吃到舊快取。
+          SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
+          mv build/web/index.pck "build/web/index-${SHA}.pck"
+          mv build/web/index.wasm "build/web/index-${SHA}.wasm"
+          sed -i \
+            -e "s|\"executable\":\"index\"|\"executable\":\"index-${SHA}\"|" \
+            -e "s|\"index\.pck\"|\"index-${SHA}.pck\"|g" \
+            -e "s|\"index\.wasm\"|\"index-${SHA}.wasm\"|g" \
+            build/web/index.html
+          grep -a -q "index-${SHA}.wasm" build/web/index.html
+          ls -la build/web
+
       - name: Verify build is not stale
         run: |
           set -euo pipefail
           test -s build/web/index.html
-          test -s build/web/index.pck
-          test -s build/web/index.wasm
-          grep -a -q "轉職" build/web/index.pck
+          test -s build/web/index-*.pck
+          test -s build/web/index-*.wasm
+          grep -a -q "轉職" build/web/index-*.pck
 
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4
