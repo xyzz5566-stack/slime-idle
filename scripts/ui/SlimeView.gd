@@ -813,32 +813,13 @@ func _draw() -> void:
 			sy *= 0.92
 		pts.append(origin + Vector2(sx, sy))
 
-	# 觸手畫在身體「下面」：靜止時整條不畫；伸出時根部用漸層收掉，
-	# 因為身體是半透明的，只靠 z 序會透出來（規格 §2.3 選項 C）。
-	if _tentacle_k > 0.01:
-		_draw_tentacle(origin, radius)
-
-	# 有 11 色貼圖就畫貼圖（造型以美術為準），否則退回多邊形。
-	_ensure_body_tex()
-	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
-	if tex != null:
-		# 美術 bbox 在 1024 畫布內是 760 x 590（寬 74.2%、高 57.6%）。
-		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.742 寬。
-		var canvas_w := radius * 2.0 * squash * (1024.0 / 760.0)
-		var canvas_h := canvas_w * (stretch / squash)
-		# 對齊接地線：可見下緣固定在 origin.y + 0.92R（與多邊形底座一致）。
-		var ground_y := origin.y + radius * 0.92 * stretch
-		# 可見下緣在畫布的 849/1024 = 0.829 處。
-		var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * 0.829),
-			Vector2(canvas_w, canvas_h))
-		draw_texture_rect(tex, dest, false, Color(1, 1, 1, 1))
-	else:
-		draw_colored_polygon(pts, body_color)
-
+	# 合併填色（方案 A-1）：本體輪廓 ∪ 觸手膠囊 → fillet 圓角 → 整塊只填一次。
+	# 取消外描邊（owner 定案：無框、alpha 1.0 實心輪廓、不用淡出霧邊）。
+	var used_tex := _draw_composite(origin, radius, squash, stretch, pts)
 
 	# 高光（左上）：只有退回多邊形時才畫；貼圖本身已烤好高光，
 	# 再疊兩顆白圓會變成「貼紙」而不是同一個材質。
-	if tex == null:
+	if not used_tex:
 		draw_circle(origin + Vector2(-radius * 0.34, -radius * 0.46), radius * 0.16,
 			Color(1, 1, 1, 0.45))
 		draw_circle(origin + Vector2(-radius * 0.12, -radius * 0.62), radius * 0.065,
@@ -852,51 +833,192 @@ func _draw() -> void:
 	_draw_headwear(origin, radius)
 
 
-## 觸手（規格 §2.3）：3 節，根部在身體內部並以漸層收掉，
-## 因此靜止時看不到、伸出時像從膠體裡「長」出來。
-## _tentacle_aim 是相對 origin 的目標點，越遠伸越長（上限 1.2 身寬）。
-func _draw_tentacle(origin: Vector2, radius: float) -> void:
-	var k := clampf(_tentacle_k, 0.0, 1.0)
-	if k <= 0.01:
+## ===== 方案 A-1：幾何聯集 + fillet，先合併填色、不加任何描邊 =====
+## owner 2026-12-28 定案：取消 #062B4D 硬外框，靠實心輪廓（alpha 1.0）
+## 與貼圖／漸層本身的明暗表現立體感；禁用淡出霧邊。
+## 觸手不再自帶 stroke／圓頭／根部 alpha 淡出 —— 那三者就是接縫來源。
+const FILLET_RATIO: float = 0.10
+
+## 取聯集／偏移後面積最大的一塊（觸手可能讓結果變成多個 poly）。
+func _largest_poly(polys: Array) -> PackedVector2Array:
+	var best := PackedVector2Array()
+	var best_a := -1.0
+	for p: PackedVector2Array in polys:
+		if p.size() < 3:
+			continue
+		var a := _poly_area(p)
+		if a > best_a:
+			best_a = a
+			best = p
+	return best
+
+
+func _poly_area(p: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in range(p.size()):
+		var a := p[i]
+		var b := p[(i + 1) % p.size()]
+		s += a.x * b.y - b.x * a.y
+	return absf(s) * 0.5
+
+
+## 身體空間的顏色函數：觸手與本體共用同一組色階，交界才不會有第二種色。
+## 色值是 body_blue.png 的實測值（中心 #44B7EB、邊緣 #62CAF7）+ 左上高光。
+func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
+	var c_hi := Color("#f4fbfb")
+	var c_mid := Color("#44b7eb")
+	var c_rim := Color("#62caf7")
+	var rel := p - origin
+	var d := rel.length() / maxf(1.0, radius)
+	var c := c_mid.lerp(c_rim, clampf((d - 0.55) / 0.55, 0.0, 1.0))
+	# 左上高光：離高光中心越近越白（與貼圖烤好的高光同位置）。
+	var hl := Vector2(-radius * 0.34, -radius * 0.46)
+	var hd := (rel - hl).length() / maxf(1.0, radius * 0.62)
+	return c.lerp(c_hi, clampf(1.0 - hd, 0.0, 1.0) * 0.85)
+
+
+## 用身體空間漸層填一個多邊形（零 shader）。
+## 凹多邊形必須先三角化，否則 draw_polygon 會畫出扇形破圖。
+func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
+	if poly.size() < 3:
 		return
+	var idx := Geometry2D.triangulate_polygon(poly)
+	if idx.size() >= 3:
+		var tri := PackedVector2Array()
+		var cols := PackedColorArray()
+		for i in idx:
+			var v := poly[i]
+			tri.append(v)
+			cols.append(_body_space_color(v, origin, radius))
+		draw_polygon(tri, cols)
+		return
+	draw_colored_polygon(poly, _body_space_color(poly[0], origin, radius))
+
+
+## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
+func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
+	var k := clampf(_tentacle_k, 0.0, 1.0)
 	var w := radius * 2.0
 	var aim := _tentacle_aim - origin
 	if aim.length() < 1.0:
-		aim = Vector2(_tentacle_side, 0.0) * w
+		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
+		aim = Vector2(s, 0.0) * w
 	var max_len := w * ARM_REACH
 	var dir := aim.normalized()
 	var reach := clampf(aim.length(), 0.0, max_len) * k
-	# 根部起點往身體內部縮（0.42 → 0.18），漸層才有足夠距離淡出，
-	# 不然貼在輪廓上的那一段會直接露出「一條帶子」。
-	var root := origin + Vector2(_tentacle_side * radius * 0.18, radius * 0.20)
+	# 根部往身體內部縮到 0.30R：整段埋在身體裡，聯集後不會露出「一條帶子」。
+	var root := origin + Vector2(_tentacle_side * radius * 0.30, radius * 0.24)
 	var tip := root + dir * reach
-	# 中段往外鼓，才不會是一條直棍（水草感）。
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
 	var thick := radius * 0.085
-	# 用身體色略亮、不加暗邊：暗邊貼到身體側面會被讀成「一圈黑色塗層」。
-	var col := body_color.lerp(Color(1, 1, 1, 1), 0.12)
-
-	# 根部漸層：由 alpha 0 長到 1，抵銷「半透明身體會透出觸手」的問題。
-	var segs := 18
+	var segs := 20
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
 	var prev := root
-	for i in range(1, segs + 1):
+	for i in range(segs + 1):
 		var u := float(i) / float(segs)
 		var p := _quad_bezier(root, mid, tip, u)
-		var a := clampf((u - 0.12) / 0.45, 0.0, 1.0)
-		var wdt := thick * (1.0 - 0.45 * u)
-		draw_line(prev, p, Color(col.r, col.g, col.b, a), wdt * 2.0, true)
+		var nx := Vector2(-(p - prev).y, (p - prev).x)
+		if nx.length() < 0.001:
+			nx = Vector2(-dir.y, dir.x)
+		nx = nx.normalized()
+		# 根部加粗（1.45 → 1.0）：離開身體那一段自然鼓成 fillet，不是插上去的管子。
+		var base := lerpf(1.45, 1.0, clampf(u / 0.35, 0.0, 1.0))
+		var hw := thick * base * (1.0 - 0.22 * u)
+		left.append(p + nx * hw)
+		right.append(p - nx * hw)
 		prev = p
-	# 末端抓握：小圓頭，抓握段放大 1.15 倍。
-	var grip := 1.0
-	if k > 0.40 and k < 0.62:
-		grip = 1.15
-	draw_circle(tip, thick * 1.25 * grip, col)
-	# 高光：只在觸手「離開身體之後」才出現，否則貼在身體上的亮線會變成接縫。
-	var hl_a := clampf((k - 0.35) / 0.4, 0.0, 1.0) * 0.28
-	if hl_a > 0.01:
-		draw_line(root.lerp(mid, 0.45) + Vector2(-thick * 0.25, -thick * 0.25),
-			mid.lerp(tip, 0.6) + Vector2(-thick * 0.2, -thick * 0.2),
-			Color(1, 1, 1, hl_a), thick * 0.5, true)
+	right.reverse()
+	var poly := left
+	# 末端圓頭：沿 tip 補半圈，聯集後才不會是「被切斷的平口」。
+	var cap_dir := (tip - _quad_bezier(root, mid, tip, 0.94))
+	if cap_dir.length() < 0.001:
+		cap_dir = dir
+	var ca := cap_dir.angle()
+	var tip_r := thick * 0.60
+	for i in range(1, 9):
+		var aa := ca - PI * 0.5 + PI * float(i) / 9.0
+		poly.append(tip + Vector2(cos(aa), sin(aa)) * tip_r)
+	poly.append_array(right)
+	return poly
+
+
+## 貼圖可見輪廓的近似多邊形（略縮 2%，確保整塊被貼圖蓋住）。
+## 依美術 bbox：可見寬 = 2R、可見高 = 760:590、下緣在 origin.y + 0.92R。
+func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: float) -> PackedVector2Array:
+	var rx := radius * squash * 0.98
+	var vis_h := radius * 2.0 * (590.0 / 760.0) * stretch
+	var bottom := origin.y + radius * 0.92 * stretch
+	var cy := bottom - vis_h * 0.5
+	var ry := vis_h * 0.485
+	var pts := PackedVector2Array()
+	var segs := 40
+	for i in range(segs):
+		var a := TAU * float(i) / float(segs)
+		var sy := sin(a)
+		# 下半部壓平（坐在地上），上半部維持圓拱。
+		var y := cy + sy * ry * (1.0 if sy < 0.0 else 0.42)
+		pts.append(Vector2(origin.x + cos(a) * rx, y))
+	return pts
+
+
+## 合併填色（方案 A-1，零 shader、零描邊）。
+## 貼圖路線：把「貼圖輪廓 ∪ 觸手膠囊」聯集後 fillet，先填一次身體空間漸層，
+## 再讓貼圖蓋在上面 → 只有伸出身體的部分與交界 fillet 可見，
+## 兩側取到同一個顏色函數，因此不會有第二種色階或接縫。
+## 回傳 true 表示本體用了貼圖（高光已烤在圖裡，不要再疊白圓）。
+func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: float,
+		body_pts: PackedVector2Array) -> bool:
+	_ensure_body_tex()
+	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
+	var has_tent := _tentacle_k > 0.01 and body_pts.size() >= 3
+
+	if tex != null:
+		var cover := _tex_cover_poly(origin, radius, squash, stretch)
+		if has_tent:
+			var cap := _tentacle_capsule(origin, radius)
+			if cap.size() >= 3:
+				var shape := _largest_poly(Geometry2D.merge_polygons(cover, cap))
+				# fillet：先內縮 r 再外擴 r → 凹角變半徑 r 的圓角（凸角不動）。
+				var r := radius * FILLET_RATIO
+				var shrunk := Geometry2D.offset_polygon(shape, -r, Geometry2D.JOIN_ROUND)
+				var grown := Geometry2D.offset_polygon(_largest_poly(shrunk), r, Geometry2D.JOIN_ROUND)
+				var filleted := _largest_poly(grown)
+				if filleted.size() >= 3:
+					shape = filleted
+				_fill_gradient(shape, origin, radius)
+		# 美術 bbox 在 1024 畫布內是 760 x 590（寬 74.2%、高 57.6%）。
+		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.742 寬。
+		var canvas_w := radius * 2.0 * squash * (1024.0 / 760.0)
+		var canvas_h := canvas_w * (stretch / squash)
+		# 對齊接地線：可見下緣固定在 origin.y + 0.92R（與多邊形底座一致）。
+		var ground_y := origin.y + radius * 0.92 * stretch
+		# 可見下緣在畫布的 849/1024 = 0.829 處。
+		var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * 0.829),
+			Vector2(canvas_w, canvas_h))
+		draw_texture_rect(tex, dest, false, Color(1, 1, 1, 1))
+		return true
+
+	# 多邊形路線（沒有貼圖時）：整塊 union 做 fillet 後填一次，無描邊。
+	var shape2 := body_pts
+	if has_tent:
+		var cap2 := _tentacle_capsule(origin, radius)
+		if cap2.size() >= 3:
+			shape2 = _largest_poly(Geometry2D.merge_polygons(body_pts, cap2))
+			var r2 := radius * FILLET_RATIO
+			var s2 := Geometry2D.offset_polygon(shape2, -r2, Geometry2D.JOIN_ROUND)
+			var g2 := Geometry2D.offset_polygon(_largest_poly(s2), r2, Geometry2D.JOIN_ROUND)
+			var f2 := _largest_poly(g2)
+			if f2.size() >= 3:
+				shape2 = f2
+	_fill_gradient(shape2, origin, radius)
+	return false
+
+
+## 舊版逐段觸手繪製（stroke + 圓頭 + 根部 alpha 淡出）已由 _draw_composite 取代。
+## 保留簽名為空實作，避免外部／除錯流程呼叫時出錯。
+func _draw_tentacle(_origin: Vector2, _radius: float) -> void:
+	pass
 
 
 ## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
