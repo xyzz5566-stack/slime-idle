@@ -107,6 +107,8 @@ var _pending_stun: float = 0.0
 var _stun_left: float = 0.0
 var _recover_t: float = 0.0
 var _hit_flash: float = 0.0
+## 撞牆撞擊環（claw.js spawnImpactRing 對應）。
+var _impact_rings: Array[Dictionary] = []
 var _drag_samples: Array = []
 var _dragging: bool = false
 var _drag_press_pos: Vector2 = Vector2.ZERO
@@ -383,6 +385,7 @@ func _tick_physics(delta: float) -> void:
 	_digest_lock = maxf(0.0, _digest_lock - delta)
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
 	_recover_t = maxf(0.0, _recover_t - delta)
+	_tick_impact_rings(delta)
 
 	if _dragging:
 		return
@@ -414,24 +417,26 @@ func _tick_physics(delta: float) -> void:
 		_vx = absf(_vx) * WALL_REST
 		_vy *= 0.96
 		_vz *= 0.96
-		_on_wall_hit(imp)
+		_on_wall_hit(imp, Vector2(minx, _ground.y - _height_z))
 	elif _ground.x >= maxx:
 		var imp2 := absf(_vx)
 		_ground.x = maxx
 		_vx = -absf(_vx) * WALL_REST
 		_vy *= 0.96
 		_vz *= 0.96
-		_on_wall_hit(imp2)
+		_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
 
 	# 上下邊界
 	if _ground.y <= miny:
 		_ground.y = miny
 		_vy = absf(_vy) * WALL_REST
 		_deform_scale = Vector2(1.2, 0.82)
+		_spawn_impact_ring(Vector2(_ground.x, miny - _height_z), Color("#30A4E4"), 46.0)
 	elif _ground.y >= maxy:
 		_ground.y = maxy
 		_vy = -absf(_vy) * WALL_REST
 		_deform_scale = Vector2(1.2, 0.82)
+		_spawn_impact_ring(Vector2(_ground.x, maxy - _height_z), Color("#30A4E4"), 46.0)
 
 	# 落地：彈跳 + 慣性 ±10° 偏折
 	if _height_z <= 0.0:
@@ -451,25 +456,35 @@ func _tick_physics(delta: float) -> void:
 				_vy *= 0.92
 			var sq := minf(0.42, absf(_vz) / 1400.0)
 			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
+			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
+			_spawn_impact_ring(Vector2(_ground.x, _ground.y), Color("#288DCD"), 52.0)
 		else:
 			_vz = 0.0
+			# 地面摩擦只在「貼地且無再彈」時生效（claw.js 相同分支）。
+			var f0 := pow(0.08, delta)
+			_vx *= f0
+			_vy *= f0
 
-	# 地面摩擦 + 停止判定
+	# 停止判定（摩擦已在落地分支處理，與 claw.js 一致）
 	var planar := Vector2(_vx, _vy).length()
 	var on_ground := _height_z <= 2.0 and absf(_vz) < 85.0
-	if on_ground:
-		var f := pow(0.08, delta)
-		_vx *= f
-		_vy *= f
 
-	if on_ground and _pending_stun > 0.0 and planar < EARLY_DIZZY_SPEED:
+	# bouncing：落地滑行低於門檻就「提前暈眩」（claw.js earlyDizzySpeed）。
+	if _stun_left <= 0.0 and on_ground and _pending_stun > 0.0 and planar < EARLY_DIZZY_SPEED:
 		_stun_left = minf(MAX_STUN, _pending_stun)
 		_pending_stun = 0.0
 		_air_mode = true
-	elif on_ground and planar < 30.0:
+	elif _stun_left <= 0.0 and on_ground and planar < 30.0:
 		_end_air()
 
 	if _stun_left > 0.0:
+		# stunned：貼地滑行收尾（claw.js：planar < 12 直接歸零），
+		# 不再走上面的 _end_air，暈眩中不重置物理狀態。
+		if on_ground and planar < 12.0:
+			_vx = 0.0
+			_vy = 0.0
+			_height_z = 0.0
+			_vz = 0.0
 		_stun_left = maxf(0.0, _stun_left - delta)
 		if _stun_left <= 0.0:
 			_recover_t = 0.42
@@ -482,15 +497,52 @@ func _tick_physics(delta: float) -> void:
 
 
 ## 牆面撞擊：輕/重累計暈眩秒數（上限 1.3s）。
-func _on_wall_hit(impact: float) -> void:
+## 撞牆：累計暈眩秒數 + 撞擊環（claw.js handleWallHit 對應）。
+## 環半徑 min(96, 42 + impact*0.04)，顏色依輕/重門檻分級。
+func _on_wall_hit(impact: float, at: Vector2) -> void:
 	_wall_count += 1
 	_hit_flash = 1.0
 	var sq := minf(0.45, impact / 2200.0 + 0.16)
 	_deform_scale = Vector2(1.0 - sq * 0.85, 1.0 + sq)
+	var ring_col := Color("#2f95d2")
 	if impact >= HEAVY_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + HEAVY_STUN_ADD)
+		ring_col = Color("#f43f5e")
 	elif impact >= LIGHT_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + LIGHT_STUN_ADD)
+		ring_col = Color("#f59e0b")
+	_spawn_impact_ring(at, ring_col, minf(96.0, 42.0 + impact * 0.04))
+
+
+## 撞擊環（claw.js spawnImpactRing）：短暫擴散後淡出。
+func _spawn_impact_ring(at: Vector2, col: Color, ring_r: float) -> void:
+	_impact_rings.append({"at": at, "col": col, "r": ring_r, "t": 0.0, "life": 0.34})
+
+
+func _tick_impact_rings(delta: float) -> void:
+	if _impact_rings.is_empty():
+		return
+	for i in range(_impact_rings.size() - 1, -1, -1):
+		var ring: Dictionary = _impact_rings[i]
+		ring["t"] = float(ring["t"]) + delta
+		if float(ring["t"]) >= float(ring["life"]):
+			_impact_rings.remove_at(i)
+		else:
+			_impact_rings[i] = ring
+
+
+func _draw_impact_rings() -> void:
+	# 撞擊環位置記在物理空間（_phys_bounds 的座標系，0 = 身體中心基準），
+	# 換回 _draw 的區域座標要加上控制項內的中心點。
+	var s := get_size()
+	var local_center := Vector2(s.x * center_ratio.x, s.y * center_ratio.y)
+	for ring in _impact_rings:
+		var u := clampf(float(ring["t"]) / float(ring["life"]), 0.0, 1.0)
+		var col: Color = ring["col"]
+		var rr := float(ring["r"]) * (0.55 + 0.45 * u)
+		var at: Vector2 = local_center + (ring["at"] as Vector2)
+		draw_arc(at, rr, 0.0, TAU, 32,
+			Color(col.r, col.g, col.b, 0.75 * (1.0 - u)), maxf(1.5, 3.0 * (1.0 - u)))
 
 
 func _phys_bounds() -> Rect2:
@@ -1061,13 +1113,14 @@ func _draw() -> void:
 	var contact_y := center.y + radius * 0.92 * stretch + _deform_offset.y
 	var shadow_y := contact_y + radius * 0.01
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
-	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0.06, 0.18, 0.13, shadow_alpha))
+	# 深藍陰影（定案色票配套）：不用原本偏綠的 (0.06,0.18,0.13)。
+	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0.03, 0.13, 0.26, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 接觸暗部：貼著底緣一小圈，把「落地」寫死；離地時自動消失。
 	if air_k < 0.9:
 		var contact_a := 0.30 * (1.0 - air_k)
 		draw_set_transform(Vector2(origin.x, contact_y), 0.0, Vector2(1.0, 0.18))
-		draw_circle(Vector2.ZERO, radius * 0.80 * squash, Color(0.04, 0.13, 0.10, contact_a))
+		draw_circle(Vector2.ZERO, radius * 0.80 * squash, Color(0.02, 0.09, 0.19, contact_a))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 身體：底部圓潤、上方略尖的果凍形
@@ -1104,6 +1157,7 @@ func _draw() -> void:
 
 	if SHOW_FOOD_IN_BODY:
 		_draw_food(origin, radius, squash, stretch)
+	_draw_impact_rings()
 	_draw_drops(radius)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
@@ -1144,17 +1198,23 @@ func _poly_area(p: PackedVector2Array) -> float:
 ## 身體空間的顏色函數：觸手與本體共用同一組色階，交界才不會有第二種色。
 ## 色值是 body_blue.png 的實測值（中心 #44B7EB、邊緣 #62CAF7）+ 左上高光。
 func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
-	var c_hi := Color("#f4fbfb")
-	var c_mid := Color("#44b7eb")
-	var c_rim := Color("#62caf7")
-	## 去描邊後貼圖最外緣的實測色（body_blue.png 邊緣剖面 #288DCD）。
-	## 觸手膠囊與 fillet 都吃這個函數，最外緣必須跟貼圖邊緣同色，
-	## 否則伸出處會浮出「第二種藍」＝玩家看到的接縫。
-	var c_edge := Color("#2f95d2")
+	## 定案藍色色票（owner 2026-12-28 驗收）：#288DCD → #30A4E4 → #62CAF7。
+	## 外緣再收一層深藍（#0E4E7C），做玻璃球的厚度感；不用綠色系。
+	var c_hi := Color("#e8f8ff")
+	var c_light := Color("#62CAF7")
+	var c_mid := Color("#30A4E4")
+	var c_edge := Color("#288DCD")
+	var c_deep := Color("#0E4E7C")
 	var rel := p - origin
 	var d := rel.length() / maxf(1.0, radius)
-	var c := c_mid.lerp(c_rim, clampf((d - 0.55) / 0.40, 0.0, 1.0))
-	c = c.lerp(c_edge, clampf((d - 0.84) / 0.17, 0.0, 1.0))
+	# 由內（亮）到外（深）：0.55 之後轉中藍，0.86 之後轉定案邊緣藍。
+	var c := c_light.lerp(c_mid, clampf((d - 0.45) / 0.40, 0.0, 1.0))
+	c = c.lerp(c_edge, clampf((d - 0.86) / 0.12, 0.0, 1.0))
+	# 最外緣極窄一段深藍：沒有 stroke，靠顏色收邊（無硬邊）。
+	c = c.lerp(c_deep, clampf((d - 0.97) / 0.08, 0.0, 1.0) * 0.9)
+	# 底部焦散反光：玻璃球下緣被地面反打回來的淡藍白光。
+	var caustic := clampf((rel.y / maxf(1.0, radius) - 0.30) / 0.55, 0.0, 1.0)
+	c = c.lerp(Color("#cdf2ff"), caustic * 0.28)
 	# 左上高光：離高光中心越近越白（與貼圖烤好的高光同位置）。
 	var hl := Vector2(-radius * 0.34, -radius * 0.46)
 	var hd := (rel - hl).length() / maxf(1.0, radius * 0.62)
@@ -1211,8 +1271,11 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	var max_len := w * ARM_REACH
 	var dir := aim.normalized()
 	var reach := clampf(aim.length(), 0.0, max_len) * k
-	# 根部往身體內部縮到 0.26R：整段埋在身體裡，聯集後不會露出「一條帶子」。
-	var root := origin + Vector2(_tentacle_side * radius * 0.26, radius * 0.22)
+	# claw.js drawTentacles：觸手起點在「身體外緣」而不是中心，
+	# 沿目標方向取橢圓邊緣（寬 0.78R、高 0.56R）。留 0.72/0.52 讓根部
+	# 仍略埋在身體內，聯集後的 fillet 才咬得住、不會浮出接縫。
+	var edge_dir := aim.normalized() if aim.length() > 1.0 else Vector2(_tentacle_side, 0.0)
+	var root := origin + Vector2(edge_dir.x * radius * 0.72, edge_dir.y * radius * 0.52)
 	var tip := root + dir * reach
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
 	var thick := radius * 0.085
