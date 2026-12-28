@@ -181,7 +181,7 @@ var _press_body: bool = false
 
 
 func _body_local_center() -> Vector2:
-	return Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	return Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 
 
 func _input(event: InputEvent) -> void:
@@ -334,7 +334,7 @@ func _tick_drops(delta: float) -> void:
 
 ## 暴風吸入：吸光 2.5W 內全部食物（owner 選 A：一次吸完，不留尾巴）。
 func _do_storm() -> void:
-	var body_c := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	var body_c := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 	var limit := _body_radius() * 2.0 * STORM_REACH
 	var keep: Array[Dictionary] = []
 	var any := false
@@ -650,7 +650,7 @@ func _spawn_storm_bubbles(food_color: Color, count: int, power: float) -> void:
 	var r := _body_radius()
 	if r <= 0.0:
 		r = minf(size.x, size.y) * 0.30 * body_scale
-	var base := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	var base := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 	for i in range(count):
 		var a := TAU * float(i) / float(maxi(1, count)) + randf_range(-0.3, 0.3)
 		var dist := r * randf_range(0.30, 0.85)
@@ -710,6 +710,19 @@ var stage_enabled: bool = true
 const STAGE_BODY_ZOOM: float = 0.40
 
 
+## 舞台中心與底部安全邊距：本體上移，底邊離六格面板留白。
+const STAGE_CENTER_Y: float = 0.42
+const STAGE_BOTTOM_PAD: float = 92.0
+## 本體上那張固定大笑嘴已移除（owner 2026-12-28）；眼睛／腮紅／高光／暈眩表情保留。
+const SHOW_MOUTH_NORMAL: bool = false
+
+
+func _center_y() -> float:
+	if _stage_zoom() != 1.0:
+		return size.y * STAGE_CENTER_Y
+	return _center_y()
+
+
 func _stage_zoom() -> float:
 	if size.x >= STAGE_MIN_W and size.y >= STAGE_MIN_H:
 		return STAGE_BODY_ZOOM
@@ -762,14 +775,17 @@ func _draw_impact_rings() -> void:
 
 ## 物理座標原點（全域）。_phys_bounds 與撞擊環換算共用同一基準。
 func _phys_base() -> Vector2:
-	return global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+	return global_position + Vector2(size.x * center_ratio.x, _center_y())
 
 
 func _phys_bounds() -> Rect2:
 	var rect := _field if _field_ready else get_viewport_rect()
 	var base := _phys_base()
 	var r := _body_radius()
-	return Rect2(rect.position + Vector2(r, r) - base, rect.size - Vector2(r, r) * 2.0)
+	# 舞台模式下底邊再多留 STAGE_BOTTOM_PAD，活動範圍不會壓到下方六格面板。
+	var pad_bottom := STAGE_BOTTOM_PAD if _stage_zoom() != 1.0 else 0.0
+	return Rect2(rect.position + Vector2(r, r) - base,
+		rect.size - Vector2(r * 2.0, r * 2.0 + pad_bottom))
 
 
 func _clamp_ground() -> void:
@@ -906,7 +922,7 @@ func set_field(rect: Rect2) -> void:
 
 
 func _body_center() -> Vector2:
-	return global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	return global_position + Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 
 
 func _body_radius() -> float:
@@ -1065,7 +1081,7 @@ func _clamp_offset() -> void:
 	if not _field_ready:
 		rect = get_viewport_rect()
 	# 位移是相對 Control 原點，先把允許範圍換到同樣的相對座標。
-	var base := global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+	var base := global_position + Vector2(size.x * center_ratio.x, _center_y())
 	var lo := rect.position + Vector2(r, r) - base
 	var hi := rect.position + rect.size - Vector2(r, r) - base
 	var before := _deform_offset
@@ -1126,7 +1142,7 @@ func drop_count() -> int:
 func _pick_drop() -> int:
 	if _drops.is_empty():
 		return -1
-	var body_c := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	var body_c := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 	var best := -1
 	var best_score := -1e9
 	var max_d := 1.0
@@ -1300,7 +1316,7 @@ func _draw() -> void:
 	# 不碰 page 的 HUD／分頁／底部面板，也不引入綠系色票。
 	_draw_stage_bg(size)
 
-	var center := Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+	var center := Vector2(size.x * center_ratio.x, _center_y())
 	var zoom := _stage_zoom()
 	var base_radius := minf(size.x, size.y) * 0.30 * body_scale * zoom
 	if base_radius_px > 0.0:
@@ -1931,7 +1947,10 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	if _storm_face_t >= 0.0:
 		var fk := clampf(_storm_face_t / STORM_FACE_TIME, 0.0, 1.0)
 		open_amt = lerpf(open_amt, 0.42, 1.0 - fk)
-	_draw_mouth(origin.x, mouth_y, radius, open_amt)
+	# 固定大嘴已移除；需要時把 SHOW_MOUTH_NORMAL 打開即可復原，
+	# 暈眩表情的波浪嘴走 _draw_dizzy_face，不受此開關影響。
+	if SHOW_MOUTH_NORMAL:
+		_draw_mouth(origin.x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
 
