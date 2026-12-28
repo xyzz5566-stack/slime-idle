@@ -461,7 +461,7 @@ func _tick_physics(delta: float) -> void:
 		else:
 			_vz = 0.0
 			# 地面摩擦只在「貼地且無再彈」時生效（claw.js 相同分支）。
-			var f0 := pow(0.08, delta)
+			var f0 := pow(SLIDE_FRICTION, delta)
 			_vx *= f0
 			_vy *= f0
 
@@ -532,22 +532,27 @@ func _tick_impact_rings(delta: float) -> void:
 
 
 func _draw_impact_rings() -> void:
-	# 撞擊環位置記在物理空間（_phys_bounds 的座標系，0 = 身體中心基準），
-	# 換回 _draw 的區域座標要加上控制項內的中心點。
-	var s := get_size()
-	var local_center := Vector2(s.x * center_ratio.x, s.y * center_ratio.y)
+	# 撞擊環位置記在物理座標系（原點 = _phys_base()），
+	# 換回 _draw 控制項座標：local = 物理點 + base - global_position。
+	# 非滿版時 _field 只蓋一部分畫面，用同一個 base 才不會整體偏移。
+	var base := _phys_base() - global_position
 	for ring in _impact_rings:
 		var u := clampf(float(ring["t"]) / float(ring["life"]), 0.0, 1.0)
 		var col: Color = ring["col"]
 		var rr := float(ring["r"]) * (0.55 + 0.45 * u)
-		var at: Vector2 = local_center + (ring["at"] as Vector2)
+		var at: Vector2 = base + (ring["at"] as Vector2)
 		draw_arc(at, rr, 0.0, TAU, 32,
 			Color(col.r, col.g, col.b, 0.75 * (1.0 - u)), maxf(1.5, 3.0 * (1.0 - u)))
 
 
+## 物理座標原點（全域）。_phys_bounds 與撞擊環換算共用同一基準。
+func _phys_base() -> Vector2:
+	return global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+
+
 func _phys_bounds() -> Rect2:
 	var rect := _field if _field_ready else get_viewport_rect()
-	var base := global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+	var base := _phys_base()
 	var r := _body_radius()
 	return Rect2(rect.position + Vector2(r, r) - base, rect.size - Vector2(r, r) * 2.0)
 
@@ -1171,6 +1176,13 @@ func _draw() -> void:
 ## 交界圓角半徑（身半徑倍數）。0.10 只能做出「接上去」的凹角，
 ## 0.13 才讀成圖一那種「膠體從身體流出去」的寬黏合。
 const FILLET_RATIO: float = 0.13
+## 觸手根部外緣起點：radius 達到這個 px 值才用完整 0.72R；
+## 更小（升級前的最小體型）則收到 0.34R，避免加粗根部露成一顆小圆球。
+const TENTACLE_ROOT_REF_R: float = 96.0
+const TENTACLE_ROOT_MIN_RATIO: float = 0.34
+## 貼地滑行摩擦基數（claw.js pow(0.08, dt)）。0.08 一秒就幾乎停死，
+## 手感偏短；0.105 讓落地滑行多出約 30% 距離。
+const SLIDE_FRICTION: float = 0.105
 
 ## 取聯集／偏移後面積最大的一塊（觸手可能讓結果變成多個 poly）。
 func _largest_poly(polys: Array) -> PackedVector2Array:
@@ -1199,19 +1211,23 @@ func _poly_area(p: PackedVector2Array) -> float:
 ## 色值是 body_blue.png 的實測值（中心 #44B7EB、邊緣 #62CAF7）+ 左上高光。
 func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 	## 定案藍色色票（owner 2026-12-28 驗收）：#288DCD → #30A4E4 → #62CAF7。
-	## 外緣再收一層深藍（#0E4E7C），做玻璃球的厚度感；不用綠色系。
-	var c_hi := Color("#e8f8ff")
-	var c_light := Color("#62CAF7")
-	var c_mid := Color("#30A4E4")
-	var c_edge := Color("#288DCD")
-	var c_deep := Color("#0E4E7C")
+	## 以 web/body/body_blue.png 為基準實測（環帶均值 #3A99D6、最暗 #0054A9、
+	## 中段 #73D1F7、頂部 #8ADAF5），把漸層端點鎖在貼圖真正的色階上，
+	## 觸手伸出處才不會出現第二種藍。
+	var c_hi := Color("#f2fbff")
+	var c_top := Color("#8ADAF5")   # 貼圖頂部實測
+	var c_light := Color("#62CAF7") # 色票亮階
+	var c_mid := Color("#30A4E4")   # 色票中階
+	var c_edge := Color("#3A99D6")  # 貼圖邊緣環帶均值（接縫基準）
+	var c_deep := Color("#0054A9")  # 貼圖最暗邊緣
 	var rel := p - origin
 	var d := rel.length() / maxf(1.0, radius)
-	# 由內（亮）到外（深）：0.55 之後轉中藍，0.86 之後轉定案邊緣藍。
-	var c := c_light.lerp(c_mid, clampf((d - 0.45) / 0.40, 0.0, 1.0))
-	c = c.lerp(c_edge, clampf((d - 0.86) / 0.12, 0.0, 1.0))
+	# 由內（亮）到外（深）：0.30 起離開頂部亮階，0.72 進入邊緣藍。
+	var c := c_top.lerp(c_light, clampf((d - 0.20) / 0.30, 0.0, 1.0))
+	c = c.lerp(c_mid, clampf((d - 0.50) / 0.30, 0.0, 1.0))
+	c = c.lerp(c_edge, clampf((d - 0.80) / 0.14, 0.0, 1.0))
 	# 最外緣極窄一段深藍：沒有 stroke，靠顏色收邊（無硬邊）。
-	c = c.lerp(c_deep, clampf((d - 0.97) / 0.08, 0.0, 1.0) * 0.9)
+	c = c.lerp(c_deep, clampf((d - 0.965) / 0.035, 0.0, 1.0))
 	# 底部焦散反光：玻璃球下緣被地面反打回來的淡藍白光。
 	var caustic := clampf((rel.y / maxf(1.0, radius) - 0.30) / 0.55, 0.0, 1.0)
 	c = c.lerp(Color("#cdf2ff"), caustic * 0.28)
@@ -1274,8 +1290,12 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	# claw.js drawTentacles：觸手起點在「身體外緣」而不是中心，
 	# 沿目標方向取橢圓邊緣（寬 0.78R、高 0.56R）。留 0.72/0.52 讓根部
 	# 仍略埋在身體內，聯集後的 fillet 才咬得住、不會浮出接縫。
+	# 最小體型防呆：級別低時 radius 小，0.72R 會讓加粗的根部（1.55x）
+	# 整個露在身體外，變成一顆小圓球。radius 越小就收得越裡面。
 	var edge_dir := aim.normalized() if aim.length() > 1.0 else Vector2(_tentacle_side, 0.0)
-	var root := origin + Vector2(edge_dir.x * radius * 0.72, edge_dir.y * radius * 0.52)
+	var size_k := clampf(radius / TENTACLE_ROOT_REF_R, 0.0, 1.0)
+	var root_k := lerpf(TENTACLE_ROOT_MIN_RATIO, 0.72, size_k)
+	var root := origin + Vector2(edge_dir.x * radius * root_k, edge_dir.y * radius * root_k * 0.72)
 	var tip := root + dir * reach
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
 	var thick := radius * 0.085
