@@ -136,6 +136,12 @@ var _drops: Array[Dictionary] = []
 var _drop_cd: float = 0.0
 var _storm_hold: float = 0.0
 var _storm_last_count: int = 0
+## 吸入風暴定案（《史萊姆測試完成1》）：4 顆食物在場上撐 2 秒即觸發，
+## 觸發後進冷卻，冷卻中不再累積，也不會卡住一般捕食。
+const STORM_TRIGGER_COUNT: int = 4
+const STORM_HOLD_TIME: float = 2.0
+const STORM_COOLDOWN: float = 4.0
+var _storm_cd: float = 0.0
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
@@ -191,6 +197,8 @@ func _process(delta: float) -> void:
 func _tick_drops(delta: float) -> void:
 	if _drop_cd > 0.0:
 		_drop_cd -= delta
+	if _storm_cd > 0.0:
+		_storm_cd = maxf(0.0, _storm_cd - delta)
 	for d in _drops:
 		d["t"] = float(d["t"]) + delta
 
@@ -204,14 +212,19 @@ func _tick_drops(delta: float) -> void:
 		if _drops.size() != _storm_last_count:
 			_storm_last_count = _drops.size()
 			_storm_hold = 0.0
-		if _drops.size() >= 12:
+		if _drops.size() >= STORM_TRIGGER_COUNT and _storm_cd <= 0.0:
 			_storm_hold += delta
-			if _storm_hold >= 5.0:
+			if _storm_hold >= STORM_HOLD_TIME:
 				_storm_hold = 0.0
+				_storm_cd = STORM_COOLDOWN
 				_do_storm()
 				return
 		else:
 			_storm_hold = 0.0
+
+	# 蓄力期間暫停一般捕食，否則食物會被一顆顆吃掉、永遠湊不到 4 顆。
+	if _drops.size() >= STORM_TRIGGER_COUNT and _storm_cd <= 0.0:
+		return
 
 	# 一般捕食：演出結束後才吃下一顆（不重疊，否則動作會打架）。
 	# 玩家拖曳／拋投飛行／暈眩期間一律暫停進食 AI（優先權最高）。
