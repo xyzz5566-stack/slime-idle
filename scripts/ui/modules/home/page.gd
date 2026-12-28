@@ -710,7 +710,7 @@ func _build_slime_area() -> Control:
 	# 跟玩法入口（戰鬥、探勘…）不是同一類。
 	var tools := HBoxContainer.new()
 	tools.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	tools.offset_left = -570
+	tools.offset_left = -716
 	tools.offset_right = -16
 	tools.offset_top = -96
 	tools.offset_bottom = -16
@@ -726,6 +726,12 @@ func _build_slime_area() -> Control:
 	badge_btn.custom_minimum_size = Vector2(200, 72)
 	badge_btn.pressed.connect(func() -> void: _open_badge_shelf())
 	tools.add_child(badge_btn)
+
+	# 史萊姆樂園：獨立 JS 互動頁（2.5D 甩投 + 餵食 + 11 色）。
+	var park_btn := UIStyle.button("樂園", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
+	park_btn.custom_minimum_size = Vector2(130, 72)
+	park_btn.pressed.connect(func() -> void: _open_slime_park())
+	tools.add_child(park_btn)
 
 	# 賽季榜入口：放在收藏鍵旁邊，跟「看自己的進度」是同一類。
 	var season_btn := UIStyle.button("賽季榜", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
@@ -743,6 +749,24 @@ func _build_slime_area() -> Control:
 	holder.add_child(tools)
 
 	return holder
+
+
+## 史萊姆樂園：打開獨立 JS 互動頁（deploy/slime_play/index.html）。
+## Web 版用 JavaScriptBridge 開新分頁；桌面版用 OS.shell_open 開資料夾內的檔案。
+func _open_slime_park() -> void:
+	if OS.has_feature("web"):
+		if not Engine.has_singleton("JavaScriptBridge"):
+			toast("此版本不支援開新分頁")
+			return
+		var js := Engine.get_singleton("JavaScriptBridge")
+		# 相對於目前頁面（index.html 同層的 slime_play/）。
+		js.eval("window.open('slime_play/index.html','_blank')", true)
+		return
+	var abs_path := ProjectSettings.globalize_path("res://web/slime_play/index.html")
+	if not FileAccess.file_exists(abs_path):
+		toast("找不到樂園頁面")
+		return
+	OS.shell_open(abs_path)
 
 
 ## 主頁的圖鑑入口：直接切到圖鑑分頁（Hub 內建 tab 切換）。

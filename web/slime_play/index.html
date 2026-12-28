@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>史萊姆 2.5D 互動</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#eef6f2;
+    font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none}
+  #stage{position:fixed;inset:0}
+  canvas{display:block;width:100%;height:100%}
+  #hud{position:fixed;top:10px;left:12px;display:flex;gap:8px;font-size:13px;color:#0d3b2f}
+  .chip{background:#ffffffcc;border-radius:12px;padding:5px 11px;box-shadow:0 1px 4px #0001}
+  #colors{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);
+    display:flex;gap:7px;background:#ffffffd9;border-radius:18px;padding:8px 10px;
+    box-shadow:0 2px 10px #0002;max-width:96vw;flex-wrap:wrap;justify-content:center}
+  .sw{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;
+    background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px #0002}
+  .sw.on{border-color:#0d3b2f}
+  #tip{position:fixed;bottom:70px;width:100%;text-align:center;font-size:12px;color:#4b6b60}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="hud">
+  <div class="chip">高度 <b id="hz">0</b></div>
+  <div class="chip">速度 <b id="sp">0</b></div>
+  <div class="chip">撞牆 <b id="wc">0</b></div>
+  <div class="chip">暈眩 <b id="st">0.00</b>s</div>
+  <div class="chip">食物 <b id="fd">0</b></div>
+</div>
+<div id="tip">點擊丟食物　·　拖曳史萊姆甩出去</div>
+<div id="colors"></div>
+
+<script>
+// ===== claw.js 定案物理參數（不改） =====
+const P = {
+  wallRest:0.87, floorRest:0.59, gravity:1800, floorDeflectDeg:10,
+  maxStun:1.3, earlyDizzy:220, light:600, heavy:1200
+};
+const LIGHT_ADD=0.35, HEAVY_ADD=0.60, MAX_LAUNCH=2400;
+
+// 11 色（key 與 body_<key>.png 對應）
+const KEYS=["blue","cyan","teal","green","lime","yellow","orange","red","pink","magenta","purple"];
+const HUES={blue:.58,cyan:.51,teal:.46,green:.34,lime:.25,yellow:.14,orange:.08,red:0,pink:.93,magenta:.85,purple:.76};
+
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=cv.clientWidth; H=cv.clientHeight;
+  cv.width=W*DPR; cv.height=H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize',resize); resize();
+
+// ===== 史萊姆狀態 =====
+const S={
+  key:'blue',
+  groundX:0, groundY:0,          // 平面座標（起點）
+  heightZ:0, vz:0, vx:0, vy:0,
+  radius:64, time:0,
+  state:'idle',                  // idle|bouncing|stunned
+  stunLeft:0, pendingStun:0, recover:0,
+  scaleX:1, scaleY:1, hitFlash:0,
+  wallCount:0, dragging:false,
+  tentacles:[], food:[],
+  tex:{}
+};
+KEYS.forEach(k=>{const im=new Image(); im.src='../body/body_'+k+'.png'; S.tex[k]=im;});
+
+// 11 色選擇列
+const colBox=document.getElementById('colors');
+KEYS.forEach(k=>{
+  const d=document.createElement('div');
+  d.className='sw'+(k==='blue'?' on':''); d.dataset.k=k;
+  d.style.backgroundImage="url('../body/body_"+k+".png')";
+  d.onclick=()=>{S.key=k;[...colBox.children].forEach(c=>c.classList.toggle('on',c.dataset.k===k));};
+  colBox.appendChild(d);
+});
+
+// ===== 邊界 =====
+function bounds(){
+  const r=S.radius;
+  return {minX:r, maxX:W-r, minY:r*1.6, maxY:H-r*0.8};
+}
+function initPos(){ S.groundX=W*0.5; S.groundY=H*0.72; }
+
+// ===== 食物 =====
+const FOOD_COLORS=['#ff7a7a','#ffcf5c','#8be9a8','#8ad4ff','#c9a7ff'];
+function spawnFood(x,y){
+  S.food.push({x, y, h:0, vz:0, vx:(Math.random()-0.5)*40, vy:0,
+    color:FOOD_COLORS[Math.floor(Math.random()*FOOD_COLORS.length)], r:10});
+}
+function tickFood(dt){
+  for(const f of S.food){
+    f.vz -= P.gravity*dt; f.h += f.vz*dt;
+    f.x += f.vx*dt;
+    if(f.h<=0){ f.h=0; if(f.vz<-80){ f.vz=-f.vz*0.5; f.vx*=0.7; } else { f.vz=0; f.vx*=0.9; } }
+    f.x=Math.max(20,Math.min(W-20,f.x));
+  }
+  // 觸手抓取判定（不影響物理）
+  for(let i=S.food.length-1;i>=0;i--){
+    const f=S.food[i];
+    if(S.state==='idle' && S.tentacles.length<2){
+      const d=Math.hypot(f.x-S.groundX,(f.y-f.h)-(S.groundY-S.heightZ-S.radius*0.42));
+      if(d<S.radius*2.6 && d>S.radius*0.8){
+        S.tentacles.push({food:f, progress:0, seed:Math.random()*6.28, idx:i});
+      }
+    }
+  }
+  for(let i=S.tentacles.length-1;i>=0;i--){
+    const t=S.tentacles[i];
+    t.progress=Math.min(1,t.progress+dt*1.6);
+    if(t.progress>=1){
+      const fi=S.food.indexOf(t.food);
+      if(fi>=0) S.food.splice(fi,1);
+      S.scaleX=1.12; S.scaleY=0.9; S.pendingStun=Math.min(P.maxStun,S.pendingStun);
+      S.tentacles.splice(i,1);
+    }
+  }
+}
+
+// ===== 本體繪製（A-1：無外框、單一輪廓、身體空間漸層）=====
+function bodySpaceColor(px,py,cx,cy,r){
+  const mid=[0x44,0xb7,0xeb], rim=[0x62,0xca,0xf7], hi=[0xf4,0xfb,0xfb];
+  const d=Math.hypot(px-cx,py-cy)/Math.max(1,r);
+  const t=Math.max(0,Math.min(1,(d-0.55)/0.55));
+  let c=mid.map((v,i)=>v+(rim[i]-v)*t);
+  const hx=cx-r*0.34, hy=cy-r*0.46;
+  const hd=Math.hypot(px-hx,py-hy)/Math.max(1,r*0.62);
+  const k=Math.max(0,Math.min(1,1-hd))*0.85;
+  return `rgb(${Math.round(c[0]+(hi[0]-c[0])*k)},${Math.round(c[1]+(hi[1]-c[1])*k)},${Math.round(c[2]+(hi[2]-c[2])*k)})`;
+}
+
+function drawSlime(){
+  const cx=S.groundX, cy=S.groundY-S.heightZ;
+  const r=S.radius;
+
+  // 貼地陰影（依高度縮放）
+  const hr=Math.max(0,Math.min(1,S.heightZ/360));
+  const ss=1-hr*0.56, sa=0.24*(1-hr*0.64);
+  ctx.save();
+  ctx.translate(cx,S.groundY);
+  ctx.fillStyle=`rgba(15,45,34,${sa.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(0,0,r*0.96*ss*S.scaleX,r*0.30*ss,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(cx,cy+r*0.04);
+  ctx.scale(S.scaleX,S.scaleY);
+
+  // 單一輪廓：本體 + 觸手（合成後只描一次外面，這裡用同一 path 兩次）
+  const bodyPath=()=>{
+    ctx.beginPath();
+    ctx.moveTo(-r,-r*0.26);
+    ctx.bezierCurveTo(-r*1.06,-r*1.28,-r*0.52,-r*1.66,0,-r*1.66);
+    ctx.bezierCurveTo(r*0.52,-r*1.66,r*1.06,-r*1.28,r,-r*0.26);
+    ctx.bezierCurveTo(r*0.95,r*0.06,r*0.52,r*0.08,0,r*0.08);
+    ctx.bezierCurveTo(-r*0.52,r*0.08,-r*0.95,r*0.06,-r,-r*0.26);
+    ctx.closePath();
+  };
+
+  // 觸手先在身體座標畫（同一個顏色函數 → 無接縫）
+  for(const t of S.tentacles){
+    const tx=(t.food.x-cx)/S.scaleX, ty=(t.food.y-t.food.h-cy)/S.scaleY;
+    const bcY=-r*0.42;
+    const dx=tx, dy=ty-bcY, len=Math.max(1,Math.hypot(dx,dy));
+    const ex=(dx/len)*r*0.78, ey=bcY+(dy/len)*r*0.56;
+    const px=ex+(tx-ex)*t.progress, py=ey+(ty-ey)*t.progress;
+    const mx=(ex+px)/2, my=(ey+py)/2;
+    const bend=Math.sin(S.time*7+t.seed)*12;
+    const vx=px-ex, vy=py-ey, vl=Math.max(1,Math.hypot(vx,vy));
+    const cpx=mx+(-vy/vl)*bend, cpy=my+(vx/vl)*bend;
+    const g=ctx.createLinearGradient(ex,ey,px,py);
+    // 取樣 5 段身體空間色，避免線性漸層與徑向本體對不上
+    for(let i=0;i<=4;i++){
+      const u=i/4;
+      const sx=ex+(px-ex)*u, sy=ey+(py-ey)*u;
+      g.addColorStop(u, bodySpaceColor(cx+sx*S.scaleX, cy+sy*S.scaleY, cx, cy, r));
+    }
+    ctx.beginPath(); ctx.lineCap='round';
+    ctx.moveTo(ex,ey); ctx.quadraticCurveTo(cpx,cpy,px,py);
+    ctx.lineWidth=(r*0.17)*(1-0.3*t.progress); ctx.strokeStyle=g; ctx.stroke();
+  }
+
+  // 本體：貼圖；沒有貼圖才退回漸層
+  const tex=S.tex[S.key];
+  if(tex && tex.complete && tex.naturalWidth>0){
+    const canvasW=r*2*(1024/760), canvasH=canvasW;
+    const groundY=r*0.92;
+    const destX=-canvasW*0.5;
+    const destY=groundY-canvasH*0.829;
+    ctx.drawImage(tex,destX,destY,canvasW,canvasH);
+  }else{
+    bodyPath();
+    const bg=ctx.createRadialGradient(-r*0.28,-r*1.18,r*0.14,0,-r*0.72,r*1.38);
+    bg.addColorStop(0,'#f4fbfb'); bg.addColorStop(0.45,'#a9e8f9');
+    bg.addColorStop(0.82,'#62caf7'); bg.addColorStop(1,'#44b7eb');
+    ctx.fillStyle=bg; ctx.fill();
+  }
+
+  // 臉
+  const eyeY=-r*0.06, eyeDX=r*0.26;
+  ctx.fillStyle='#1f2d3a';
+  if(S.state==='stunned'){
+    for(const sd of [-1,1]){
+      const ecx=eyeDX*sd, ecy=eyeY;
+      ctx.beginPath();
+      for(let i=0;i<=30;i++){
+        const a=S.time*9+i*0.5, rr=r*0.055*i/30*2.2;
+        const x=ecx+Math.cos(a)*rr, y=ecy+Math.sin(a)*rr;
+        i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+      }
+      ctx.strokeStyle='#1f2d3a'; ctx.lineWidth=Math.max(1,r*0.02); ctx.stroke();
+    }
+  }else{
+    for(const sd of [-1,1]){
+      ctx.beginPath(); ctx.arc(eyeDX*sd,eyeY,r*0.075,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath(); ctx.arc(eyeDX*sd-r*0.02,eyeY-r*0.02,r*0.026,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#1f2d3a';
+    }
+  }
+  ctx.beginPath();
+  ctx.arc(0,r*0.24,r*0.14,0.15*Math.PI,0.85*Math.PI);
+  ctx.strokeStyle='#1f2d3a'; ctx.lineWidth=Math.max(2,r*0.035); ctx.lineCap='round'; ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawFood(){
+  for(const f of S.food){
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(f.x,f.y+2,f.r*1.05,f.r*0.36,0,0,Math.PI*2);
+    ctx.fillStyle='rgba(15,45,34,0.16)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x,f.y-f.h,f.r,0,Math.PI*2);
+    ctx.fillStyle=f.color; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x-f.r*0.3,f.y-f.h-f.r*0.32,f.r*0.3,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,0.6)'; ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ===== 物理更新（claw.js updateBounceAndStun）=====
+function tickPhysics(dt){
+  if(S.dragging) return;
+  const b=bounds();
+
+  if(S.heightZ>0||S.vz>0){ S.vz-=P.gravity*dt; S.heightZ+=S.vz*dt; }
+  S.groundX+=S.vx*dt; S.groundY+=S.vy*dt;
+
+  const air=Math.pow(0.88,dt); S.vx*=air; S.vy*=air;
+
+  if(S.groundX<=b.minX){
+    const imp=Math.abs(S.vx); S.groundX=b.minX; S.vx=Math.abs(S.vx)*P.wallRest;
+    S.vy*=0.96; S.vz*=0.96; if(S.state==='bouncing') wallHit(imp);
+  }else if(S.groundX>=b.maxX){
+    const imp=Math.abs(S.vx); S.groundX=b.maxX; S.vx=-Math.abs(S.vx)*P.wallRest;
+    S.vy*=0.96; S.vz*=0.96; if(S.state==='bouncing') wallHit(imp);
+  }
+  if(S.groundY<=b.minY){ S.groundY=b.minY; S.vy=Math.abs(S.vy)*P.wallRest; S.scaleX=1.2; S.scaleY=0.82; }
+  else if(S.groundY>=b.maxY){ S.groundY=b.maxY; S.vy=-Math.abs(S.vy)*P.wallRest; S.scaleX=1.2; S.scaleY=0.82; }
+
+  if(S.heightZ<=0){
+    S.heightZ=0;
+    if(S.vz<-120){
+      S.vz=-S.vz*P.floorRest;
+      const sp=Math.hypot(S.vx,S.vy);
+      if(sp>15){
+        const ang=Math.atan2(S.vy,S.vx)+(Math.random()*2-1)*P.floorDeflectDeg*Math.PI/180;
+        const keep=sp*0.92; S.vx=Math.cos(ang)*keep; S.vy=Math.sin(ang)*keep;
+      }else{ S.vx*=0.92; S.vy*=0.92; }
+      const sq=Math.min(0.42,Math.abs(S.vz)/1400);
+      S.scaleX=1+sq; S.scaleY=1-sq*0.85;
+    }else{
+      S.vz=0;
+      const f=Math.pow(0.08,dt); S.vx*=f; S.vy*=f;
+    }
+  }
+
+  const planar=Math.hypot(S.vx,S.vy);
+  const onGround=S.heightZ<=2&&Math.abs(S.vz)<85;
+
+  if(S.state==='bouncing'){
+    if(onGround&&S.pendingStun>0&&planar<P.earlyDizzy){
+      S.state='stunned'; S.stunLeft=Math.min(P.maxStun,S.pendingStun); S.pendingStun=0;
+    }else if(onGround&&planar<30){
+      S.vx=S.vy=S.vz=0; S.heightZ=0; S.state='idle';
+      S.scaleX=1; S.scaleY=1;
+    }
+  }else if(S.state==='stunned'){
+    S.stunLeft-=dt;
+    if(S.stunLeft<=0){ S.stunLeft=0; S.state='idle'; S.recover=0.42; S.scaleX=0.86; S.scaleY=1.18; }
+  }
+  if(S.recover>0){
+    S.recover=Math.max(0,S.recover-dt);
+    const k=S.recover/0.42;
+    S.scaleX=0.86+(1-0.86)*(1-k); S.scaleY=1.18+(1-1.18)*(1-k);
+  }
+}
+
+function wallHit(impact){
+  S.wallCount++;
+  const sq=Math.min(0.45,impact/2200+0.16);
+  S.scaleX=1-sq*0.85; S.scaleY=1+sq;
+  if(impact>=P.heavy) S.pendingStun=Math.min(P.maxStun,S.pendingStun+HEAVY_ADD);
+  else if(impact>=P.light) S.pendingStun=Math.min(P.maxStun,S.pendingStun+LIGHT_ADD);
+}
+
+// ===== 輸入：點擊丟食物 / 拖曳甩出 =====
+let dragSamples=[], pressPos=null;
+function toLocal(e){
+  const r=cv.getBoundingClientRect();
+  return {x:e.clientX-r.left, y:e.clientY-r.top};
+}
+cv.addEventListener('pointerdown',e=>{
+  const p=toLocal(e);
+  const d=Math.hypot(p.x-S.groundX,p.y-(S.groundY-S.heightZ-S.radius*0.5));
+  if(d<S.radius*1.15 && S.state!=='stunned'){
+    S.dragging=true; pressPos=p; dragSamples=[{t:performance.now(),x:p.x,y:p.y}];
+    cv.setPointerCapture(e.pointerId);
+  }else{
+    spawnFood(p.x, Math.max(60,p.y));
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!S.dragging) return;
+  const p=toLocal(e);
+  dragSamples.push({t:performance.now(),x:p.x,y:p.y});
+  S.groundX=p.x; S.groundY=p.y;
+});
+cv.addEventListener('pointerup',()=>{
+  if(!S.dragging) return;
+  S.dragging=false;
+  const now=performance.now();
+  while(dragSamples.length>2 && now-dragSamples[0].t>110) dragSamples.shift();
+  if(dragSamples.length>=2){
+    const a=dragSamples[0], b=dragSamples[dragSamples.length-1];
+    const dt=Math.max(0.016,(b.t-a.t)/1000);
+    let vx=(b.x-a.x)/dt*1.15, vy=(b.y-a.y)/dt*1.05;
+    vx=Math.max(-MAX_LAUNCH,Math.min(MAX_LAUNCH,vx));
+    vy=Math.max(-MAX_LAUNCH,Math.min(MAX_LAUNCH,vy));
+    S.vx=vx; S.vy=vy;
+    const sp=Math.hypot(vx,vy);
+    S.vz=Math.min(980,260+sp*0.36);
+    S.state='bouncing';
+    if(sp>90){ S.scaleX=1.24; S.scaleY=0.78; }
+  }else{
+    S.vz=120; S.state='bouncing';
+  }
+  dragSamples=[];
+});
+
+// ===== 主迴圈 =====
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  S.time+=dt;
+  S.hitFlash=Math.max(0,S.hitFlash-dt*3);
+
+  tickPhysics(dt); tickFood(dt);
+
+  ctx.clearRect(0,0,W,H);
+  // 地板線
+  ctx.fillStyle='#dbeae4';
+  ctx.fillRect(0,H*0.82,W,3);
+
+  drawFood(); // 食物在後
+  drawSlime();
+
+  document.getElementById('hz').textContent=Math.round(S.heightZ);
+  document.getElementById('sp').textContent=Math.round(Math.hypot(S.vx,S.vy));
+  document.getElementById('wc').textContent=S.wallCount;
+  document.getElementById('st').textContent=S.stunLeft.toFixed(2);
+  document.getElementById('fd').textContent=S.food.length;
+
+  requestAnimationFrame(loop);
+}
+initPos(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

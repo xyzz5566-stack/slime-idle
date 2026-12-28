@@ -79,6 +79,40 @@ var _deform_scale: Vector2 = Vector2.ONE
 var _field: Rect2 = Rect2()
 var _field_ready: bool = false
 var _wall_hit: float = 0.0
+
+## ===== 2.5D 物理（claw.js 定案參數，數值不可改）=====
+## heightZ = 離地高度（px，往上為正）；ground = 地面平面上的位移（相對 base center）。
+const GRAVITY_Z: float = 1800.0
+const WALL_REST: float = 0.87
+const FLOOR_REST: float = 0.59
+const FLOOR_DEFLECT_DEG: float = 10.0
+const MAX_STUN: float = 1.3
+const EARLY_DIZZY_SPEED: float = 220.0
+const LIGHT_THRESH: float = 600.0
+const HEAVY_THRESH: float = 1200.0
+const LIGHT_STUN_ADD: float = 0.35
+const HEAVY_STUN_ADD: float = 0.60
+const MAX_LAUNCH: float = 2400.0
+const DRAG_SAMPLE_AGE_MS: int = 110
+const SHADOW_H_REF: float = 360.0
+
+var _height_z: float = 0.0
+var _vz: float = 0.0
+var _ground: Vector2 = Vector2.ZERO
+var _vx: float = 0.0
+var _vy: float = 0.0
+var _air_mode: bool = false
+var _wall_count: int = 0
+var _pending_stun: float = 0.0
+var _stun_left: float = 0.0
+var _recover_t: float = 0.0
+var _hit_flash: float = 0.0
+var _drag_samples: Array = []
+var _dragging: bool = false
+var _drag_press_pos: Vector2 = Vector2.ZERO
+## 只有「龍捲風吸食」才會進入消化鎖（含冷卻）。
+var _digest_lock: float = 0.0
+const STORM_DIGEST_TIME: float = 1.8
 var _tentacle_k: float = 0.0
 var _tentacle_aim: Vector2 = Vector2.RIGHT
 var _tentacle_side: float = 1.0
@@ -143,6 +177,7 @@ func _process(delta: float) -> void:
 			_chew_t = -1.0
 
 	_advance_eat_sparks(delta)
+	_tick_physics(delta)
 	_tick_act(delta)
 	_tick_drops(delta)
 
@@ -177,7 +212,10 @@ func _tick_drops(delta: float) -> void:
 			_storm_hold = 0.0
 
 	# 一般捕食：演出結束後才吃下一顆（不重疊，否則動作會打架）。
+	# 玩家拖曳／拋投飛行／暈眩期間一律暫停進食 AI（優先權最高）。
 	if _act != Act.NONE or _drop_cd > 0.0:
+		return
+	if is_busy_2d():
 		return
 	# 亂跑期間不吃（owner：驚嚇不可打斷）。
 	var idx := _pick_drop()
@@ -218,6 +256,21 @@ func _eat_world(world: Vector2, food_color: Color) -> void:
 ## 型變動作推進（規格 §4）。每一態結束都呼叫 _reset_act()，不留殘值。
 func _tick_act(delta: float) -> void:
 	_wall_hit = move_toward(_wall_hit, 0.0, delta * 6.0)
+	# 拋投／暈眩期間暫停進食 AI，停穩後才恢復（owner 優先權規則）。
+	if is_busy_2d() and _act != Act.FLEE:
+		if _act != Act.NONE:
+			_tentacle_k = 0.0
+			_reset_act()
+		return
+	# 防呆：任何動作都不可能超過預期時長 3 倍還不結束。
+	# 沒有這道守門，狀態機一旦漏掉一次 _reset_act 就會永久卡在
+	# 「一直張嘴閉嘴」而再也吃不到下一顆（本次回報的主症狀）。
+	if _act != Act.NONE and _act_dur > 0.0 and _act_t > _act_dur * 3.0 + 0.5:
+		_tentacle_k = 0.0
+		_deform_scale = Vector2.ONE
+		_air_lift = 0.0
+		_reset_act()
+		return
 	match _act:
 		Act.NONE:
 			return
@@ -325,20 +378,205 @@ func _tick_act(delta: float) -> void:
 					_reset_act()
 
 
-func _ease_out(t: float) -> float:
-	return 1.0 - pow(1.0 - t, 2.0)
+## ===== 2.5D 拋物線 + 反彈 + 暈眩（claw.js 定案數值）=====
+func _tick_physics(delta: float) -> void:
+	_digest_lock = maxf(0.0, _digest_lock - delta)
+	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
+	_recover_t = maxf(0.0, _recover_t - delta)
+
+	if _dragging:
+		return
+
+	if not _air_mode:
+		return
+
+	# 垂直拋物線
+	if _height_z > 0.0 or _vz > 0.0 or _vz < -1.0:
+		_vz -= GRAVITY_Z * delta
+		_height_z += _vz * delta
+
+	# 平面位移 + 空氣阻力
+	_ground += Vector2(_vx, _vy) * delta
+	var air := pow(0.88, delta)
+	_vx *= air
+	_vy *= air
+
+	var rect := _phys_bounds()
+	var minx := rect.position.x
+	var maxx := rect.position.x + rect.size.x
+	var miny := rect.position.y
+	var maxy := rect.position.y + rect.size.y
+
+	# 左右牆反彈（累計暈眩）
+	if _ground.x <= minx:
+		var imp := absf(_vx)
+		_ground.x = minx
+		_vx = absf(_vx) * WALL_REST
+		_vy *= 0.96
+		_vz *= 0.96
+		_on_wall_hit(imp)
+	elif _ground.x >= maxx:
+		var imp2 := absf(_vx)
+		_ground.x = maxx
+		_vx = -absf(_vx) * WALL_REST
+		_vy *= 0.96
+		_vz *= 0.96
+		_on_wall_hit(imp2)
+
+	# 上下邊界
+	if _ground.y <= miny:
+		_ground.y = miny
+		_vy = absf(_vy) * WALL_REST
+		_deform_scale = Vector2(1.2, 0.82)
+	elif _ground.y >= maxy:
+		_ground.y = maxy
+		_vy = -absf(_vy) * WALL_REST
+		_deform_scale = Vector2(1.2, 0.82)
+
+	# 落地：彈跳 + 慣性 ±10° 偏折
+	if _height_z <= 0.0:
+		_height_z = 0.0
+		if _vz < -120.0:
+			_vz = -_vz * FLOOR_REST
+			var sp := Vector2(_vx, _vy).length()
+			if sp > 15.0 and FLOOR_DEFLECT_DEG > 0.0:
+				var ang := atan2(_vy, _vx)
+				var mrad := deg_to_rad(FLOOR_DEFLECT_DEG)
+				ang += randf_range(-mrad, mrad)
+				var keep := sp * 0.92
+				_vx = cos(ang) * keep
+				_vy = sin(ang) * keep
+			else:
+				_vx *= 0.92
+				_vy *= 0.92
+			var sq := minf(0.42, absf(_vz) / 1400.0)
+			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
+		else:
+			_vz = 0.0
+
+	# 地面摩擦 + 停止判定
+	var planar := Vector2(_vx, _vy).length()
+	var on_ground := _height_z <= 2.0 and absf(_vz) < 85.0
+	if on_ground:
+		var f := pow(0.08, delta)
+		_vx *= f
+		_vy *= f
+
+	if on_ground and _pending_stun > 0.0 and planar < EARLY_DIZZY_SPEED:
+		_stun_left = minf(MAX_STUN, _pending_stun)
+		_pending_stun = 0.0
+		_air_mode = true
+	elif on_ground and planar < 30.0:
+		_end_air()
+
+	if _stun_left > 0.0:
+		_stun_left = maxf(0.0, _stun_left - delta)
+		if _stun_left <= 0.0:
+			_recover_t = 0.42
+			_deform_scale = Vector2(0.86, 1.18)
+
+	if _hit_flash > 0.0:
+		_deform_scale = _deform_scale.lerp(Vector2.ONE, delta * 4.0)
+
+	_clamp_ground()
 
 
-func _ease_in_out(t: float) -> float:
-	return t * t * (3.0 - 2.0 * t)
+## 牆面撞擊：輕/重累計暈眩秒數（上限 1.3s）。
+func _on_wall_hit(impact: float) -> void:
+	_wall_count += 1
+	_hit_flash = 1.0
+	var sq := minf(0.45, impact / 2200.0 + 0.16)
+	_deform_scale = Vector2(1.0 - sq * 0.85, 1.0 + sq)
+	if impact >= HEAVY_THRESH:
+		_pending_stun = minf(MAX_STUN, _pending_stun + HEAVY_STUN_ADD)
+	elif impact >= LIGHT_THRESH:
+		_pending_stun = minf(MAX_STUN, _pending_stun + LIGHT_STUN_ADD)
 
 
-func _ease_in_back(t: float, s: float) -> float:
-	var c := s + 1.0
-	return 1.0 + c * pow(t - 1.0, 3.0) + s * pow(t - 1.0, 2.0)
+func _phys_bounds() -> Rect2:
+	var rect := _field if _field_ready else get_viewport_rect()
+	var base := global_position + Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
+	var r := _body_radius()
+	return Rect2(rect.position + Vector2(r, r) - base, rect.size - Vector2(r, r) * 2.0)
 
 
-## 跳一下（收成、戰鬥勝利時呼叫）
+func _clamp_ground() -> void:
+	var b := _phys_bounds()
+	_ground.x = clampf(_ground.x, b.position.x, b.position.x + b.size.x)
+	_ground.y = clampf(_ground.y, b.position.y, b.position.y + b.size.y)
+	_deform_offset = _ground
+
+
+func _end_air() -> void:
+	_air_mode = false
+	_height_z = 0.0
+	_vz = 0.0
+	_vx = 0.0
+	_vy = 0.0
+	_pending_stun = 0.0
+	_ground = Vector2.ZERO
+	_deform_offset = Vector2.ZERO
+	_deform_scale = Vector2.ONE
+
+
+## ===== 甩出投擲 API（page 呼叫）=====
+func drag_begin(local_pos: Vector2) -> void:
+	if _stun_left > 0.0:
+		return
+	_dragging = true
+	_air_mode = false
+	_drag_press_pos = local_pos
+	_drag_samples.clear()
+	_drag_samples.append({"t": Time.get_ticks_msec(), "x": local_pos.x, "y": local_pos.y})
+
+
+func drag_move(local_pos: Vector2) -> void:
+	if not _dragging:
+		return
+	_drag_samples.append({"t": Time.get_ticks_msec(), "x": local_pos.x, "y": local_pos.y})
+	if _drag_samples.size() > 24:
+		_drag_samples.pop_front()
+	# 拖曳期間身體跟著手指（只動平面，不離地）。
+	_deform_offset = local_pos - _drag_press_pos
+	_clamp_offset()
+	_ground = _deform_offset
+
+
+func drag_end() -> void:
+	if not _dragging:
+		return
+	_dragging = false
+	_launch_from_drag()
+	queue_redraw()
+
+
+func _launch_from_drag() -> void:
+	var now := Time.get_ticks_msec()
+	while _drag_samples.size() > 2 and now - int(_drag_samples[0]["t"]) > DRAG_SAMPLE_AGE_MS:
+		_drag_samples.pop_front()
+	if _drag_samples.size() >= 2:
+		var first: Dictionary = _drag_samples[0]
+		var last: Dictionary = _drag_samples[_drag_samples.size() - 1]
+		var dt := maxf(0.016, float(int(last["t"]) - int(first["t"])) / 1000.0)
+		var rvx := (float(last["x"]) - float(first["x"])) / dt
+		var rvy := (float(last["y"]) - float(first["y"])) / dt
+		_vx = clampf(rvx * 1.15, -MAX_LAUNCH, MAX_LAUNCH)
+		_vy = clampf(rvy * 1.05, -MAX_LAUNCH, MAX_LAUNCH)
+		var sp := Vector2(_vx, _vy).length()
+		_vz = minf(980.0, 260.0 + sp * 0.36)
+		_air_mode = true
+		if sp > 90.0:
+			_deform_scale = Vector2(1.24, 0.78)
+	else:
+		_vz = 120.0
+		_air_mode = true
+	_drag_samples.clear()
+	# 甩出去就取消進食演出，交給物理。
+	if _act != Act.NONE and _act != Act.FLEE:
+		_tentacle_k = 0.0
+		_reset_act()
+
+
 func play_bounce(strength: float = 1.0) -> void:
 	_bounce_strength = clampf(strength, 0.0, 2.0)
 
@@ -355,8 +593,15 @@ func show_food_burst(food_color: Color) -> void:
 	_bounce_strength = 1.2
 
 
+## 只有龍捲風吸食後的消化鎖。一般餵食只是咀嚼演出，不擋下一次餵食。
 func is_digesting() -> bool:
-	return _chew_t >= 0.0 or _food_t >= 0.0
+	return _digest_lock > 0.0
+
+
+## 玩家操作／物理演出期間：暫停進食 AI。
+func is_busy_2d() -> bool:
+	return _dragging or _air_mode or _height_z > 1.0 or absf(_vz) > 1.0 \
+		or _stun_left > 0.0 or _recover_t > 0.0
 
 
 ## ===== 型變動作 API（PLAN_deform_v1 §3／§4）=====
@@ -441,6 +686,9 @@ func flee(away_from: Vector2) -> void:
 
 
 func _start_absorb(food_color: Color, storm: bool) -> void:
+	# 只有龍捲風吸食才進入「消化」狀態（含冷卻）；一般咬一口只演咀嚼，不上鎖。
+	if storm:
+		_digest_lock = STORM_DIGEST_TIME
 	_act = Act.ABSORB
 	_act_t = 0.0
 	_act_dur = 1.05 if storm else 0.34
@@ -780,17 +1028,21 @@ func _draw() -> void:
 	if _wall_hit > 0.0:
 		squash *= 1.0 + 0.10 * _wall_hit
 		stretch *= 1.0 - 0.14 * _wall_hit
-	origin += _deform_offset + Vector2(0.0, _air_lift)
+	origin += _deform_offset + Vector2(0.0, _air_lift - _height_z)
 
 	# 地面陰影（貼在身體底部，不隨尖頂浮動）
 	# 跳躍時陰影留在地面：不吸 _air_lift，改用半徑縮小表示離地高度。
-	var air_k := clampf(absf(_air_lift) / maxf(1.0, radius * 0.55), 0.0, 1.0)
+	# 離地高度統一由 heightZ 決定（2.5D 拋投）；_air_lift 是型變動作的短暫抬升。
+	var air_k := clampf(maxf(_height_z, absf(_air_lift)) / maxf(1.0, SHADOW_H_REF), 0.0, 1.0)
 	# 影子整個沉到輪廓下方：抬高會被身體壓住看不到，但上緣若切進身體
 	# 就會沿著下緣出現一條深色帶（看起來像黑色塗層）。
-	var shadow_w := radius * 1.42 * squash * (1.0 - 0.35 * air_k)
+	# 依高度縮放：越高影子越小越淡（claw.js renderSlime 的 0.56／0.64 係數）。
+	var shadow_scale := 1.0 - air_k * 0.56
+	var shadow_alpha := 0.24 * (1.0 - air_k * 0.64)
+	var shadow_w := radius * 1.42 * squash * shadow_scale
 	var shadow_y := center.y + radius * 0.96 + _deform_offset.y
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
-	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0, 0, 0, 0.20 * (1.0 - 0.4 * air_k)))
+	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0.06, 0.18, 0.13, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 身體：底部圓潤、上方略尖的果凍形
@@ -1259,6 +1511,10 @@ func _draw_looks(origin: Vector2, radius: float) -> void:
 
 
 func _draw_face(origin: Vector2, radius: float) -> void:
+	if _stun_left > 0.0:
+		_draw_dizzy_face(origin, radius)
+		_draw_eat_sparks(origin, radius)
+		return
 	var eye_y := origin.y - radius * 0.06
 	var eye_dx := radius * 0.26
 	var open := _blink_t <= 0.0
@@ -1293,6 +1549,30 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	_draw_mouth(origin.x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
+
+
+## 暈眩表情：螺旋眼 + 波浪嘴（物理撞擊後的 😵‍💫）。
+func _draw_dizzy_face(origin: Vector2, radius: float) -> void:
+	var eye_y := origin.y - radius * 0.06
+	var eye_dx := radius * 0.26
+	for side in [-1.0, 1.0]:
+		var c := Vector2(origin.x + eye_dx * side, eye_y)
+		var spin := _stun_left * 9.0
+		var prev := c
+		for i in range(1, 13):
+			var a := spin + TAU * float(i) / 12.0
+			var rr := radius * 0.055 * float(i) / 12.0
+			var p := c + Vector2(cos(a), sin(a)) * rr * 2.2
+			draw_line(prev, p, Color("#1f2d3a"), maxf(1.0, radius * 0.018))
+			prev = p
+	var mouth_y := origin.y + radius * 0.24
+	var w := radius * 0.14
+	draw_line(Vector2(origin.x - w, mouth_y), Vector2(origin.x - w * 0.34, mouth_y + radius * 0.03),
+		Color("#1f2d3a"), maxf(1.5, radius * 0.026))
+	draw_line(Vector2(origin.x - w * 0.34, mouth_y + radius * 0.03), Vector2(origin.x + w * 0.34, mouth_y - radius * 0.03),
+		Color("#1f2d3a"), maxf(1.5, radius * 0.026))
+	draw_line(Vector2(origin.x + w * 0.34, mouth_y - radius * 0.03), Vector2(origin.x + w, mouth_y),
+		Color("#1f2d3a"), maxf(1.5, radius * 0.026))
 
 
 ## 嘴邊粒子：位置以「嘴巴」為原點換算，才不必和 _draw_food 的座標打架。
