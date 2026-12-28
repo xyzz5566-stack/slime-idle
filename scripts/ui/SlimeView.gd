@@ -1267,13 +1267,20 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 		idx = Geometry2D.triangulate_polygon(src)
 		if idx.size() < 3:
 			return
-	var tri := PackedVector2Array()
-	var cols := PackedColorArray()
-	for i in idx:
-		var v := src[i]
-		tri.append(v)
-		cols.append(_body_space_color(v, origin, radius))
-	draw_polygon(tri, cols)
+	## 逐三角形分開呼叫（每次只送 3 點）：把整串三角形丟給 draw_polygon 時，
+	## Godot 會對這坨「三角形湯」再三角化一次，遇到共用／幾乎重合的頂點就噴
+	## canvas_item_add_polygon: Invalid polygon data, triangulation failed。
+	## 一次只送 3 點就永遠是合法凸多邊形，不會再噴這個 ERROR。
+	for t in range(0, idx.size() - 2, 3):
+		var a := src[idx[t]]
+		var b := src[idx[t + 1]]
+		var c := src[idx[t + 2]]
+		if absf((b - a).cross(c - a)) < 0.01:
+			continue
+		draw_polygon(PackedVector2Array([a, b, c]), PackedColorArray([
+			_body_space_color(a, origin, radius),
+			_body_space_color(b, origin, radius),
+			_body_space_color(c, origin, radius)]))
 
 
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
