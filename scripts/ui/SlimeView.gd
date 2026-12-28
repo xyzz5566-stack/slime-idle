@@ -705,6 +705,17 @@ var stage_enabled: bool = true
 
 ## 只在「活動區」尺寸下鋪滿舞台；卡片模式（420x420 小方塊）不畫，
 ## 否則會在版面中央出現一個突兀的暖色方框，還會蓋住卡片底。
+## 參考圖的精巧體積：全螢幕舞台上本體只佔短邊約 12%（0.30 × 0.40），
+## 留出大量呼吸空間。陰影、接觸暗部、觸手都讀同一個半徑，會一起等比縮。
+const STAGE_BODY_ZOOM: float = 0.40
+
+
+func _stage_zoom() -> float:
+	if size.x >= STAGE_MIN_W and size.y >= STAGE_MIN_H:
+		return STAGE_BODY_ZOOM
+	return 1.0
+
+
 const STAGE_MIN_W: float = 480.0
 const STAGE_MIN_H: float = 300.0
 
@@ -899,9 +910,10 @@ func _body_center() -> Vector2:
 
 
 func _body_radius() -> float:
+	var zoom := _stage_zoom()
 	if base_radius_px > 0.0:
-		return base_radius_px
-	return minf(size.x, size.y) * 0.30 * body_scale
+		return base_radius_px * zoom
+	return minf(size.x, size.y) * 0.30 * body_scale * zoom
 
 
 ## 捕食決策（§3）：貼身 → 嘴吸；臂展內 → 觸手／撲食隨機；更遠 → 先爬。
@@ -1289,9 +1301,10 @@ func _draw() -> void:
 	_draw_stage_bg(size)
 
 	var center := Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
-	var base_radius := minf(size.x, size.y) * 0.30 * body_scale
+	var zoom := _stage_zoom()
+	var base_radius := minf(size.x, size.y) * 0.30 * body_scale * zoom
 	if base_radius_px > 0.0:
-		base_radius = base_radius_px
+		base_radius = base_radius_px * zoom
 
 	# 呼吸 + 跳躍位移
 	var breathe := sin(_bounce_t * 1.8) * 0.012
