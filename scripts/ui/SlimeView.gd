@@ -166,135 +166,77 @@ var _body_tex: Dictionary = {}
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
 	set_process(true)
-	_build_quick_bar()
-	_fit_quick_bar()
 
 
-## ===== 互動層：點擊空處丟食物 + 底部快捷餌料列 =====
-## 只掛在 SlimeView 自己的矩形內，不碰 page 的 HUD／分頁／底部六格面板。
-const QUICK_BAR_H: float = 52.0
-var _quick_bar: HBoxContainer = null
-const QUICK_FOODS: Array = [
-	{"id": "berry", "label": "莓果", "col": Color("#ff7a7a")},
-	{"id": "pudding", "label": "布丁", "col": Color("#ffcf5c")},
-	{"id": "cookie", "label": "餅乾", "col": Color("#c9a7ff")},
-]
+## ===== 互動層：拖曳拋投 + 點擊空處餵食 =====
+## 底部快捷列已移除（改回既有黃色圓點食物儲藏庫），SlimeView 只負責輸入。
+## _input 在 GUI 控制項之前收到事件，HUD／面板不會把拖曳吞掉；
+## 速度採樣沿用 _drag_samples 的 110ms 視窗，撞牆暈眩走既有兩段式累計。
+const CLICK_DEADZONE: float = 6.0
+const TAP_MS: int = 400
+var _press_local: Vector2 = Vector2.ZERO
+var _press_ms: int = 0
+var _drag_moved: bool = false
+var _press_body: bool = false
 
 
-func _build_quick_bar() -> void:
-	if _quick_bar != null:
-		return
-	var bar := HBoxContainer.new()
-	bar.name = "QuickBar"
-	bar.add_theme_constant_override("separation", 6)
-	bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bar.offset_left = -150.0
-	bar.offset_right = 150.0
-	bar.offset_top = -QUICK_BAR_H - 6.0
-	bar.offset_bottom = -6.0
-	# 底部留安全邊距：避免壓到底部六格面板，也讓窄機身（<520px）不出界。
-	bar.offset_bottom = -SAFE_BOTTOM
-	bar.offset_top = -QUICK_BAR_H - SAFE_BOTTOM
-	for item: Dictionary in QUICK_FOODS:
-		var b := _quick_button(str(item["label"]))
-		var col: Color = item["col"]
-		b.pressed.connect(func() -> void: _spawn_food_random(col))
-		bar.add_child(b)
-	var rnd := _quick_button("隨機 ×5")
-	rnd.pressed.connect(_spawn_food_scatter)
-	bar.add_child(rnd)
-	add_child(bar)
-	_quick_bar = bar
+func _body_local_center() -> Vector2:
+	return Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
 
 
-## 快捷列與底部安全區：寬度隨機身收斂，避免蓋住底部面板或被切掉。
-const SAFE_BOTTOM: float = 18.0
-const QUICK_BAR_MAX_W: float = 300.0
-
-
-func _fit_quick_bar() -> void:
-	if _quick_bar == null:
-		return
-	var w := minf(QUICK_BAR_MAX_W, maxf(180.0, size.x - 48.0))
-	_quick_bar.offset_left = -w * 0.5
-	_quick_bar.offset_right = w * 0.5
-	_quick_bar.offset_bottom = -SAFE_BOTTOM
-	_quick_bar.offset_top = -QUICK_BAR_H - SAFE_BOTTOM
-
-
-func _quick_button(label: String) -> Button:
-	var b := Button.new()
-	b.text = label
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, QUICK_BAR_H - 8.0)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_color_override("font_color", Color("#dbeefc"))
-	# 深藍底（沿用既有面板語彙），不引入米白底與綠系色票。
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("#12293f")
-	sb.border_color = Color("#2b5d85")
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(14)
-	b.add_theme_stylebox_override("normal", sb)
-	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_stylebox_override("pressed", sb)
-	return b
-
-
-## 食物落地點：避開身體正中央，否則一丟就被嘴吸走、看不到觸手。
-func _spawn_food_random(col: Color) -> void:
-	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
-	var r := _body_radius()
-	# 落點禁區：甜點不可生在快捷列／底部安全區上，否則一丟就被面板蓋住。
-	var floor_y := size.y - (QUICK_BAR_H + SAFE_BOTTOM + 8.0)
-	for _i in range(8):
-		var a := randf() * TAU
-		var p := body + Vector2(cos(a), sin(a)) * randf_range(r * 1.8, r * 3.0)
-		var lo := Vector2(r * 0.5, r * 0.5)
-		var hi := Vector2(size.x - lo.x, floor_y)
-		if p.x < lo.x or p.y < lo.y or p.x > hi.x or p.y > hi.y:
-			continue
-		drop_food(p, col, 1)
-		return
-	# 全部落點都不合法時，改丟身體正上方（永遠在面板之外）。
-	var fallback := Vector2(size.x * 0.5, maxf(r, floor_y * 0.5))
-	if fallback.distance_to(body) < r * 1.4:
-		fallback.y = maxf(r * 0.6, floor_y * 0.35)
-	drop_food(fallback, col, 1)
-
-
-func _spawn_food_scatter() -> void:
-	for _i in range(5):
-		_spawn_food_random(QUICK_FOODS[randi() % QUICK_FOODS.size()]["col"])
-
-
-## 點擊空白處丟一顆食物；身體附近與快捷列上方不接手，留給既有互動。
 func _input(event: InputEvent) -> void:
-	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
-		return
-	var local := get_local_mouse_position()
-	if not Rect2(Vector2.ZERO, size).has_point(local):
-		return
-	if _quick_bar != null and _quick_bar.get_rect().has_point(local):
-		return
-	# 只在「本控制項真正拿到這一下點擊」時才丟食物。
-	# 分頁切換／面板覆蓋時史萊姆可能仍收到 input，靠 visible 與焦點判斷擋掉，
-	# 避免切分頁後誤投食物。
 	if not is_visible_in_tree():
 		return
-	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
-	if local.distance_to(body) < _body_radius() * 1.3:
+	var rect := get_global_rect()
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			if not rect.has_point(mb.position):
+				return
+			_press_local = mb.position - rect.position
+			_press_ms = Time.get_ticks_msec()
+			_drag_moved = false
+			_press_body = _press_local.distance_to(_body_local_center()) < _body_radius() * 1.45
+			if _press_body:
+				drag_begin(_press_local)
+			return
+		# 放開
+		if _dragging:
+			drag_end()
+			get_viewport().set_input_as_handled()
+			return
+		if _press_body and not _drag_moved and Time.get_ticks_msec() - _press_ms <= TAP_MS:
+			play_bounce(0.6)
+			return
+		if not _press_body and Time.get_ticks_msec() - _press_ms <= TAP_MS:
+			_drop_at(_press_local)
 		return
-	drop_food(local, QUICK_FOODS[randi() % QUICK_FOODS.size()]["col"], 1)
+	if event is InputEventMouseMotion:
+		if not _dragging:
+			return
+		var mm := event as InputEventMouseMotion
+		var local := mm.position - rect.position
+		if local.distance_to(_press_local) > CLICK_DEADZONE:
+			_drag_moved = true
+		drag_move(local)
 
 
-## 尺寸變動時把快捷列重新貼齊底部（轉向、視窗縮放、平板/手機）。
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED:
-		_fit_quick_bar()
+## 點擊空處：丟一顆食物；落在面板／身體上則往外推開，確保一定吃得到。
+func _drop_at(local: Vector2) -> void:
+	var r := _body_radius()
+	var lo := Vector2(r * 0.5, r * 0.5)
+	var hi := Vector2(size.x - r * 0.5, size.y - r * 0.5)
+	var p := Vector2(clampf(local.x, lo.x, hi.x), clampf(local.y, lo.y, hi.y))
+	var body := _body_local_center()
+	if p.distance_to(body) < r * 1.5:
+		var dir := (p - body)
+		if dir.length() < 1.0:
+			dir = Vector2(1.0, 0.0)
+		p = body + dir.normalized() * r * 2.0
+		p = Vector2(clampf(p.x, lo.x, hi.x), clampf(p.y, lo.y, hi.y))
+	drop_food(p, Color("#ffcf5c"), 1)
 
 
 func _process(delta: float) -> void:
