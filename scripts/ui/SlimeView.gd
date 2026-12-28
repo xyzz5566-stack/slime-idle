@@ -271,6 +271,7 @@ func _process(delta: float) -> void:
 
 	_advance_eat_sparks(delta)
 	_advance_storm_fx(delta)
+	_tick_trail(delta)
 	_tick_physics(delta)
 	_tick_act(delta)
 	_tick_drops(delta)
@@ -732,38 +733,103 @@ func _draw_storm_swirl() -> void:
 		return
 	var r := _body_radius()
 	var c := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
-	var spin := _bounce_t * (2.2 + 4.0 * k)
-	for i in range(3):
-		var rr := r * (1.25 + 0.42 * float(i))
-		var a0 := spin * (1.0 + 0.25 * float(i))
-		var alpha := (0.10 + 0.16 * k) * (1.0 - 0.22 * float(i))
-		var col := Color(0.44, 0.83, 0.95, alpha)
-		var span := PI * 1.15
-		draw_arc(c, rr, a0, a0 + span, 26, col, maxf(1.5, r * 0.035), true)
-		draw_arc(c, rr, a0 + PI, a0 + PI + span, 26, col, maxf(1.5, r * 0.035), true)
+	# 中心渦流：一圈很淡的青色光暈，表示「這裡有負壓」。
+	draw_circle(c, r * (1.15 + 0.10 * k), Color(0.55, 0.90, 0.98, 0.055 * k))
+	# 向內流動的氣流條：每條沿徑向往中心滑，越靠內越濃、越短。
+	# 不是同心圓弧（那讀成「圈圈」），是「被吸進去的空氣絲」。
+	var arms := 9
+	var spin := _bounce_t * 1.6
+	for i in range(arms):
+		var base_a := TAU * float(i) / float(arms) + spin
+		var phase := fmod(_bounce_t * (0.85 + 0.5 * k) + float(i) * 0.17, 1.0)
+		var r_out := r * (2.35 - 1.05 * phase)
+		var r_in := r_out - r * (0.34 + 0.20 * (1.0 - phase))
+		if r_in < r * 0.55:
+			continue
+		var a_in := base_a + 0.30 * (1.0 - phase)
+		var a_out := base_a - 0.18 * (1.0 - phase)
+		var p_out := c + Vector2(cos(a_out), sin(a_out)) * r_out
+		var p_in := c + Vector2(cos(a_in), sin(a_in)) * r_in
+		var alpha := (0.10 + 0.26 * k) * (0.35 + 0.65 * phase)
+		var col := Color(0.52, 0.89, 0.98, alpha)
+		# 用兩段折線做出弧形氣流（貝茲中點往外偏一點）。
+		var mid := p_out.lerp(p_in, 0.5) + Vector2(-sin(base_a), cos(base_a)) * r * 0.12
+		draw_polyline(PackedVector2Array([p_out, mid, p_in]), col,
+			maxf(1.2, r * (0.018 + 0.022 * phase)), true)
+	# 本體輕微「被抽氣」的內縮感（不改物理，只改當帧視覺）。
+	if k > 0.05:
+		draw_arc(c, r * (1.02 + 0.03 * k), 0.0, TAU, 40,
+			Color(0.60, 0.92, 1.0, 0.10 * k), maxf(1.0, r * 0.02), true)
 
 
-## ===== 拖曳提示：黃色拉線 + 起點圈 =====
-func _draw_drag_hint() -> void:
-	if not _dragging or _drag_samples.size() < 1:
+## ===== 拖曳殘影：史萊姆本體色的移動尾跡 =====
+## 不用任何直線／圈圈提示（owner 2026-12-28：那些黃線像發射線）。
+## 只把最近幾個位置畫成逐格變淡、變小的本體輪廓，讀成「甩動時的餘影」。
+const TRAIL_MAX: int = 7
+var _trail: Array[Dictionary] = []
+var _trail_t: float = 0.0
+
+
+func _tick_trail(delta: float) -> void:
+	# 拖曳或高速飛行時才留影；停下來就自然淡掉。
+	var moving := _dragging or _air_mode
+	if moving:
+		_trail_t -= delta
+		if _trail_t <= 0.0:
+			_trail_t = 0.035
+			_trail.append({
+				"p": Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset,
+				"r": _body_radius(),
+				"t": 0.0,
+			})
+			if _trail.size() > TRAIL_MAX:
+				_trail.pop_front()
+	for i in range(_trail.size() - 1, -1, -1):
+		var g: Dictionary = _trail[i]
+		g["t"] = float(g["t"]) + delta
+		if float(g["t"]) > 0.34:
+			_trail.remove_at(i)
+
+
+func _draw_trail() -> void:
+	if _trail.is_empty():
 		return
-	var r := _body_radius()
-	var start := _drag_press_pos
-	var last: Vector2 = start
-	if _drag_samples.size() >= 2:
-		var s: Dictionary = _drag_samples[_drag_samples.size() - 1]
-		last = Vector2(float(s["x"]), float(s["y"]))
-	var yellow := Color(1.0, 0.85, 0.35, 0.75)
-	draw_circle(start, maxf(3.0, r * 0.10), Color(1.0, 0.85, 0.35, 0.30))
-	draw_arc(start, maxf(4.0, r * 0.16), 0.0, TAU, 24, yellow, maxf(1.5, r * 0.025), true)
-	if last.distance_to(start) > 2.0:
-		draw_line(start, last, yellow, maxf(2.0, r * 0.035), true)
-		# 末端箭頭：兩道短線，讀得出「往這個方向甩」。
-		var dir := (last - start).normalized()
-		var back := last - dir * r * 0.28
-		var n := Vector2(-dir.y, dir.x) * r * 0.11
-		draw_line(last, back + n, yellow, maxf(2.0, r * 0.03), true)
-		draw_line(last, back - n, yellow, maxf(2.0, r * 0.03), true)
+	var tint := _slime_tint()
+	for i in range(_trail.size()):
+		var g: Dictionary = _trail[i]
+		var age := clampf(float(g["t"]) / 0.34, 0.0, 1.0)
+		var a := (1.0 - age) * 0.24 * (float(i + 1) / float(_trail.size()))
+		if a <= 0.005:
+			continue
+		var r: float = float(g["r"]) * (0.98 - 0.18 * age)
+		_draw_body_silhouette(g["p"], r, Color(tint.r, tint.g, tint.b, a))
+
+
+## 殘影用本體色（貼圖主色），不是黑灰，才讀成一體的膠體餘影。
+func _slime_tint() -> Color:
+	if _body_key == "blue":
+		return Color("#3A99D6")
+	var t: Texture2D = _body_tex.get(_body_key, null) as Texture2D
+	if t != null:
+		return Color("#3A99D6")
+	return body_color
+
+
+## 簡化的本體輪廓（上尖下圓），只填色不描邊。
+func _draw_body_silhouette(at: Vector2, radius: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var seg := 28
+	for i in range(seg):
+		var a := TAU * float(i) / float(seg)
+		var sx := cos(a) * radius
+		var sy := sin(a) * radius
+		if sin(a) < 0.0:
+			sy *= 1.0 + 0.34 * pow(-sin(a), 3.0)
+			sx *= 1.0 - 0.20 * pow(-sin(a), 6.0)
+		else:
+			sy *= 0.92
+		pts.append(at + Vector2(sx, sy))
+	draw_colored_polygon(pts, col)
 
 
 ## ===== 舞台背景（淺暖色 2.5D 舞台）=====
@@ -1389,7 +1455,7 @@ func _draw() -> void:
 	# 不碰 page 的 HUD／分頁／底部面板，也不引入綠系色票。
 	_draw_stage_bg(size)
 	_draw_storm_swirl()
-	_draw_drag_hint()
+	_draw_trail()
 
 	var center := Vector2(size.x * center_ratio.x, _center_y())
 	var zoom := _stage_zoom()
@@ -1754,16 +1820,122 @@ func _draw_drops(radius: float) -> void:
 		var rar := float(d["rarity"])
 		var r := radius * (0.078 + 0.008 * minf(rar, 6.0))
 		var t := float(d["t"])
-		# 落地小彈一下（pop-in），之後靜止等待被吃。
 		var pop := 1.0
 		if t < 0.18:
 			pop = 0.55 + 0.45 * (t / 0.18)
 		var bob := sin(t * 2.4 + p.x * 0.05) * r * 0.06
-		_circle_blob(p + Vector2(0.0, bob), r * pop, col)
-		# 稀有食物：外圈一點微光，方便一眼看出哪顆值得留。
+		var at := p + Vector2(0.0, bob)
+		var rr := r * pop
+		# 落地橢圓影：食物是「放」在桌上，不是浮著。
+		draw_set_transform(Vector2(at.x, p.y + rr * 0.92), 0.0, Vector2(1.0, 0.32))
+		draw_circle(Vector2.ZERO, rr * 1.02, Color(0.14, 0.20, 0.26, 0.13))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# 有對應料理圖就用圖；沒有才用程式畫的替代品。
+		if not _draw_food_tex(d, at, rr):
+			_draw_food_fallback(d, at, rr, col)
 		if rar >= 4.0:
-			draw_arc(p + Vector2(0.0, bob), r * 1.45, 0.0, TAU, 20,
-				Color(1.0, 0.95, 0.7, 0.18 + 0.10 * sin(t * 3.0)), maxf(1.0, r * 0.14), true)
+			draw_arc(at, rr * 1.45, 0.0, TAU, 20,
+				Color(1.0, 0.95, 0.7, 0.18 + 0.10 * sin(t * 3.0)), maxf(1.0, rr * 0.14), true)
+
+
+## 料理圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
+## 以後每道料理各自丟圖進來即可生效，不必改程式。
+var _food_tex_cache: Dictionary = {}
+
+
+func _draw_food_tex(d: Dictionary, at: Vector2, r: float) -> bool:
+	var key := str(d.get("food_id", ""))
+	if key.is_empty():
+		return false
+	var tex: Texture2D = _food_tex_cache.get(key, null) as Texture2D
+	if tex == null:
+		var path := "res://assets/food/%s.png" % key
+		if not ResourceLoader.exists(path):
+			return false
+		tex = load(path) as Texture2D
+		if tex == null:
+			return false
+		_food_tex_cache[key] = tex
+	var h := r * 2.0
+	var w := h * (float(tex.get_width()) / maxf(1.0, float(tex.get_height())))
+	draw_texture_rect(tex, Rect2(at - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), false)
+	return true
+
+
+## 替代品（等料理圖到齊前的佔位）：草莓／杯子蛋糕／柳橙片 三選一，
+## 用 drop 的 "kind" 決定，沒指定就依顏色挑最接近的一種。
+func _draw_food_fallback(d: Dictionary, at: Vector2, r: float, col: Color) -> void:
+	match str(d.get("kind", "")):
+		"berry":
+			_draw_berry(at, r)
+		"cupcake":
+			_draw_cupcake(at, r)
+		"orange":
+			_draw_orange(at, r)
+		_:
+			if col.r > 0.75 and col.g < 0.6:
+				_draw_berry(at, r)
+			elif col.b > 0.7:
+				_draw_orange(at, r)
+			else:
+				_draw_cupcake(at, r)
+
+
+func _draw_berry(at: Vector2, r: float) -> void:
+	# 草莓：上寬下尖的紅身 + 綠蒂 + 兩顆籽。
+	var body := PackedVector2Array()
+	var seg := 18
+	for i in range(seg):
+		var a := TAU * float(i) / float(seg)
+		var k := 1.0 - 0.30 * maxf(0.0, sin(a))   # 下方收尖
+		body.append(at + Vector2(cos(a) * r * 0.92 * (1.0 - 0.12 * maxf(0.0, sin(a))),
+			sin(a) * r * k))
+	draw_colored_polygon(body, Color("#e8506b"))
+	draw_circle(at + Vector2(-r * 0.28, -r * 0.30), r * 0.20, Color(1, 1, 1, 0.34))
+	# 綠蒂：三個小三角
+	var leaf := Color("#4fae6a")
+	for i in range(3):
+		var ang := -PI * 0.75 - float(i) * 0.42
+		var tip := at + Vector2(cos(ang), sin(ang)) * r * 0.92
+		var b1 := at + Vector2(cos(ang + 0.30), sin(ang + 0.30)) * r * 0.42
+		var b2 := at + Vector2(cos(ang - 0.30), sin(ang - 0.30)) * r * 0.42
+		draw_colored_polygon(PackedVector2Array([tip, b1, b2]), leaf)
+	# 籽
+	for i in range(3):
+		var sx := -r * 0.34 + float(i) * r * 0.34
+		draw_circle(at + Vector2(sx, r * 0.10), r * 0.075, Color("#ffe6a8"))
+
+
+func _draw_cupcake(at: Vector2, r: float) -> void:
+	# 杯子蛋糕：下梯形紙杯 + 上三球奶油 + 頂端小紅點。
+	var cup := PackedVector2Array([
+		at + Vector2(-r * 0.62, r * 0.05),
+		at + Vector2(-r * 0.46, r * 0.95),
+		at + Vector2(r * 0.46, r * 0.95),
+		at + Vector2(r * 0.62, r * 0.05),
+	])
+	draw_colored_polygon(cup, Color("#e8b978"))
+	draw_line(at + Vector2(-r * 0.20, r * 0.12), at + Vector2(-r * 0.14, r * 0.92),
+		Color(0, 0, 0, 0.10), maxf(1.0, r * 0.10))
+	draw_line(at + Vector2(r * 0.20, r * 0.12), at + Vector2(r * 0.14, r * 0.92),
+		Color(0, 0, 0, 0.10), maxf(1.0, r * 0.10))
+	var cream := Color("#fff4e2")
+	draw_circle(at + Vector2(-r * 0.30, r * 0.02), r * 0.42, cream)
+	draw_circle(at + Vector2(r * 0.30, r * 0.02), r * 0.42, cream)
+	draw_circle(at + Vector2(0.0, -r * 0.38), r * 0.46, cream)
+	draw_circle(at + Vector2(-r * 0.22, -r * 0.42), r * 0.14, Color(1, 1, 1, 0.55))
+	draw_circle(at + Vector2(0.0, -r * 0.78), r * 0.13, Color("#e8506b"))
+
+
+func _draw_orange(at: Vector2, r: float) -> void:
+	# 柳橙片：外圈橘皮 + 內圈果肉 + 六道瓣線。
+	draw_circle(at, r * 0.96, Color("#f59a3c"))
+	draw_circle(at, r * 0.80, Color("#ffc46b"))
+	for i in range(6):
+		var a := TAU * float(i) / 6.0 + 0.26
+		draw_line(at, at + Vector2(cos(a), sin(a)) * r * 0.74,
+			Color(1, 1, 1, 0.55), maxf(1.0, r * 0.085))
+	draw_circle(at + Vector2(-r * 0.26, -r * 0.34), r * 0.16, Color(1, 1, 1, 0.38))
 
 
 ## 豆形食物本體：同 `_draw_food_blob` 的語彙，但不需要內凹（不是在嘴裡）。
@@ -2022,10 +2194,9 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	if _storm_face_t >= 0.0:
 		var fk := clampf(_storm_face_t / STORM_FACE_TIME, 0.0, 1.0)
 		open_amt = lerpf(open_amt, 0.42, 1.0 - fk)
-	# 固定大嘴已移除；需要時把 SHOW_MOUTH_NORMAL 打開即可復原，
-	# 暈眩表情的波浪嘴走 _draw_dizzy_face，不受此開關影響。
-	if SHOW_MOUTH_NORMAL:
-		_draw_mouth(origin.x, mouth_y, radius, open_amt)
+	# 嘴巴（owner 2026-12-28 定案 A）：平常只有一條細弧線；
+	# 只有進食／咀嚼時才往下張開成半圓口腔，嚼完收回弧線。
+	_draw_smile(origin.x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
 
@@ -2044,17 +2215,6 @@ func _draw_dizzy_face(origin: Vector2, radius: float) -> void:
 			var p := c + Vector2(cos(a), sin(a)) * rr * 2.2
 			draw_line(prev, p, Color("#1f2d3a"), maxf(1.0, radius * 0.018))
 			prev = p
-	# 剩餘秒數回饋：頭頂一顆深色膠囊，讀得到「還要暈多久」。
-	var txt := "%.1fs" % maxf(0.0, _stun_left)
-	var font := ThemeDB.fallback_font
-	var fs := maxi(10, int(radius * 0.20))
-	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var tp := Vector2(origin.x - tw * 0.5, origin.y - radius * 1.28)
-	draw_rect(Rect2(tp - Vector2(6.0, 2.0), Vector2(tw + 12.0, fs + 8.0)),
-		Color(0.05, 0.11, 0.19, 0.72), true)
-	draw_string(font, tp + Vector2(0.0, font.get_ascent(fs)),
-		txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#ffd166"))
-
 	var mouth_y := origin.y + radius * 0.24
 	var w := radius * 0.14
 	draw_line(Vector2(origin.x - w, mouth_y), Vector2(origin.x - w * 0.34, mouth_y + radius * 0.03),
@@ -2092,6 +2252,56 @@ func _draw_eat_sparks(origin: Vector2, radius: float) -> void:
 ##   2. 同色系細描邊（比身體外框細很多）—— 把洞「吃進」果凍裡
 ##   3. 下緣外側的果凍濕潤微反光
 ## 口腔基底用 #331f2e，禁用純黑；無舌頭。
+## 新嘴巴：平常一條細弧線，進食時張開成小口腔。
+## 不用舊的 assets/face/mouth.png（owner：那張太醜）。
+func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
+	var ink := Color("#1f2d3a")
+	# 只有咀嚼中才算「進食」；_chew_t < 0 就是靜止表情。
+	var eat := clampf(_chew_curve() if _chew_t >= 0.0 else 0.0, 0.0, 1.0)
+	var w := radius * 0.30
+	# 弧線弧度隨吃東西變化：平常微微上揚（笑），進食時往下凹。
+	var dip := radius * (0.06 + 0.14 * eat)
+	var y0 := cy - radius * 0.02
+	var lw := maxf(1.6, radius * 0.030)
+	if eat <= 0.02:
+		# 靜態：一條三段折線的微笑弧（不用 Bezier，省節點也夠圓）。
+		var pts := PackedVector2Array([
+			Vector2(cx - w, y0 - radius * 0.01),
+			Vector2(cx - w * 0.45, y0 + radius * 0.055),
+			Vector2(cx, y0 + radius * 0.072),
+			Vector2(cx + w * 0.45, y0 + radius * 0.055),
+			Vector2(cx + w, y0 - radius * 0.01),
+		])
+		draw_polyline(pts, ink, lw, true)
+		return
+	# 進食：口腔（深藍內底）+ 淺色口底 + 上緣唇線。
+	var mouth := PackedVector2Array()
+	var seg := 14
+	for i in range(seg + 1):
+		var u := float(i) / float(seg)      # 0..1 沿上緣
+		var x := lerpf(-w, w, u)
+		var y := y0 + sin(u * PI) * radius * 0.012
+		mouth.append(Vector2(cx + x, y))
+	for i in range(seg + 1):
+		var u2 := 1.0 - float(i) / float(seg)
+		var x2 := lerpf(-w, w, u2)
+		var y2 := y0 + sin(u2 * PI) * dip
+		mouth.append(Vector2(cx + x2, y2))
+	draw_colored_polygon(mouth, Color("#0d2b47"))
+	# 口底亮面（舌）：貼在下緣。
+	for i in range(seg + 1):
+		var u3 := float(i) / float(seg)
+		pass
+	var tongue_c := Vector2(cx, y0 + dip * 0.62)
+	draw_set_transform(tongue_c, 0.0, Vector2(1.0, 0.55))
+	draw_circle(Vector2.ZERO, w * 0.62, Color("#5b9fd0"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 唇線：上緣再壓一道，邊界才不會糊。
+	draw_polyline(PackedVector2Array([
+		Vector2(cx - w, y0), Vector2(cx, y0 + radius * 0.012), Vector2(cx + w, y0)
+	]), ink, lw, true)
+
+
 func _draw_mouth(cx: float, cy: float, radius: float, open_amt: float) -> void:
 	# 嘴巴改用美術圖（assets/face/mouth.png，owner 2026-12-25 提供）。
 	# 圖是「張開的口腔」：外圍深藍凹面 + 底部較亮的橢圓（舌／口底）。
