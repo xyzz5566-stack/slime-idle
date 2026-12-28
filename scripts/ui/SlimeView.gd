@@ -142,6 +142,11 @@ const STORM_TRIGGER_COUNT: int = 4
 const STORM_HOLD_TIME: float = 2.0
 const STORM_COOLDOWN: float = 4.0
 var _storm_cd: float = 0.0
+## 吸入風暴演出：吸完的氣泡往上飄，消化鎖結束時再補一圈「打嗝」泡泡。
+## 純視覺，不參與物理，也不碰 triangulation。
+var _storm_fx: Array[Dictionary] = []
+var _storm_digest_active: bool = false
+const STORM_BUBBLE_LIFE: float = 1.1
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
@@ -185,6 +190,7 @@ func _process(delta: float) -> void:
 			_chew_t = -1.0
 
 	_advance_eat_sparks(delta)
+	_advance_storm_fx(delta)
 	_tick_physics(delta)
 	_tick_act(delta)
 	_tick_drops(delta)
@@ -260,6 +266,8 @@ func _do_storm() -> void:
 	_drops = keep
 	if any:
 		_drop_cd = 0.2
+		_storm_digest_active = true
+		_spawn_storm_bubbles(col, 16, 1.0)
 		eat_storm(col)
 
 
@@ -396,6 +404,10 @@ func _tick_act(delta: float) -> void:
 ## ===== 2.5D 拋物線 + 反彈 + 暈眩（claw.js 定案數值）=====
 func _tick_physics(delta: float) -> void:
 	_digest_lock = maxf(0.0, _digest_lock - delta)
+	# 消化鎖收尾：補一圈上浮泡泡當「吞完了」的回饋，然後解鎖。
+	if _storm_digest_active and _digest_lock <= 0.0:
+		_storm_digest_active = false
+		_spawn_storm_bubbles(_chew_color, 10, 0.75)
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
 	_recover_t = maxf(0.0, _recover_t - delta)
 	_tick_impact_rings(delta)
@@ -542,6 +554,55 @@ func _tick_impact_rings(delta: float) -> void:
 			_impact_rings.remove_at(i)
 		else:
 			_impact_rings[i] = ring
+
+
+## ===== 吸入風暴的消化／氣泡回饋 =====
+## 進食、消化、吸完的泡泡都走同一套：只往上飄、只淡出，不改任何物理狀態。
+func _spawn_storm_bubbles(food_color: Color, count: int, power: float) -> void:
+	var r := _body_radius()
+	if r <= 0.0:
+		r = minf(size.x, size.y) * 0.30 * body_scale
+	var base := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	for i in range(count):
+		var a := TAU * float(i) / float(maxi(1, count)) + randf_range(-0.3, 0.3)
+		var dist := r * randf_range(0.30, 0.85)
+		_storm_fx.append({
+			"p": base + Vector2(cos(a), sin(a) * 0.72) * dist,
+			"v": Vector2(randf_range(-26.0, 26.0), randf_range(-92.0, -48.0)) * power,
+			"r": r * randf_range(0.055, 0.115) * power,
+			"col": food_color.lerp(Color.WHITE, 0.45),
+			"t": 0.0,
+			"life": STORM_BUBBLE_LIFE * randf_range(0.75, 1.15),
+		})
+
+
+## 泡泡推進：升、微飄、淡出。life 到期即移除，不會累積。
+func _advance_storm_fx(delta: float) -> void:
+	if _storm_fx.is_empty():
+		return
+	for i in range(_storm_fx.size() - 1, -1, -1):
+		var b: Dictionary = _storm_fx[i]
+		b["t"] = float(b["t"]) + delta
+		if float(b["t"]) >= float(b["life"]):
+			_storm_fx.remove_at(i)
+			continue
+		var v: Vector2 = b["v"]
+		v.x *= pow(0.9, delta)
+		v.y -= 34.0 * delta
+		b["v"] = v
+		b["p"] = (b["p"] as Vector2) + v * delta
+
+
+## 泡泡繪製：半透明實心 + 一點亮邊，故意壓在身體上層當「吞嚥感」。
+func _draw_storm_fx() -> void:
+	for b in _storm_fx:
+		var k := clampf(float(b["t"]) / maxf(0.01, float(b["life"])), 0.0, 1.0)
+		var col: Color = b["col"]
+		var r: float = b["r"] * (1.0 + 0.35 * k)
+		var a := (1.0 - k) * 0.55
+		var p: Vector2 = b["p"]
+		draw_circle(p, r, Color(col.r, col.g, col.b, a))
+		draw_arc(p, r, 0.0, TAU, 16, Color(1, 1, 1, a * 0.7), maxf(1.0, r * 0.16), true)
 
 
 func _draw_impact_rings() -> void:
@@ -1176,6 +1237,7 @@ func _draw() -> void:
 	if SHOW_FOOD_IN_BODY:
 		_draw_food(origin, radius, squash, stretch)
 	_draw_impact_rings()
+	_draw_storm_fx()
 	_draw_drops(radius)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
