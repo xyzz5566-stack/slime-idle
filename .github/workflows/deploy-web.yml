@@ -63,36 +63,17 @@ jobs:
           cp .github/web/nojekyll build/web/.nojekyll
           ls -la build/web
 
-      - name: Version asset filenames (cache-bust)
-        run: |
-          set -euo pipefail
-          # GitHub Pages 對 index.pck / index.wasm 只給 10 分鐘快取，檔名又永遠一樣。
-          # 玩家在部署途中或剛部署完開頁，瀏覽器／CDN 會拿到「舊的 pck + 新的 wasm」，
-          # 引擎在 wasm-instantiate 階段等 run dependencies 就永遠卡住（紅字迴圈）。
-          # 解法：把兩個大檔改成帶 commit 版本的檔名，URL 一旦變動就不可能吃到舊快取。
-          SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
-          mv build/web/index.pck "build/web/index-${SHA}.pck"
-          mv build/web/index.wasm "build/web/index-${SHA}.wasm"
-          sed -i \
-            -e "s|\"executable\":\"index\"|\"executable\":\"index-${SHA}\"|" \
-            -e "s|\"index\.pck\"|\"index-${SHA}.pck\"|g" \
-            -e "s|\"index\.wasm\"|\"index-${SHA}.wasm\"|g" \
-            build/web/index.html
-          grep -a -q "index-${SHA}.wasm" build/web/index.html
-          ls -la build/web
-          # 保險：仍被舊快取 HTML 指到的無版本檔名也要存在，否則舊頁 fetch 直接 404 卡在 wasm-instantiate。
-          cp "build/web/index-${SHA}.pck" build/web/index.pck
-          cp "build/web/index-${SHA}.wasm" build/web/index.wasm
-          ls -la build/web
-
+      # 已改回固定檔名 index.pck / index.wasm：帶 sha 的檔名在無痕/舊頁上會 404，
+      # 反而讓 wasm-instantiate 永遠等不到檔案，故移除改名步驟。
       - name: Verify build is not stale
         run: |
           set -euo pipefail
           test -s build/web/index.html
-          test -s build/web/index-*.pck
-          test -s build/web/index-*.wasm
-          grep -a -q "轉職" build/web/index-*.pck
-          # 防快取 meta 必須真的進到匯出的 shell，否則舊頁會繼續指向已刪除的 wasm 檔名。
+          test -s build/web/index.pck
+          test -s build/web/index.wasm
+          grep -a -q "轉職" build/web/index.pck
+          grep -a -q '"executable":"index"' build/web/index.html
+          # 防快取 meta 必須真的進到匯出的 shell。
           grep -a -q 'http-equiv="cache-control"' build/web/index.html
           grep -a -q 'http-equiv="pragma"' build/web/index.html
 
