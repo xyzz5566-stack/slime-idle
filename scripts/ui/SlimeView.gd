@@ -703,8 +703,14 @@ const STAGE_DOT_STEP: float = 44.0
 var stage_enabled: bool = true
 
 
+## 只在「活動區」尺寸下鋪滿舞台；卡片模式（420x420 小方塊）不畫，
+## 否則會在版面中央出現一個突兀的暖色方框，還會蓋住卡片底。
+const STAGE_MIN_W: float = 480.0
+const STAGE_MIN_H: float = 300.0
+
+
 func _draw_stage_bg(sz: Vector2) -> void:
-	if not stage_enabled or sz.x < 8.0 or sz.y < 8.0:
+	if not stage_enabled or sz.x < STAGE_MIN_W or sz.y < STAGE_MIN_H:
 		return
 	draw_rect(Rect2(Vector2.ZERO, sz), STAGE_BG, true)
 	# 細點陣：固定 44px 間距，螢幕小就自動減量，不做逐點分支外的額外配置。
