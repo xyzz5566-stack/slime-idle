@@ -720,7 +720,7 @@ const SHOW_MOUTH_NORMAL: bool = false
 func _center_y() -> float:
 	if _stage_zoom() != 1.0:
 		return size.y * STAGE_CENTER_Y
-	return _center_y()
+	return size.y * 0.58
 
 
 func _stage_zoom() -> float:
