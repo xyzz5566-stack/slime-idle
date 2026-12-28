@@ -1146,20 +1146,41 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 
 ## 用身體空間漸層填一個多邊形（零 shader）。
 ## 凹多邊形必須先三角化，否則 draw_polygon 會畫出扇形破圖。
+## offset_polygon(JOIN_ROUND) 會產生大量幾乎重合的頂點，triangulate_polygon
+## 遇到退化輸入會直接失敗（ERROR: Invalid polygon data, triangulation failed），
+## 所以一律先清掉重合點，失敗再退到凸包，最後才放棄這一格。
+func _sanitize_poly(poly: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in poly:
+		if out.is_empty() or out[out.size() - 1].distance_to(p) > 0.05:
+			out.append(p)
+	while out.size() >= 2 and out[0].distance_to(out[out.size() - 1]) <= 0.05:
+		out.remove_at(out.size() - 1)
+	return out
+
+
 func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
-	if poly.size() < 3:
+	var src := _sanitize_poly(poly)
+	if src.size() < 3:
 		return
-	var idx := Geometry2D.triangulate_polygon(poly)
-	if idx.size() >= 3:
-		var tri := PackedVector2Array()
-		var cols := PackedColorArray()
-		for i in idx:
-			var v := poly[i]
-			tri.append(v)
-			cols.append(_body_space_color(v, origin, radius))
-		draw_polygon(tri, cols)
-		return
-	draw_colored_polygon(poly, _body_space_color(poly[0], origin, radius))
+	var idx := Geometry2D.triangulate_polygon(src)
+	if idx.size() < 3:
+		var hull := Geometry2D.convex_hull(src)
+		if hull.size() >= 2 and hull[0].is_equal_approx(hull[hull.size() - 1]):
+			hull.remove_at(hull.size() - 1)
+		src = _sanitize_poly(hull)
+		if src.size() < 3:
+			return
+		idx = Geometry2D.triangulate_polygon(src)
+		if idx.size() < 3:
+			return
+	var tri := PackedVector2Array()
+	var cols := PackedColorArray()
+	for i in idx:
+		var v := src[i]
+		tri.append(v)
+		cols.append(_body_space_color(v, origin, radius))
+	draw_polygon(tri, cols)
 
 
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
