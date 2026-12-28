@@ -149,6 +149,7 @@ var _storm_digest_active: bool = false
 const STORM_BUBBLE_LIFE: float = 1.1
 ## 消化收尾的「滿足表情」短脈衝：只覆寫嘴巴開口量，不動 expression_id。
 var _storm_face_t: float = -1.0
+var _steam_t: float = 0.0
 const STORM_FACE_TIME: float = 0.6
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
@@ -299,6 +300,8 @@ func _tick_drops(delta: float) -> void:
 			_storm_hold = 0.0
 		if _drops.size() >= STORM_TRIGGER_COUNT and _storm_cd <= 0.0:
 			_storm_hold += delta
+			# 醞釀期間把食物往中心牽引（視覺上「被吸住」），越接近觸發拉得越快。
+			_pull_drops_to_center(delta, clampf(_storm_hold / STORM_HOLD_TIME, 0.0, 1.0))
 			if _storm_hold >= STORM_HOLD_TIME:
 				_storm_hold = 0.0
 				_storm_cd = STORM_COOLDOWN
@@ -330,6 +333,22 @@ func _tick_drops(delta: float) -> void:
 	var world := global_position + (d3["p"] as Vector2)
 	_drop_cd = 0.12
 	_eat_world(world, col)
+
+
+## 醞釀中的吸入牽引：食物沿螺旋往身體中心靠，不直接吃掉（吃掉歸 _do_storm）。
+func _pull_drops_to_center(delta: float, k: float) -> void:
+	var body_c := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
+	var speed := 26.0 + 120.0 * k
+	for d in _drops:
+		var p: Vector2 = d["p"]
+		var to := body_c - p
+		var dist := to.length()
+		if dist < 1.0:
+			continue
+		var step := minf(dist, speed * delta)
+		# 加一點切向偏移，路徑才讀成漩渦而不是直線內縮。
+		var tangent := Vector2(-to.y, to.x).normalized() * step * 0.45
+		d["p"] = p + to.normalized() * step + tangent
 
 
 ## 暴風吸入：吸光 2.5W 內全部食物（owner 選 A：一次吸完，不留尾巴）。
@@ -486,6 +505,12 @@ func _tick_act(delta: float) -> void:
 ## ===== 2.5D 拋物線 + 反彈 + 暈眩（claw.js 定案數值）=====
 func _tick_physics(delta: float) -> void:
 	_digest_lock = maxf(0.0, _digest_lock - delta)
+	# 消化中：每 0.14 秒從頭頂冒一顆淡青氣泡（「還在水裡消化」的持續感）。
+	if _digest_lock > 0.0:
+		_steam_t += delta
+		if _steam_t >= 0.14:
+			_steam_t = 0.0
+			_spawn_storm_bubbles(Color("#9be8f0"), 2, 0.55)
 	# 消化鎖收尾：補一圈上浮泡泡當「吞完了」的回饋，然後解鎖。
 	if _storm_digest_active and _digest_lock <= 0.0:
 		_storm_digest_active = false
@@ -691,6 +716,54 @@ func _draw_storm_fx() -> void:
 		var p: Vector2 = b["p"]
 		draw_circle(p, r, Color(col.r, col.g, col.b, a))
 		draw_arc(p, r, 0.0, TAU, 16, Color(1, 1, 1, a * 0.7), maxf(1.0, r * 0.16), true)
+
+
+## ===== 風暴醞釀：同心螺旋吸入氣流 =====
+## 只在「已湊滿 4 顆且還沒觸發」時畫，_storm_cd 期間不畫（冷卻中不該有吸力）。
+func _draw_storm_swirl() -> void:
+	if _storm_cd > 0.0:
+		return
+	var k := 0.0
+	if _storm_hold > 0.0:
+		k = clampf(_storm_hold / STORM_HOLD_TIME, 0.0, 1.0)
+	elif _act == Act.ABSORB and _digest_lock > 0.0:
+		k = 1.0
+	if k <= 0.01:
+		return
+	var r := _body_radius()
+	var c := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
+	var spin := _bounce_t * (2.2 + 4.0 * k)
+	for i in range(3):
+		var rr := r * (1.25 + 0.42 * float(i))
+		var a0 := spin * (1.0 + 0.25 * float(i))
+		var alpha := (0.10 + 0.16 * k) * (1.0 - 0.22 * float(i))
+		var col := Color(0.44, 0.83, 0.95, alpha)
+		var span := PI * 1.15
+		draw_arc(c, rr, a0, a0 + span, 26, col, maxf(1.5, r * 0.035), true)
+		draw_arc(c, rr, a0 + PI, a0 + PI + span, 26, col, maxf(1.5, r * 0.035), true)
+
+
+## ===== 拖曳提示：黃色拉線 + 起點圈 =====
+func _draw_drag_hint() -> void:
+	if not _dragging or _drag_samples.size() < 1:
+		return
+	var r := _body_radius()
+	var start := _drag_press_pos
+	var last: Vector2 = start
+	if _drag_samples.size() >= 2:
+		var s: Dictionary = _drag_samples[_drag_samples.size() - 1]
+		last = Vector2(float(s["x"]), float(s["y"]))
+	var yellow := Color(1.0, 0.85, 0.35, 0.75)
+	draw_circle(start, maxf(3.0, r * 0.10), Color(1.0, 0.85, 0.35, 0.30))
+	draw_arc(start, maxf(4.0, r * 0.16), 0.0, TAU, 24, yellow, maxf(1.5, r * 0.025), true)
+	if last.distance_to(start) > 2.0:
+		draw_line(start, last, yellow, maxf(2.0, r * 0.035), true)
+		# 末端箭頭：兩道短線，讀得出「往這個方向甩」。
+		var dir := (last - start).normalized()
+		var back := last - dir * r * 0.28
+		var n := Vector2(-dir.y, dir.x) * r * 0.11
+		draw_line(last, back + n, yellow, maxf(2.0, r * 0.03), true)
+		draw_line(last, back - n, yellow, maxf(2.0, r * 0.03), true)
 
 
 ## ===== 舞台背景（淺暖色 2.5D 舞台）=====
@@ -1315,6 +1388,8 @@ func _draw() -> void:
 	# 只畫在 SlimeView 自己的矩形內：淡暖底 + 細點陣 + 上下導引線，
 	# 不碰 page 的 HUD／分頁／底部面板，也不引入綠系色票。
 	_draw_stage_bg(size)
+	_draw_storm_swirl()
+	_draw_drag_hint()
 
 	var center := Vector2(size.x * center_ratio.x, _center_y())
 	var zoom := _stage_zoom()
@@ -1969,6 +2044,17 @@ func _draw_dizzy_face(origin: Vector2, radius: float) -> void:
 			var p := c + Vector2(cos(a), sin(a)) * rr * 2.2
 			draw_line(prev, p, Color("#1f2d3a"), maxf(1.0, radius * 0.018))
 			prev = p
+	# 剩餘秒數回饋：頭頂一顆深色膠囊，讀得到「還要暈多久」。
+	var txt := "%.1fs" % maxf(0.0, _stun_left)
+	var font := ThemeDB.fallback_font
+	var fs := maxi(10, int(radius * 0.20))
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var tp := Vector2(origin.x - tw * 0.5, origin.y - radius * 1.28)
+	draw_rect(Rect2(tp - Vector2(6.0, 2.0), Vector2(tw + 12.0, fs + 8.0)),
+		Color(0.05, 0.11, 0.19, 0.72), true)
+	draw_string(font, tp + Vector2(0.0, font.get_ascent(fs)),
+		txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#ffd166"))
+
 	var mouth_y := origin.y + radius * 0.24
 	var w := radius * 0.14
 	draw_line(Vector2(origin.x - w, mouth_y), Vector2(origin.x - w * 0.34, mouth_y + radius * 0.03),
