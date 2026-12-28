@@ -693,6 +693,36 @@ func _draw_storm_fx() -> void:
 		draw_arc(p, r, 0.0, TAU, 16, Color(1, 1, 1, a * 0.7), maxf(1.0, r * 0.16), true)
 
 
+## ===== 舞台背景（淺暖色 2.5D 舞台）=====
+## 顏色取自《史萊姆測試完成1》：底色 #F2EFE6 系暖白、點陣 #E2DCCB、
+## 上下導引線 #DCD5C4。刻意不用綠系色票（舊版 #eef6f2）。
+const STAGE_BG: Color = Color("#F4F1E8")
+const STAGE_DOT: Color = Color("#E0D9C7")
+const STAGE_RULE: Color = Color("#D9D2C0")
+const STAGE_DOT_STEP: float = 44.0
+var stage_enabled: bool = true
+
+
+func _draw_stage_bg(sz: Vector2) -> void:
+	if not stage_enabled or sz.x < 8.0 or sz.y < 8.0:
+		return
+	draw_rect(Rect2(Vector2.ZERO, sz), STAGE_BG, true)
+	# 細點陣：固定 44px 間距，螢幕小就自動減量，不做逐點分支外的額外配置。
+	var step := STAGE_DOT_STEP
+	var cols := int(sz.x / step)
+	var rows := int(sz.y / step)
+	if cols > 0 and rows > 0:
+		var d := Vector2.ZERO
+		for cx in range(cols):
+			for cy in range(rows):
+				d.x = step * (float(cx) + 0.5)
+				d.y = step * (float(cy) + 0.5)
+				draw_rect(Rect2(d, Vector2(1.6, 1.6)), STAGE_DOT, true)
+	# 上下導引線：標出「天花板」與「地面」，讓 2.5D 拋投有參照。
+	draw_rect(Rect2(0.0, 2.0, sz.x, 1.5), STAGE_RULE, true)
+	draw_rect(Rect2(0.0, sz.y - 3.5, sz.x, 1.5), STAGE_RULE, true)
+
+
 func _draw_impact_rings() -> void:
 	# 撞擊環位置記在物理座標系（原點 = _phys_base()），
 	# 換回 _draw 控制項座標：local = 物理點 + base - global_position。
@@ -1240,6 +1270,12 @@ func set_looks(ids: Array) -> void:
 
 func _draw() -> void:
 	var size := get_size()
+
+	# ===== 2.5D 淺暖色舞台（對齊《史萊姆測試完成1》）=====
+	# 只畫在 SlimeView 自己的矩形內：淡暖底 + 細點陣 + 上下導引線，
+	# 不碰 page 的 HUD／分頁／底部面板，也不引入綠系色票。
+	_draw_stage_bg(size)
+
 	var center := Vector2(size.x * center_ratio.x, size.y * center_ratio.y)
 	var base_radius := minf(size.x, size.y) * 0.30 * body_scale
 	if base_radius_px > 0.0:
