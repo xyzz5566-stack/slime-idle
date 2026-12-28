@@ -166,6 +166,99 @@ var _body_tex: Dictionary = {}
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
 	set_process(true)
+	_build_quick_bar()
+
+
+## ===== 互動層：點擊空處丟食物 + 底部快捷餌料列 =====
+## 只掛在 SlimeView 自己的矩形內，不碰 page 的 HUD／分頁／底部六格面板。
+const QUICK_BAR_H: float = 52.0
+var _quick_bar: HBoxContainer = null
+const QUICK_FOODS: Array = [
+	{"id": "berry", "label": "莓果", "col": Color("#ff7a7a")},
+	{"id": "pudding", "label": "布丁", "col": Color("#ffcf5c")},
+	{"id": "cookie", "label": "餅乾", "col": Color("#c9a7ff")},
+]
+
+
+func _build_quick_bar() -> void:
+	if _quick_bar != null:
+		return
+	var bar := HBoxContainer.new()
+	bar.name = "QuickBar"
+	bar.add_theme_constant_override("separation", 6)
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.offset_left = -150.0
+	bar.offset_right = 150.0
+	bar.offset_top = -QUICK_BAR_H - 6.0
+	bar.offset_bottom = -6.0
+	for item: Dictionary in QUICK_FOODS:
+		var b := _quick_button(str(item["label"]))
+		var col: Color = item["col"]
+		b.pressed.connect(func() -> void: _spawn_food_random(col))
+		bar.add_child(b)
+	var rnd := _quick_button("隨機 ×5")
+	rnd.pressed.connect(_spawn_food_scatter)
+	bar.add_child(rnd)
+	add_child(bar)
+	_quick_bar = bar
+
+
+func _quick_button(label: String) -> Button:
+	var b := Button.new()
+	b.text = label
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, QUICK_BAR_H - 8.0)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 15)
+	b.add_theme_color_override("font_color", Color("#dbeefc"))
+	# 深藍底（沿用既有面板語彙），不引入米白底與綠系色票。
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#12293f")
+	sb.border_color = Color("#2b5d85")
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(14)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	return b
+
+
+## 食物落地點：避開身體正中央，否則一丟就被嘴吸走、看不到觸手。
+func _spawn_food_random(col: Color) -> void:
+	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	var r := _body_radius()
+	for _i in range(8):
+		var a := randf() * TAU
+		var p := body + Vector2(cos(a), sin(a)) * randf_range(r * 1.8, r * 3.0)
+		var lo := Vector2(r * 0.5, r * 0.5)
+		var hi := size - lo
+		if p.x < lo.x or p.y < lo.y or p.x > hi.x or p.y > hi.y:
+			continue
+		drop_food(p, col, 1)
+		return
+	drop_food(size * 0.5 + Vector2(r * 2.0, 0.0), col, 1)
+
+
+func _spawn_food_scatter() -> void:
+	for _i in range(5):
+		_spawn_food_random(QUICK_FOODS[randi() % QUICK_FOODS.size()]["col"])
+
+
+## 點擊空白處丟一顆食物；身體附近與快捷列上方不接手，留給既有互動。
+func _input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var local := get_local_mouse_position()
+	if not Rect2(Vector2.ZERO, size).has_point(local):
+		return
+	if _quick_bar != null and _quick_bar.get_rect().has_point(local):
+		return
+	var body := Vector2(size.x * center_ratio.x, size.y * center_ratio.y) + _deform_offset
+	if local.distance_to(body) < _body_radius() * 1.3:
+		return
+	drop_food(local, QUICK_FOODS[randi() % QUICK_FOODS.size()]["col"], 1)
 
 
 func _process(delta: float) -> void:
