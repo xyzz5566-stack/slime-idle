@@ -1055,10 +1055,20 @@ func _draw() -> void:
 	var shadow_scale := 1.0 - air_k * 0.56
 	var shadow_alpha := 0.24 * (1.0 - air_k * 0.64)
 	var shadow_w := radius * 1.42 * squash * shadow_scale
-	var shadow_y := center.y + radius * 0.96 + _deform_offset.y
+	# 陰影留在「地面平面」，不可跟著 heightZ / air_lift 飛起來。
+	# 原版畫在 0.96R，身體底緣 0.92R → 只看得到影子最下緣一小條，
+	# 加上貼圖底部那圈淡白焦散，讀起來就是「身體浮在影子上面」。
+	var contact_y := center.y + radius * 0.92 * stretch + _deform_offset.y
+	var shadow_y := contact_y + radius * 0.01
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
 	draw_circle(Vector2.ZERO, shadow_w * 0.5, Color(0.06, 0.18, 0.13, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 接觸暗部：貼著底緣一小圈，把「落地」寫死；離地時自動消失。
+	if air_k < 0.9:
+		var contact_a := 0.30 * (1.0 - air_k)
+		draw_set_transform(Vector2(origin.x, contact_y), 0.0, Vector2(1.0, 0.18))
+		draw_circle(Vector2.ZERO, radius * 0.80 * squash, Color(0.04, 0.13, 0.10, contact_a))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 身體：底部圓潤、上方略尖的果凍形
 	var pts := PackedVector2Array()
@@ -1104,7 +1114,9 @@ func _draw() -> void:
 ## owner 2026-12-28 定案：取消 #062B4D 硬外框，靠實心輪廓（alpha 1.0）
 ## 與貼圖／漸層本身的明暗表現立體感；禁用淡出霧邊。
 ## 觸手不再自帶 stroke／圓頭／根部 alpha 淡出 —— 那三者就是接縫來源。
-const FILLET_RATIO: float = 0.10
+## 交界圓角半徑（身半徑倍數）。0.10 只能做出「接上去」的凹角，
+## 0.13 才讀成圖一那種「膠體從身體流出去」的寬黏合。
+const FILLET_RATIO: float = 0.13
 
 ## 取聯集／偏移後面積最大的一塊（觸手可能讓結果變成多個 poly）。
 func _largest_poly(polys: Array) -> PackedVector2Array:
@@ -1135,9 +1147,14 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 	var c_hi := Color("#f4fbfb")
 	var c_mid := Color("#44b7eb")
 	var c_rim := Color("#62caf7")
+	## 去描邊後貼圖最外緣的實測色（body_blue.png 邊緣剖面 #288DCD）。
+	## 觸手膠囊與 fillet 都吃這個函數，最外緣必須跟貼圖邊緣同色，
+	## 否則伸出處會浮出「第二種藍」＝玩家看到的接縫。
+	var c_edge := Color("#2f95d2")
 	var rel := p - origin
 	var d := rel.length() / maxf(1.0, radius)
-	var c := c_mid.lerp(c_rim, clampf((d - 0.55) / 0.55, 0.0, 1.0))
+	var c := c_mid.lerp(c_rim, clampf((d - 0.55) / 0.40, 0.0, 1.0))
+	c = c.lerp(c_edge, clampf((d - 0.84) / 0.17, 0.0, 1.0))
 	# 左上高光：離高光中心越近越白（與貼圖烤好的高光同位置）。
 	var hl := Vector2(-radius * 0.34, -radius * 0.46)
 	var hd := (rel - hl).length() / maxf(1.0, radius * 0.62)
@@ -1194,8 +1211,8 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	var max_len := w * ARM_REACH
 	var dir := aim.normalized()
 	var reach := clampf(aim.length(), 0.0, max_len) * k
-	# 根部往身體內部縮到 0.30R：整段埋在身體裡，聯集後不會露出「一條帶子」。
-	var root := origin + Vector2(_tentacle_side * radius * 0.30, radius * 0.24)
+	# 根部往身體內部縮到 0.26R：整段埋在身體裡，聯集後不會露出「一條帶子」。
+	var root := origin + Vector2(_tentacle_side * radius * 0.26, radius * 0.22)
 	var tip := root + dir * reach
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
 	var thick := radius * 0.085
@@ -1210,8 +1227,8 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 		if nx.length() < 0.001:
 			nx = Vector2(-dir.y, dir.x)
 		nx = nx.normalized()
-		# 根部加粗（1.45 → 1.0）：離開身體那一段自然鼓成 fillet，不是插上去的管子。
-		var base := lerpf(1.45, 1.0, clampf(u / 0.35, 0.0, 1.0))
+		# 根部加粗（1.55 → 1.0）：離開身體那一段自然鼓成 fillet，不是插上去的管子。
+		var base := lerpf(1.55, 1.0, clampf(u / 0.38, 0.0, 1.0))
 		var hw := thick * base * (1.0 - 0.22 * u)
 		left.append(p + nx * hw)
 		right.append(p - nx * hw)
