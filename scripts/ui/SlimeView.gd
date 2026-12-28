@@ -577,6 +577,21 @@ func _launch_from_drag() -> void:
 		_reset_act()
 
 
+
+## ===== 緩動輔助（_tick_act 使用；依 git 歷史原樣還原）=====
+func _ease_out(t: float) -> float:
+	return 1.0 - pow(1.0 - t, 2.0)
+
+
+func _ease_in_out(t: float) -> float:
+	return t * t * (3.0 - 2.0 * t)
+
+
+func _ease_in_back(t: float, s: float) -> float:
+	var c := s + 1.0
+	return 1.0 + c * pow(t - 1.0, 3.0) + s * pow(t - 1.0, 2.0)
+
+
 func play_bounce(strength: float = 1.0) -> void:
 	_bounce_strength = clampf(strength, 0.0, 2.0)
 
