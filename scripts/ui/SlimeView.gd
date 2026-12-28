@@ -147,6 +147,9 @@ var _storm_cd: float = 0.0
 var _storm_fx: Array[Dictionary] = []
 var _storm_digest_active: bool = false
 const STORM_BUBBLE_LIFE: float = 1.1
+## 消化收尾的「滿足表情」短脈衝：只覆寫嘴巴開口量，不動 expression_id。
+var _storm_face_t: float = -1.0
+const STORM_FACE_TIME: float = 0.6
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
@@ -188,6 +191,11 @@ func _process(delta: float) -> void:
 		_chew_t += delta
 		if _chew_t >= _chew_dur:
 			_chew_t = -1.0
+
+	if _storm_face_t >= 0.0:
+		_storm_face_t += delta
+		if _storm_face_t >= STORM_FACE_TIME:
+			_storm_face_t = -1.0
 
 	_advance_eat_sparks(delta)
 	_advance_storm_fx(delta)
@@ -235,6 +243,9 @@ func _tick_drops(delta: float) -> void:
 	# 一般捕食：演出結束後才吃下一顆（不重疊，否則動作會打架）。
 	# 玩家拖曳／拋投飛行／暈眩期間一律暫停進食 AI（優先權最高）。
 	if _act != Act.NONE or _drop_cd > 0.0:
+		return
+	# 消化鎖（吸入風暴）期間不吃下一顆：吃完才恢復觸手／嘴吸的捕食 AI。
+	if _digest_lock > 0.0:
 		return
 	if is_busy_2d():
 		return
@@ -408,6 +419,12 @@ func _tick_physics(delta: float) -> void:
 	if _storm_digest_active and _digest_lock <= 0.0:
 		_storm_digest_active = false
 		_spawn_storm_bubbles(_chew_color, 10, 0.75)
+		# 收尾回常態：咀嚼殘值清掉、表情交回 expression_id 的正常路徑，
+		# 並解掉捕食間隔，讓觸手抓食立刻接得上。
+		_chew_t = -1.0
+		_tentacle_k = 0.0
+		_storm_face_t = 0.0
+		_drop_cd = 0.0
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
 	_recover_t = maxf(0.0, _recover_t - delta)
 	_tick_impact_rings(delta)
@@ -1767,6 +1784,10 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 		# 咀嚼時不看表情，直接 0.12（近乎閉合）→ 1.0（大開），
 		# 否則基礎值 0.55 會讓曲線的最小值看起來「一直半開」。
 		open_amt = clampf(0.12 + chew * 0.88, 0.0, 1.0)
+	# 消化收尾的滿足微笑：短暫把嘴巴收成小弧，之後自然交回常態表情。
+	if _storm_face_t >= 0.0:
+		var fk := clampf(_storm_face_t / STORM_FACE_TIME, 0.0, 1.0)
+		open_amt = lerpf(open_amt, 0.42, 1.0 - fk)
 	_draw_mouth(origin.x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
