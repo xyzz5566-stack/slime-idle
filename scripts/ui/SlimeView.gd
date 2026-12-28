@@ -154,8 +154,6 @@ const STORM_FACE_TIME: float = 0.6
 ## 最近一次 _draw 算出的身體半徑。粒子在 _start_chew 時就要用，
 ## 但那個時機拿不到 radius（它是 _draw 的區域變數），所以暫存。
 var _draw_radius: float = 0.0
-## 嘴巴美術（owner 提供：深藍口腔 + 較亮口底）。沒有檔案時退回不畫嘴。
-var _mouth_tex: Texture2D = null
 ## 11 色身體貼圖（assets/body/body_<key>.png，由 art/out 512 化）。
 ## 造型以貼圖為準，程式只在沒有貼圖時退回多邊形，避免「有圖卻畫成色塊」。
 const BODY_KEYS: Array[String] = ["blue", "cyan", "teal", "green", "lime",
@@ -237,7 +235,11 @@ func _drop_at(local: Vector2) -> void:
 			dir = Vector2(1.0, 0.0)
 		p = body + dir.normalized() * r * 2.0
 		p = Vector2(clampf(p.x, lo.x, hi.x), clampf(p.y, lo.y, hi.y))
-	drop_food(p, Color("#ffcf5c"), 1)
+	# 還沒有真實料理資料時，先輪流用三種替代品（草莓／杯子蛋糕／柳橙）。
+	var kinds := ["berry", "cupcake", "orange"]
+	var cols := [Color("#e8506b"), Color("#e8b978"), Color("#f59a3c")]
+	var idx := randi() % kinds.size()
+	drop_food(p, cols[idx], 1, "", kinds[idx])
 
 
 func _process(delta: float) -> void:
@@ -852,8 +854,6 @@ const STAGE_BODY_ZOOM: float = 0.40
 ## 舞台中心與底部安全邊距：本體上移，底邊離六格面板留白。
 const STAGE_CENTER_Y: float = 0.42
 const STAGE_BOTTOM_PAD: float = 92.0
-## 本體上那張固定大笑嘴已移除（owner 2026-12-28）；眼睛／腮紅／高光／暈眩表情保留。
-const SHOW_MOUTH_NORMAL: bool = false
 
 
 func _center_y() -> float:
@@ -1263,12 +1263,16 @@ func debug_force(action: String, world_pos: Vector2, food_color: Color) -> void:
 
 ## 丟一顆食物到場上（local 座標）。稀有度只影響「吃得比較大口」與排序權重，
 ## 不做硬插隊（規格 §3：避免前面普通食物被晾著的怪畫面）。
-func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1) -> void:
+func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1,
+		food_id: String = "", kind: String = "") -> void:
 	_drops.append({
 		"p": local_pos,
 		"col": food_color,
 		"rarity": rarity,
 		"t": 0.0,
+		# food_id → assets/food/<id>.png（料理自己帶圖）；kind → 程式替代品。
+		"food_id": food_id,
+		"kind": kind,
 	})
 	queue_redraw()
 
@@ -2289,9 +2293,6 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 		mouth.append(Vector2(cx + x2, y2))
 	draw_colored_polygon(mouth, Color("#0d2b47"))
 	# 口底亮面（舌）：貼在下緣。
-	for i in range(seg + 1):
-		var u3 := float(i) / float(seg)
-		pass
 	var tongue_c := Vector2(cx, y0 + dip * 0.62)
 	draw_set_transform(tongue_c, 0.0, Vector2(1.0, 0.55))
 	draw_circle(Vector2.ZERO, w * 0.62, Color("#5b9fd0"))
@@ -2300,41 +2301,6 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 	draw_polyline(PackedVector2Array([
 		Vector2(cx - w, y0), Vector2(cx, y0 + radius * 0.012), Vector2(cx + w, y0)
 	]), ink, lw, true)
-
-
-func _draw_mouth(cx: float, cy: float, radius: float, open_amt: float) -> void:
-	# 嘴巴改用美術圖（assets/face/mouth.png，owner 2026-12-25 提供）。
-	# 圖是「張開的口腔」：外圍深藍凹面 + 底部較亮的橢圓（舌／口底）。
-	# 開合不再重畫形狀，而是垂直「裁切」——嘴巴張多大就露出多少，
-	# 這樣每一格都是同一張圖的同一段材質，不會出現「換一個嘴巴」的廉價感。
-	if _mouth_tex == null:
-		_load_mouth_tex()
-	var tex: Texture2D = _mouth_tex
-	if tex == null:
-		return
-
-	# 顯示寬度：沿用規格上限（約身寬 0.33 → 半徑的 0.66）。
-	var w := radius * 0.62
-	var full_h := w * (614.0 / 848.0)          # 美術 bbox 比例 848 x 614
-	var open := clampf(open_amt, 0.0, 1.0)
-	# 閉合時只留最上面那一小段（唇線），全開時露出整張圖。
-	var show := lerpf(0.18, 1.0, open)
-	var vis_h := full_h * show
-
-	# 以「嘴角」為錨點：上緣固定，往下長——和真實張嘴一樣，上唇不會飄。
-	var top := cy - full_h * 0.5
-	# 來源只取 bbox 上緣開始的 show 比例（不從整張畫布取，否則會帶到大片透明）。
-	var bbox_top := 388.0
-	var bbox_h := 614.0
-	var src := Rect2(203.0, bbox_top, 848.0, bbox_h * show)
-	var dst := Rect2(cx - w * 0.5, top, w, vis_h)
-	draw_texture_rect_region(tex, dst, src, Color(1, 1, 1, 1))
-
-
-func _load_mouth_tex() -> void:
-	var path := "res://assets/face/mouth.png"
-	if ResourceLoader.exists(path):
-		_mouth_tex = load(path)
 
 
 func _draw_headwear(origin: Vector2, radius: float) -> void:
