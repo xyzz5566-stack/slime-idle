@@ -1461,20 +1461,26 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 		body_pts: PackedVector2Array) -> bool:
 	_ensure_body_tex()
 	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
-	var has_tent := _tentacle_k > 0.01 and body_pts.size() >= 3
+	# 0.01 的殘值會生出「厚度固定、長度趨近 0」的退化膠囊（左右兩排點幾乎重疊），
+	# 聯集／內縮外擴後容易得到自交多邊形，正是 triangulation failed 的來源。
+	# 動畫頭尾低於 0.06 一律當作沒有觸手，直接畫本體，避免底部殘留與誤連。
+	var has_tent := _tentacle_k > 0.06 and body_pts.size() >= 3
 
 	if tex != null:
 		var cover := _tex_cover_poly(origin, radius, squash, stretch)
 		if has_tent:
 			var cap := _tentacle_capsule(origin, radius)
 			if cap.size() >= 3:
-				var shape := _largest_poly(Geometry2D.merge_polygons(cover, cap))
+				var merged := _largest_poly(Geometry2D.merge_polygons(cover, cap))
+				# 只取到觸手本體（沒黏上身體）時退回身體輪廓，避免整顆史萊姆消失。
+				var shape := merged if _poly_area(merged) >= _poly_area(cover) * 0.60 else cover
 				# fillet：先內縮 r 再外擴 r → 凹角變半徑 r 的圓角（凸角不動）。
 				var r := radius * FILLET_RATIO
 				var shrunk := Geometry2D.offset_polygon(shape, -r, Geometry2D.JOIN_ROUND)
 				var grown := Geometry2D.offset_polygon(_largest_poly(shrunk), r, Geometry2D.JOIN_ROUND)
 				var filleted := _largest_poly(grown)
-				if filleted.size() >= 3:
+				# 內縮外擴會放大退化輸入；只有「面積沒爆掉、還能三角化」才採用。
+				if filleted.size() >= 3 and _poly_area(filleted) <= _poly_area(shape) * 1.6:
 					shape = filleted
 				_fill_gradient(shape, origin, radius)
 		# 美術 bbox 在 1024 畫布內是 760 x 590（寬 74.2%、高 57.6%）。
@@ -1494,12 +1500,14 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 	if has_tent:
 		var cap2 := _tentacle_capsule(origin, radius)
 		if cap2.size() >= 3:
-			shape2 = _largest_poly(Geometry2D.merge_polygons(body_pts, cap2))
+			var merged2 := _largest_poly(Geometry2D.merge_polygons(body_pts, cap2))
+			if _poly_area(merged2) >= _poly_area(body_pts) * 0.60:
+				shape2 = merged2
 			var r2 := radius * FILLET_RATIO
 			var s2 := Geometry2D.offset_polygon(shape2, -r2, Geometry2D.JOIN_ROUND)
 			var g2 := Geometry2D.offset_polygon(_largest_poly(s2), r2, Geometry2D.JOIN_ROUND)
 			var f2 := _largest_poly(g2)
-			if f2.size() >= 3:
+			if f2.size() >= 3 and _poly_area(f2) <= _poly_area(shape2) * 1.6:
 				shape2 = f2
 	_fill_gradient(shape2, origin, radius)
 	return false
