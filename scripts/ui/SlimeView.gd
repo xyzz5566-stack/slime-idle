@@ -1176,13 +1176,16 @@ func _draw() -> void:
 ## 交界圓角半徑（身半徑倍數）。0.10 只能做出「接上去」的凹角，
 ## 0.13 才讀成圖一那種「膠體從身體流出去」的寬黏合。
 const FILLET_RATIO: float = 0.13
-## 觸手根部外緣起點：radius 達到這個 px 值才用完整 0.72R；
-## 更小（升級前的最小體型）則收到 0.34R，避免加粗根部露成一顆小圆球。
+## 調校台匯出的 TENTACLE_ROOT_K = 0.9 只當「外緣上限」，不直接採用：
+## 根部一律往身體內側收斂，並依體型壓一條安全上限
+## （小體型 0.26R、滿體型 0.58R），避免加粗根部（1.55x）露成一顆小圓球。
+const TENTACLE_ROOT_K: float = 0.9
 const TENTACLE_ROOT_REF_R: float = 96.0
-const TENTACLE_ROOT_MIN_RATIO: float = 0.34
+const TENTACLE_ROOT_MIN_RATIO: float = 0.26
+const TENTACLE_ROOT_MAX_RATIO: float = 0.58
 ## 貼地滑行摩擦基數（claw.js pow(0.08, dt)）。0.08 一秒就幾乎停死，
-## 手感偏短；0.105 讓落地滑行多出約 30% 距離。
-const SLIDE_FRICTION: float = 0.105
+## 手感偏短；0.115 讓落地滑行多出約 40% 距離（調校台定案值）。
+const SLIDE_FRICTION: float = 0.115
 
 ## 取聯集／偏移後面積最大的一塊（觸手可能讓結果變成多個 poly）。
 func _largest_poly(polys: Array) -> PackedVector2Array:
@@ -1294,14 +1297,14 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	var max_len := w * ARM_REACH
 	var dir := aim.normalized()
 	var reach := clampf(aim.length(), 0.0, max_len) * k
-	# claw.js drawTentacles：觸手起點在「身體外緣」而不是中心，
-	# 沿目標方向取橢圓邊緣（寬 0.78R、高 0.56R）。留 0.72/0.52 讓根部
-	# 仍略埋在身體內，聯集後的 fillet 才咬得住、不會浮出接縫。
-	# 最小體型防呆：級別低時 radius 小，0.72R 會讓加粗的根部（1.55x）
-	# 整個露在身體外，變成一顆小圓球。radius 越小就收得越裡面。
+	# 觸手錨點：不推到外緣（TENTACLE_ROOT_K=0.9 只作上限），改往身體內側收斂。
+	# 依體型壓安全上限：小體型 0.26R、滿體型 0.58R，再加一道絕對夾制，
+	# 確保加粗的根部（1.55x）永遠埋在身體裡，正下方不會露圓球或長柄。
 	var edge_dir := aim.normalized() if aim.length() > 1.0 else Vector2(_tentacle_side, 0.0)
 	var size_k := clampf(radius / TENTACLE_ROOT_REF_R, 0.0, 1.0)
-	var root_k := lerpf(TENTACLE_ROOT_MIN_RATIO, 0.72, size_k)
+	var safe_k := lerpf(TENTACLE_ROOT_MIN_RATIO, TENTACLE_ROOT_MAX_RATIO, size_k)
+	var root_k := minf(minf(safe_k, TENTACLE_ROOT_K), TENTACLE_ROOT_MAX_RATIO)
+	# 垂直方向再收一階（0.72 係數），避免正下方拉出長柄。
 	var root := origin + Vector2(edge_dir.x * radius * root_k, edge_dir.y * radius * root_k * 0.72)
 	var tip := root + dir * reach
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
