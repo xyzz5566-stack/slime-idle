@@ -121,6 +121,7 @@ var _sick_left: float = 0.0
 var _sick_total: float = 0.0
 ## 這一口是暗黑料理：嚼完才演噁心，不要在吞的瞬間切掉咀嚼。
 var _dark_bite_pending: bool = false
+var _sick_bub_t: float = 0.0
 ## 撞牆撞擊環（claw.js spawnImpactRing 對應）。
 var _impact_rings: Array[Dictionary] = []
 var _drag_samples: Array = []
@@ -416,6 +417,11 @@ func _tick_act(delta: float) -> void:
 	# 反胃硬直（暗黑料理）：期間一律不進食，等消退才恢復捕食。
 	if _sick_left > 0.0:
 		_sick_left = maxf(0.0, _sick_left - delta)
+		# 綠色小氣泡往上飄（在 _process 生，不要在 _draw 生，避免每帧重生）
+		_sick_bub_t += delta
+		if _sick_bub_t >= 0.22:
+			_sick_bub_t = 0.0
+			_spawn_storm_bubbles(Color(0.55, 0.85, 0.55), 1, 0.5)
 		return
 	# 拋投／暈眩期間暫停進食 AI，停穩後才恢復（owner 優先權規則）。
 	if is_busy_2d() and _act != Act.FLEE:
@@ -2386,9 +2392,7 @@ func _draw_sick_face(origin: Vector2, radius: float) -> void:
 		pts.append(Vector2(x, mouth_y + sin(u * TAU * 1.5) * radius * 0.05))
 	draw_polyline(pts, col, maxf(1.5, radius * 0.04), true)
 
-	# 頭頂綠色氣泡：用既有的 storm fx 粒子池，往上飄。
-	if randf() < 0.18:
-		_spawn_storm_bubbles(Color(0.55, 0.85, 0.55), 1, 0.5)
+
 
 
 ## 暈眩表情：螺旋眼 + 波浪嘴（物理撞擊後的 😵‍💫）。
