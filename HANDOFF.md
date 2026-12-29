@@ -16,7 +16,7 @@
 | 不可移動的備份 | backup/accepted-zigzag-796614e | 同上 SHA |
 | 對應 Web 成品 | Actions run 52522306839 / artifact 18145995073 | 原始 ZIP 已保留 |
 | 狀態 | 待正式部署授權 | 尚未正式上線 |
-| CLAW 本機 | 未驗證 | 需 CLAW 自行核對，不假稱已同步 |
+| CLAW 本機 | 已核對（2026-12-29, handoff/slimeidle 6f47d90） | 工作樹乾淨、無 stash；origin 各基準 SHA 與本文件相符；`AGENTS.md` 與 796614e 版本 sha256 相同（764c499e…）。未改任何程式。 |
 
 正式網址：https://xyzz5566-stack.github.io/slime-idle/
 獨立測試站：796614e 專用（Owner 持有測試網址；需要時向 Owner 取得）。
@@ -71,3 +71,13 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 同一問題連續兩次修復失敗，停止盲試，提交證據及替代方向給 Owner 決策。
 
 本輪：ChatGPT 建立交接文件；最新驗收手感已記錄；等待 CLAW 核對與 Owner 上線授權。沒有新的功能任務。
+
+## CLAW 核對紀錄（2026-12-29, 第一輪）
+- 本輪負責 AI：CLAW。Owner 已授權範圍：只同步 GitHub、唯讀讀取 HANDOFF.md／DESIGN_LOCK.md／AGENTS.md、回報同步結果；不含任何程式或部署改動。
+- 目前任務：等待 Owner 指派；無新功能。
+- 同步結果（全部為 fetch 後實測）：`origin/main`=ed6118a、`origin/gh-pages`=3d4e056、`origin/candidate/slime-throw-integration`=796614e、`origin/backup/accepted-zigzag-796614e`=796614e、`origin/handoff/slimeidle`=6f47d90，皆與上方「最近已知狀態」一致。
+- 本機已切到 `handoff/slimeidle` 追蹤 origin，`git status --short` 空、`git stash list` 空；未 push 任何分支，未動 main／gh-pages／candidate。
+- 修改檔案與原因：僅 HANDOFF.md（記錄本次核對），commit = 見本檔案最新一筆；無遊戲程式、無 CI、無建置。
+- 已驗證（靜態）：git ref／SHA 核對、AGENTS.md 與 796614ea594785bb9c38e31082120c7fc8534e34 位元組相同（sha256 764c499ebd69e718a3ba6a2c92563d662c93fb8188a611b930f251262d46743f）。
+- 未驗證：未實玩、未跑 Godot／測試／匯出（依規範容器禁止）；未取得 796614e Web 成品原始 ZIP 與測試站，故未做成品 SHA-256 比對。
+- 待辦下一步：仍等 Owner 明確授權才談正式部署；CLAW 目前等待指派。未提交工作：無（本文件 commit 除外）。
