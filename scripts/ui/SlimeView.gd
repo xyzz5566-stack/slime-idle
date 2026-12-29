@@ -208,6 +208,8 @@ const THROW_FX_STEP: float = 1.0 / 60.0
 const THROW_PULL_MAX: float = 90.0
 const THROW_MAX_STRETCH: float = 0.45
 const THROW_LAND_SQUASH: float = 0.42
+# 亂丟原型 speed > 90 才視作有力甩出；慢放使用現有高度自然落下。
+const THROW_RELEASE_MIN_SPEED: float = 90.0
 const THROW_SPRING_K: float = 0.18
 const THROW_SPRING_DAMP: float = 0.78
 var _throw_scale_y: float = 1.0
@@ -347,6 +349,8 @@ func _input(event: InputEvent) -> void:
 			return
 		# 放開
 		if _dragging:
+			# 收入放手點及時間；停住手指後放開不可沿用先前甩動的速度。
+			drag_move(mb.position - rect.position)
 			drag_end()
 			get_viewport().set_input_as_handled()
 			return
@@ -769,9 +773,10 @@ func _tick_physics(delta: float) -> void:
 	# 後牆（舞台遠端）＝真牆面，鏡像反射。
 	if _ground.y <= miny:
 		_ground.y = miny
-		_vy = absf(_vy) * _wall_rest()
-		_deform_scale = Vector2(1.2, 0.82)
-		_spawn_impact_ring(Vector2(_ground.x, miny - _height_z), Color("#30A4E4"), 46.0)
+		if _vy < 0.0:
+			_vy = absf(_vy) * _wall_rest()
+			_deform_scale = Vector2(1.2, 0.82)
+		# 舞台撞擊不再畫圓環；貼牆靜止不反覆重置形變。
 	# 地板前緣不是牆：把史萊姆滑到邊界就停住（保留 vx 讓它沿邊緣滑），
 	# 不再把 _vy 反向 —— 那才是影片裡「觸地逆向彈回」的來源。
 	elif _ground.y >= maxy:
@@ -797,8 +802,9 @@ func _tick_physics(delta: float) -> void:
 					_vy = planar_v.y
 			# 落地使用拋飛原型的單一垂直彈簧；取消舊撞擊縮放，避免疊乘。
 			_throw_land(fall_speed)
-			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
-			_spawn_impact_ring(Vector2(_ground.x, _ground.y), Color("#288DCD"), 52.0)
+			# 已累計暈眩且剩餘彈跳高度很低時，提前貼地滑行。
+			if _pending_stun > 0.0 and Vector2(_vx, _vy).length() < EARLY_DIZZY_SPEED and _vz < EARLY_DIZZY_SPEED:
+				_vz = 0.0
 		else:
 			_vz = 0.0
 			# 地面摩擦只在「貼地且無再彈」時生效（claw.js 相同分支）。
@@ -831,8 +837,9 @@ func _tick_physics(delta: float) -> void:
 			_recover_t = 0.42
 			_deform_scale = Vector2(0.86, 1.18)
 
-	if _hit_flash > 0.0:
-		_deform_scale = _deform_scale.lerp(Vector2.ONE, delta * 4.0)
+	# 後牆、暈眩恢復縮放都要持續回正，不依賴短暫 hit_flash。
+	if _act == Act.NONE and _deform_scale != Vector2.ONE:
+		_deform_scale = _deform_scale.lerp(Vector2.ONE, clampf(delta * 4.0, 0.0, 1.0))
 
 	_clamp_ground()
 
@@ -840,7 +847,7 @@ func _tick_physics(delta: float) -> void:
 ## 牆面撞擊：輕/重累計暈眩秒數（上限 1.3s）。
 ## 撞牆：累計暈眩秒數 + 撞擊環（claw.js handleWallHit 對應）。
 ## 環半徑 min(96, 42 + impact*0.04)，顏色依輕/重門檻分級。
-func _on_wall_hit(impact: float, at: Vector2) -> void:
+func _on_wall_hit(impact: float, _at: Vector2) -> void:
 	_wall_count += 1
 	_hit_flash = 1.0
 	# 撞牆形變：以「水平被壓」發動動畫，強度吃撞擊速度。
@@ -849,14 +856,11 @@ func _on_wall_hit(impact: float, at: Vector2) -> void:
 	# 舊的定格壓扁一併取消，全部交給動畫，否則一次撞擊會被扁兩次。
 	_deform_scale = Vector2.ONE
 	_wall_hit = 0.0
-	var ring_col := Color("#2f95d2")
 	if impact >= HEAVY_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + HEAVY_STUN_ADD)
-		ring_col = Color("#f43f5e")
 	elif impact >= LIGHT_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + LIGHT_STUN_ADD)
-		ring_col = Color("#f59e0b")
-	_spawn_impact_ring(at, ring_col, minf(96.0, 42.0 + impact * 0.04))
+	# 撞擊只保留物理、形變與暈眩，不畫彩色圓環。
 
 
 ## 撞擊環（claw.js spawnImpactRing）：短暫擴散後淡出。
@@ -1234,11 +1238,16 @@ func drag_move(local_pos: Vector2) -> void:
 	# 拋飛原型的預抬與橡皮筋拉長：向上拖時影子留在地面，
 	# 下拉或水平拖仍沿現有遊戲平面移動；拋投速度採樣保留亂丟的 110ms。
 	var displacement: Vector2 = local_pos - _drag_press_pos
+	# 手指的連續位移 1:1 轉換為身體抬升；90px 上限只限制形變，不限制提起高度。
+	# 向下時先降低離地高度，碰地之後才移動地面位置。
+	var requested_height: float = _drag_height_start - displacement.y
+	var bounds: Rect2 = _phys_bounds()
+	var max_height: float = maxf(0.0, _drag_ground_start.y - bounds.position.y)
+	_height_z = clampf(requested_height, 0.0, max_height)
 	var pull: float = clampf(-displacement.y * 0.65, 0.0, THROW_PULL_MAX)
-	_height_z = _drag_height_start + pull
 	_throw_target_y = 1.0 + pull / THROW_PULL_MAX * THROW_MAX_STRETCH
 	_ground.x = _drag_ground_start.x + displacement.x
-	_ground.y = _drag_ground_start.y + maxf(0.0, displacement.y)
+	_ground.y = _drag_ground_start.y + maxf(0.0, -requested_height)
 	_clamp_ground()
 
 
@@ -1252,7 +1261,7 @@ func drag_end() -> void:
 
 func _launch_from_drag() -> void:
 	var now := Time.get_ticks_msec()
-	while _drag_samples.size() > 2 and now - int(_drag_samples[0]["t"]) > DRAG_SAMPLE_AGE_MS:
+	while _drag_samples.size() > 1 and now - int(_drag_samples[0]["t"]) > DRAG_SAMPLE_AGE_MS:
 		_drag_samples.pop_front()
 	if _drag_samples.size() >= 2:
 		var first: Dictionary = _drag_samples[0]
@@ -1269,14 +1278,20 @@ func _launch_from_drag() -> void:
 		var osp := Vector2(ovx, ovy).length()
 		_vx = clampf(ovx * spd, -cap, cap)
 		_vy = clampf(ovy * spd, -cap, cap)
-		_vz = minf(980.0 * spd, (260.0 + osp * 0.36) * spd)
-		_air_mode = true
-		# 視覺拉伸使用拋飛的每幀速度單位，與物理 px/s 分離。
-		_throw_scale_y = 1.0 + minf(THROW_MAX_STRETCH, absf(_vz) / 60.0 * 0.018)
-		_throw_scale_vel = 0.0
+		if osp >= THROW_RELEASE_MIN_SPEED:
+			_vz = minf(980.0 * spd, (260.0 + osp * 0.36) * spd)
+			_air_mode = true
+			# 保留亂丟的快速甩出初速公式。
+			_throw_scale_y = 1.0 + minf(THROW_MAX_STRETCH, absf(_vz) / 60.0 * 0.018)
+			_throw_scale_vel = 0.0
+		else:
+			_vx = 0.0
+			_vy = 0.0
+			_vz = 0.0
+			_air_mode = _height_z > 0.0
 	else:
-		_vz = 120.0
-		_air_mode = true
+		_vz = 0.0
+		_air_mode = _height_z > 0.0
 	_drag_samples.clear()
 	# 甩出去就取消進食演出，交給物理。
 	if _act != Act.NONE and _act != Act.FLEE:
@@ -1290,7 +1305,8 @@ func _throw_land(fall_speed: float) -> void:
 	var impact: float = clampf(fall_speed / (22.0 * 60.0), 0.0, 1.0)
 	_impact_t = -1.0
 	_impact_amp = 0.0
-	_throw_scale_y = 1.0 - THROW_LAND_SQUASH * (0.45 + impact * 0.55)
+	# 落地變形完全按衝擊強度遞減；不再保留 45% 的最低壓扁幅度。
+	_throw_scale_y = 1.0 - THROW_LAND_SQUASH * impact
 	_throw_scale_vel = 0.0
 	_throw_target_y = 1.0
 	_throw_land_hold = 1
@@ -1994,7 +2010,6 @@ func _draw() -> void:
 
 	if SHOW_FOOD_IN_BODY:
 		_draw_food(origin, radius, squash, stretch)
-	_draw_impact_rings()
 	_draw_storm_fx()
 	# 近處的食物壓在身體上面（遠處的已在身體之前畫過），做出 2.5D 遮擋。
 	_draw_drops(true)
@@ -2286,7 +2301,7 @@ func _build_body_outline(key: String) -> void:
 		pts.append(Vector2((r.x - float(minx)) / vw, (r.y - float(top)) / vh))
 	_body_outline[key] = {
 		"pts": pts, "w": vw, "h": vh,
-		"top": float(top), "bottom": float(bottom),
+		"top": float(top), "bottom": float(bottom), "left": float(minx),
 		"px_w": float(w), "px_h": float(h),
 	}
 
@@ -2314,11 +2329,17 @@ func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: flo
 			fallback.append(Vector2(origin.x + cos(a) * vis_w * 0.5,
 				cy + sy * ry * (1.0 if sy < 0.0 else 0.42)))
 		return fallback
+	# 用和 draw_texture_rect 完全一致的畫布尺寸與原始 alpha bbox 換算。
+	# 不可以把 squash 再乘進高度，否則壓扁時底層剪影會露出頭頂。
+	var canvas_w: float = radius * 2.0 * squash * (1024.0 / 759.0)
+	var canvas_h: float = radius * 2.0 * stretch * (1024.0 / 759.0)
+	var dest_pos: Vector2 = Vector2(origin.x - canvas_w * 0.5, bottom - canvas_h * BODY_BOTTOM_FRAC)
 	var src: PackedVector2Array = info["pts"]
 	var out := PackedVector2Array()
 	for p in src:
-		out.append(Vector2(origin.x + (p.x - 0.5) * vis_w,
-			bottom - (1.0 - p.y) * vis_h))
+		var uv: Vector2 = Vector2((float(info["left"]) + p.x * float(info["w"])) / float(info["px_w"]),
+			(float(info["top"]) + p.y * float(info["h"])) / float(info["px_h"]))
+		out.append(dest_pos + uv * Vector2(canvas_w, canvas_h))
 	return out
 
 
@@ -2344,9 +2365,10 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 			# 因此不可能再產生 "Invalid polygon data, triangulation failed"。
 			# 身體底層漸層照舊只填「貼圖剪影」：它必須與貼圖同形，
 			# 否則會從半透明邊緣透出一圈多出來的影子。
-			var body_cover := _tex_cover_poly(origin, radius, squash, stretch)
-			_fill_gradient(body_cover, origin, radius)
+			# 無觸手時只畫原始貼圖，避免多餘底層在透明邊緣露出藍影。
 			if has_tent:
+				var body_cover := _tex_cover_poly(origin, radius, squash, stretch)
+				_fill_gradient(body_cover, origin, radius)
 				_draw_tentacle_mesh(origin, radius)
 			var mx_w := radius * 2.0 * squash * (1024.0 / 759.0)
 			var mx_h := mx_w * (stretch / squash)
