@@ -226,8 +226,11 @@ func _input(event: InputEvent) -> void:
 		if _press_body and not _drag_moved and Time.get_ticks_msec() - _press_ms <= TAP_MS:
 			play_bounce(0.6)
 			return
+		# owner 2026-12-29：點空白處不要有反應（只有點在身體附近才算逗弄）。
+		# 丟食物一律走金色食物球 → 庫存頁，避免同一畫面上兩套投餵方式。
 		if not _press_body and Time.get_ticks_msec() - _press_ms <= TAP_MS:
-			_drop_at(_press_local)
+			if not _stage_light:
+				_drop_at(_press_local)
 		return
 	if event is InputEventMouseMotion:
 		if not _dragging:
@@ -911,7 +914,9 @@ const DEFORM_GAIN: float = 1.7
 ##   y 往地平線走     → z 變小 → 畫得更小（最遠）
 ## 這樣站著不動時大小就是設定的 0.14，不會因為錨點選錯而整隻縮掉。
 func _rest_y() -> float:
-	return size.y * STAGE_CENTER_Y
+	# 用 _center_y()：卡片模式（420x420）與舞台模式的休息線不同，
+	# 兩條公式混用會讓 z 錨點偏移、整隻在卡片裡縮小。
+	return _center_y()
 
 
 func _depth_px() -> float:
