@@ -85,6 +85,15 @@ var _to_pos: Vector2 = Vector2.ZERO
 var _air_lift: float = 0.0
 var _lean_dir: float = 1.0
 var _deform_scale: Vector2 = Vector2.ONE
+## 撞擊形變彈簧（owner 2026-12-29 參考圖）：參考影片是「先扁一下 → 回彈 → 微微過衝」，
+## 不是單幀定格。_impact_s 從 1 以阻尼彈簧衰減到 0，_impact_dir 記錄這次是撞到哪一側
+## （牆面水平壓、地面垂直壓），繪圖時把同一組量套到 squash/stretch。
+var _impact_s: float = 0.0
+var _impact_v: float = 0.0
+## 1 = 水平撞擊（左右牆，壓扁寬度）；0 = 垂直撞擊（地面/後牆，壓扁高度）。
+var _impact_flat: float = 0.0
+## 撞擊形變的目標平面方向（水平撞擊時用來判斷從哪邊被壓）。
+var _impact_axis: Vector2 = Vector2.RIGHT
 var _field: Rect2 = Rect2()
 var _field_ready: bool = false
 var _wall_hit: float = 0.0
@@ -105,6 +114,12 @@ const MAX_LAUNCH: float = 2400.0
 ## 刻意用「常數」而非隨機：方向永遠一致、大小永遠一樣 → 彈跳是可預測的單向漂移。
 ## 設 0.0 即回到完全純慣性（零偏折）。
 const FLOOR_DEFLECT_DEG: float = 3.0
+## 撞擊形變彈簧（owner 2026-12-29）：先扁 → 回彈 → 小過衝，彈兩下內收乾。
+## ω=26 / ζ≈0.28 → 約 0.35 秒完成，肉眼讀成「Q」而不是「抖」。
+const IMPACT_SPRING: float = 26.0 * 26.0
+const IMPACT_DAMP: float = 2.0 * 0.28 * 26.0
+## 最大壓扁幅度（乘在 1.0 上）：牆面撞擊壓 26%（參考圖「撞扁」很誇張）。
+const IMPACT_SQUASH_MAX: float = 0.26
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
@@ -212,12 +227,15 @@ const BODY_PALETTE: Dictionary = {
 	"magenta": {"main": "#F8A9FF", "band": "#FFDFFF", "rim": "#991798"},
 	"purple": {"main": "#CAC8FF", "band": "#EAECFF", "rim": "#6C5494"},
 }
-## 觸手色：亮帶往主色混 25%，讓伸出處讀成「亮帶流出去」而不是白色管子。
-const TENTACLE_BAND_MIX: float = 0.25
+## 觸手色：直接用內圈亮帶（= 高光邊框色），不混主色、不加亮芯。
+## owner 2026-12-29：觸手要貼合史萊姆高光邊框的顏色，交界才不會有第二種色階。
+const TENTACLE_BAND_MIX: float = 0.0
 ## 觸手外側描邊寬度（相對半徑）：貼圖描邊 10px / 759W = 0.0132W = 0.0264R。
 const TENTACLE_RIM_K: float = 0.026
-## 根部漸細長度比例：0.30 = 前 30% 的觸手長度內把描邊收到 0。
-const TENTACLE_RIM_TAPER: float = 0.30
+## 描邊不再漸細：owner 2026-12-29 要求「把邊框延伸出去」。
+## 整條膠囊畫等寬 rim，埋進身體的那段由貼圖覆蓋，露出的部分
+## 會與貼圖自帶的外框接在同一點上，讀成同一個框延伸出來。
+const TENTACLE_RIM_TAPER: float = 0.0
 ## 可見寬 ÷ 可見高（新母圖 bbox 759 x 579）。
 const BODY_VIS_HW: float = 579.0 / 759.0
 ## 可見下緣在 1024 畫布的位置（1008 / 1024）。
@@ -316,6 +334,15 @@ func _process(delta: float) -> void:
 	# 待機呼吸感：讓畫面不至於完全靜止。
 	_bounce_t += delta
 	_bounce_strength = lerpf(_bounce_strength, 0.0, delta * 6.0)
+
+	# 撞擊形變：阻尼彈簧（彈一下、回彈、過衝一點點再停）。
+	# 這一段刻意獨立於物理，物理算碰撞、這裡只負責「看起來軟」。
+	if _impact_s > 0.0005 or absf(_impact_v) > 0.0005:
+		_impact_v += (-IMPACT_SPRING * _impact_s - IMPACT_DAMP * _impact_v) * delta
+		_impact_s += _impact_v * delta
+		if _impact_s <= 0.0 and absf(_impact_v) < 0.02:
+			_impact_s = 0.0
+			_impact_v = 0.0
 
 	_next_blink -= delta
 	if _next_blink <= 0.0:
@@ -686,6 +713,8 @@ func _tick_physics(delta: float) -> void:
 					_vy = planar_v.y
 			var sq := minf(0.42, absf(_vz) / 1400.0)
 			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
+			# 落地也走同一支彈簧：先壓扁再回彈，強度吃落下速度。
+			_kick_impact(0.0, Vector2(0.0, -1.0), clampf(absf(_vz) / 900.0, 0.15, 1.0))
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
 			_spawn_impact_ring(Vector2(_ground.x, _ground.y), Color("#288DCD"), 52.0)
 		else:
@@ -732,8 +761,9 @@ func _tick_physics(delta: float) -> void:
 func _on_wall_hit(impact: float, at: Vector2) -> void:
 	_wall_count += 1
 	_hit_flash = 1.0
-	var sq := minf(0.45, impact / 2200.0 + 0.16)
-	_deform_scale = Vector2(1.0 - sq * 0.85, 1.0 + sq)
+	# 撞牆形變：以「水平被壓」發動彈簧，強度吃撞擊速度。
+	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_s 疊加，才會有回彈過衝。
+	_kick_impact(1.0, Vector2(signf(_vx), 0.0), clampf(impact / 2200.0 + 0.16, 0.0, 1.0))
 	var ring_col := Color("#2f95d2")
 	if impact >= HEAVY_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + HEAVY_STUN_ADD)
@@ -745,6 +775,22 @@ func _on_wall_hit(impact: float, at: Vector2) -> void:
 
 
 ## 撞擊環（claw.js spawnImpactRing）：短暫擴散後淡出。
+## 發動撞擊形變（owner 2026-12-29 參考圖「先扁一下再彈彈」）。
+## flat=1 代表水平被壓（左右牆），flat=0 代表垂直被壓（地面／天花板）。
+## strength 0..1 = 這下撞多兇，直接決定最大壓扁幅度。
+## push_dir 指向「被推開的方向」，只取水平分量用來把身體推離撞擊面。
+func _kick_impact(flat: float, push_dir: Vector2, strength: float = -1.0) -> void:
+	var s := strength
+	if s < 0.0:
+		## 未指定就用這次碰撞的速度量：慢碰只扁一點點，快撞整顆扁掉。
+		s = clampf(Vector2(_vx, _vy).length() / 1400.0 + 0.18, 0.18, 1.0)
+	_impact_s = maxf(_impact_s, clampf(s, 0.0, 1.0))
+	_impact_v = 0.0
+	_impact_flat = clampf(flat, 0.0, 1.0)
+	if absf(push_dir.x) > 0.01:
+		_impact_axis = Vector2(signf(push_dir.x), 0.0)
+
+
 func _spawn_impact_ring(at: Vector2, col: Color, ring_r: float) -> void:
 	_impact_rings.append({"at": at, "col": col, "r": ring_r, "t": 0.0, "life": 0.34})
 
@@ -1015,6 +1061,8 @@ func _end_air() -> void:
 	_ground = Vector2.ZERO
 	_deform_offset = Vector2.ZERO
 	_deform_scale = Vector2.ONE
+	_impact_s = 0.0
+	_impact_v = 0.0
 
 
 ## ===== 甩出投擲 API（page 呼叫）=====
@@ -1335,6 +1383,7 @@ func _clamp_offset() -> void:
 	if not before.is_equal_approx(_deform_offset):
 		# 撞軟牆：阻尼壓扁，複用 §4③ 的曲線，不扣血不暈。
 		_wall_hit = 1.0
+		_kick_impact(0.6, _deform_offset - before)
 
 
 func _reset_act() -> void:
@@ -1598,11 +1647,25 @@ func _draw() -> void:
 		# 依比例放大形變幅度（不動位移，只放大胖瘦），自主動作才讀得出來。
 		squash *= 1.0 + (_deform_scale.x - 1.0) * DEFORM_GAIN
 		stretch *= 1.0 + (_deform_scale.y - 1.0) * DEFORM_GAIN
-	# 撞軟牆：短暫壓扁（複用 §4③ 曲線），不扣血不暈。
-	if _wall_hit > 0.0:
-		squash *= 1.0 + 0.10 * _wall_hit
-		stretch *= 1.0 - 0.14 * _wall_hit
-	origin += _deform_offset + Vector2(0.0, _air_lift - _height_z)
+	# 撞擊形變（彈簧）：flat=1 水平被壓 → 變胖變矮；flat=0 垂直被壓 → 變扁變寬。
+	# 用同一支 _impact_s，所以「先扁→回彈→微過衝」是同一段動畫，不會兩套打架。
+	if _impact_s > 0.0:
+		var k := clampf(_impact_s, -0.35, 1.0) * IMPACT_SQUASH_MAX
+		var hk := k * _impact_flat
+		var vk := k * (1.0 - _impact_flat)
+		squash *= 1.0 + vk + hk * 0.35
+		stretch *= 1.0 - vk - hk * 0.30
+	# 被推離撞擊面：整個身體沿法向往內彈一小段（參考圖撞到牆會「插進去再彈出」）。
+	var impact_nudge := Vector2.ZERO
+	var impact_drop := 0.0
+	if _impact_s > 0.0:
+		if _impact_flat > 0.5:
+			impact_nudge = _impact_axis * _impact_s * radius * 0.10
+		else:
+			# 垂直壓扁時把身體往下補回，底線貼住地面，不會「浮空再落下」。
+			impact_drop = radius * (1.0 - stretch) * 0.92
+
+	origin += _deform_offset + impact_nudge + Vector2(0.0, impact_drop + _air_lift - _height_z)
 
 	# 地面陰影（貼在身體底部，不隨尖頂浮動）
 	# 跳躍時陰影留在地面：不吸 _air_lift，改用半徑縮小表示離地高度。
@@ -1978,9 +2041,10 @@ func _draw_tentacle_rim(outline: PackedVector2Array, radius: float) -> void:
 		var b := outline[(i + 1) % n]
 		# 膠囊點序是 left[0..k] + right[k..0]，兩端都是根部；
 		# 取「與最近端點的距離比例」當漸細依據。
-		var u := minf(float(i), float(n - 1 - i)) / maxf(1.0, float(n) * 0.5)
-		var k := clampf(u / TENTACLE_RIM_TAPER, 0.0, 1.0)
-		var w := full * k
+		var w := full
+		if TENTACLE_RIM_TAPER > 0.0:
+			var u := minf(float(i), float(n - 1 - i)) / maxf(1.0, float(n) * 0.5)
+			w = full * clampf(u / TENTACLE_RIM_TAPER, 0.0, 1.0)
 		if w < 0.35:
 			continue
 		draw_line(a, b, col, w, true)
