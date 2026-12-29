@@ -278,9 +278,6 @@ const TENTACLE_RIM_K: float = 0.026
 ## 整條膠囊畫等寬 rim，埋進身體的那段由貼圖覆蓋，露出的部分
 ## 會與貼圖自帶的外框接在同一點上，讀成同一個框延伸出來。
 const TENTACLE_RIM_TAPER: float = 0.0
-## 根部融合區貼圖的世界邊長（× 身體半徑）。0.62R 覆蓋出口 ±0.31R，
-## 大於觸手全寬（0.23R）與本體描邊寬，足夠改寫出口輪廓而不動到其他部位。
-const TENT_ROOT_PATCH_SIDE: float = 0.62
 ## 可見寬 ÷ 可見高（新母圖 bbox 759 x 579）。
 const BODY_VIS_HW: float = 579.0 / 759.0
 ## 可見下緣在 1024 畫布的位置（1008 / 1024）。
@@ -295,44 +292,6 @@ var _body_tex: Dictionary = {}
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
 	set_process(true)
-	_install_web_bridge()
-
-
-## Web 驗收橋：讓瀏覽器 console 直接擺出觸手姿態，不必依賴鍵盤焦點
-## （headless／iframe 內按鍵常收不到）。只在 web 建置啟用。
-##   window.slimeTentPose(1, 0)     全伸向右
-##   window.slimeTentPose(0.5, 0)   半伸
-##   window.slimeTentPose(1, -28)   右上斜
-##   window.slimeTentPose(0, 0)     收回（釋放固定）
-func _install_web_bridge() -> void:
-	if not OS.has_feature("web"):
-		return
-	if not Engine.has_singleton("JavaScriptBridge"):
-		return
-	var js := Engine.get_singleton("JavaScriptBridge")
-	var cb := js.create_callback(_on_web_pose)
-	js.set("slimeTentPose", cb)
-	var cb2 := js.create_callback(_on_web_pose_show)
-	js.set("slimeTentPoseShow", cb2)
-
-
-func _on_web_pose(args: Array) -> void:
-	if args.size() < 2:
-		debug_tentacle_release()
-		return
-	var k := float(args[0])
-	var deg := float(args[1])
-	if k <= 0.001:
-		debug_tentacle_release()
-	else:
-		debug_tentacle_hold(k, deg)
-
-
-## 同上，但回傳目前狀態字串（給自動截圖腳本讀）。
-func _on_web_pose_show(args: Array) -> String:
-	_on_web_pose(args)
-	return "k=%.2f hold=%s visible=%s" % [_tentacle_k, str(_tent_hold),
-		str(tentacle_visible_now())]
 
 
 ## ===== 互動層：拖曳拋投 + 點擊空處餵食 =====
@@ -2002,12 +1961,28 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 func _sanitize_poly(poly: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in poly:
+		if not (is_finite(p.x) and is_finite(p.y)):
+			return PackedVector2Array()
 		if out.size() == 0 or out[out.size() - 1].distance_squared_to(p) > 0.0001:
 			out.append(p)
 	# 首尾重合：三角化時會被視為退化邊。
 	if out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= 0.0001:
 		out.remove_at(out.size() - 1)
 	return out
+
+
+## 只在幾何無效時記一次來源；不把退化／自交的輪廓送入渲染器。
+var _invalid_poly_sources: Dictionary = {}
+
+
+func _draw_checked_color_polygon(poly: PackedVector2Array, color: Color, source: String) -> void:
+	var points: PackedVector2Array = _sanitize_poly(poly)
+	if points.size() >= 3 and Geometry2D.triangulate_polygon(points).size() >= 3:
+		draw_colored_polygon(points, color)
+		return
+	if not _invalid_poly_sources.has(source):
+		_invalid_poly_sources[source] = true
+		push_warning("SlimeView: invalid polygon in %s (%d points)" % [source, poly.size()])
 
 
 func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
@@ -2025,20 +2000,18 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 		idx = Geometry2D.triangulate_polygon(src)
 		if idx.size() < 3:
 			return
-	## 逐三角形分開呼叫（每次只送 3 點）：把整串三角形丟給 draw_polygon 時，
-	## Godot 會對這坨「三角形湯」再三角化一次，遇到共用／幾乎重合的頂點就噴
-	## canvas_item_add_polygon: Invalid polygon data, triangulation failed。
-	## 一次只送 3 點就永遠是合法凸多邊形，不會再噴這個 ERROR。
+	## 已有合法三角形索引；直接畫三角形，不讓 draw_polygon 再次三角化。
 	for t in range(0, idx.size() - 2, 3):
 		var a := src[idx[t]]
 		var b := src[idx[t + 1]]
 		var c := src[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]), PackedColorArray([
+		draw_primitive(PackedVector2Array([a, b, c]), PackedColorArray([
 			_body_space_color(a, origin, radius),
 			_body_space_color(b, origin, radius),
-			_body_space_color(c, origin, radius)]))
+			_body_space_color(c, origin, radius)]), PackedVector2Array())
 
 
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
@@ -2049,7 +2022,7 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 func _tentacle_capsule(origin: Vector2, radius: float, width_k: float = 1.0) -> PackedVector2Array:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
 	var w := radius * 2.0
-	var aim := (aim_override - origin) if _tent_hold else (_tentacle_aim - origin)
+	var aim := _tentacle_aim - origin
 	if aim.length() < 1.0:
 		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
 		aim = Vector2(s, 0.0) * w
@@ -2224,7 +2197,7 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 	# 舊路線裡「厚度固定、長度趨近 0」的退化膠囊會在 merge/offset 後自交，
 	# 就是 "Invalid polygon data, triangulation failed" 的來源；
 	# 新路線（TENT_MESH_RENDER）完全不碰多邊形布林，該錯誤不可能再出現。
-	var has_tent := _tentacle_k > 0.06 or (_tent_hold and _tent_hold_k > 0.06)
+	var has_tent := _tentacle_k > 0.06
 
 	if tex != null:
 		if TENT_MESH_RENDER:
@@ -2334,10 +2307,11 @@ func _draw_tentacle_fill(cap: PackedVector2Array) -> void:
 		var a := cap[idx[t]]
 		var b := cap[idx[t + 1]]
 		var c := cap[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]),
-			PackedColorArray([col, col, col]))
+		draw_primitive(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]), PackedVector2Array())
 
 
 func _draw_core_fill(cap: PackedVector2Array) -> void:
@@ -2351,10 +2325,11 @@ func _draw_core_fill(cap: PackedVector2Array) -> void:
 		var a := cap[idx[t]]
 		var b := cap[idx[t + 1]]
 		var c := cap[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]),
-			PackedColorArray([col, col, col]))
+		draw_primitive(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]), PackedVector2Array())
 
 
 ## 觸手外框：沿膠囊輪廓逐段描邊，寬度在根部漸細到 0。
@@ -2430,36 +2405,16 @@ func set_tentacle_debug(strip_marks: bool, test_material: bool = false) -> void:
 	queue_redraw()
 
 
-## 除錯預覽：固定住觸手（k 與方向），用來在瀏覽器上逐一截圖驗收
-## 收回／半伸／全伸／上下斜向／反側。只在 DEBUG_HOTKEYS 入口呼叫。
-var _tent_hold: bool = false
-var _tent_hold_k: float = 1.0
-var _tent_hold_dir: Vector2 = Vector2.RIGHT
-
-
-func debug_tentacle_hold(k: float, dir_deg: float) -> void:
-	_tent_hold = true
-	_tent_hold_k = clampf(k, 0.0, 1.0)
-	_tent_hold_dir = Vector2(cos(deg_to_rad(dir_deg)), sin(deg_to_rad(dir_deg))).normalized()
-	queue_redraw()
-
-
-func debug_tentacle_release() -> void:
-	_tent_hold = false
-	queue_redraw()
-
-
 ## 觸手目前是否在畫（供除錯／驗收檢查）。
 func tentacle_visible_now() -> bool:
-	return TENT_MESH_RENDER and (_tentacle_k > 0.06 or _tent_hold)
+	return TENT_MESH_RENDER and _tentacle_k > 0.06
 
 
 ## 幾何：回傳 {ok, root, tip, mid, center:Array[Vector2], tan:Array[Vector2],
 ## hw:Array[float]}。全部數值都先過 is_finite 檢查，任何一個壞掉就整條不畫。
 func _tent_geom(origin: Vector2, radius: float) -> Dictionary:
-	var cache_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [origin.x, origin.y, radius,
-		_tentacle_k, _tentacle_aim, _tentacle_side, _tent_sx, _tent_sy,
-		_tent_hold, _tent_hold_k, _tent_hold_dir]
+	var cache_key := "%s|%s|%s|%s|%s|%s|%s|%s" % [origin.x, origin.y, radius,
+		_tentacle_k, _tentacle_aim, _tentacle_side, _tent_sx, _tent_sy]
 	if cache_key == _tent_geom_key:
 		return _tent_geom_cache
 	_tent_geom_key = cache_key
@@ -2469,14 +2424,10 @@ func _tent_geom(origin: Vector2, radius: float) -> Dictionary:
 
 func _tent_geom_uncached(origin: Vector2, radius: float) -> Dictionary:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
-	var aim_override := Vector2.ZERO
-	if _tent_hold:
-		k = _tent_hold_k
-		aim_override = origin + _tent_hold_dir * (radius * ARM_REACH * 1.6)
 	if k <= 0.06 or radius <= 1.0:
 		return {}
 	var w := radius * 2.0
-	var aim := (aim_override - origin) if _tent_hold else (_tentacle_aim - origin)
+	var aim := _tentacle_aim - origin
 	if aim.length() < 1.0:
 		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
 		aim = Vector2(s, 0.0) * w
@@ -2546,7 +2497,7 @@ func _tent_geom_uncached(origin: Vector2, radius: float) -> Dictionary:
 		hw.append(half)
 	# 封口：theta 0 → 84°，位置沿切線前進 r·sin，半寬 r·cos（真正的半圓）。
 	for i in range(1, TENT_CAP_SEGS + 1):
-		var th := (PI * 0.5 * 0.985) * (float(i) / float(TENT_CAP_SEGS))
+		var th := (PI * 0.5 * 0.94) * (float(i) / float(TENT_CAP_SEGS))
 		var p2 := body_end + body_tan * (cap_r * sin(th))
 		var half2: float = maxf(TENT_TIP_MIN_HW, cap_r * cos(th))
 		if not (is_finite(p2.x) and is_finite(p2.y) and is_finite(half2)):
@@ -2597,37 +2548,30 @@ func _tent_mesh_index() -> PackedInt32Array:
 func _draw_tentacle_root_blend(origin: Vector2, radius: float,
 		squash: float, stretch: float) -> void:
 	var key := _body_key
-	var patch_path := "res://assets/body/body_tentacle_root_patch_%s.png" % key
-	var cache_key := "__rootpatch__" + key
-	if not _tent_strip_tex.has(cache_key):
+	var root_path := "res://assets/body/body_tentacle_root_%s.png" % key
+	if not _tent_strip_tex.has("__root__" + key):
 		var t: Texture2D = null
-		if ResourceLoader.exists(patch_path):
-			t = load(patch_path) as Texture2D
-		_tent_strip_tex[cache_key] = t
-	var patch := _tent_strip_tex[cache_key] as Texture2D
-	var g := _tent_geom(origin, radius)
-	if g.is_empty():
+		if ResourceLoader.exists(root_path):
+			t = load(root_path) as Texture2D
+		_tent_strip_tex["__root__" + key] = t
+	var root_tex := _tent_strip_tex["__root__" + key] as Texture2D
+	var tex := _body_tex.get(key, null) as Texture2D
+	var src: Texture2D = root_tex if root_tex != null else tex
+	if src == null:
 		return
-	if patch != null:
-		# 母圖仍照常繪製（patch 只改寫出口輪廓，不覆蓋本體）。
-		# 單一可移動的局部根部融合區（不使用八方向凸起、不覆蓋母圖）：
-		# 貼圖以「觸手出口中心」為原點、+X 指向觸手方向，旋轉貼上，
-		# 因此任何方向都共用同一張素材，只有出口附近的輪廓被改寫。
-		var root_pt: Vector2 = g["root"]
-		var tip_pt: Vector2 = g["tip"]
-		var dir := tip_pt - root_pt
-		var ang := dir.angle() if dir.length() > 0.5 else 0.0
-		var side := radius * TENT_ROOT_PATCH_SIDE
-		# 撞擊形變要一起吃，否則接合處會與本體錯位。
-		draw_set_transform(root_pt, ang, Vector2(_tent_sx, _tent_sy))
-		draw_texture_rect(patch, Rect2(Vector2(-side * 0.5, -side * 0.5),
-			Vector2(side, side)), false, Color(1, 1, 1, 1))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var canvas_w := radius * 2.0 * squash * (1024.0 / 759.0)
+	var canvas_h := canvas_w * (stretch / squash)
+	var ground_y := origin.y + radius * 0.92 * stretch
+	var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * BODY_BOTTOM_FRAC),
+		Vector2(canvas_w, canvas_h))
+	if root_tex != null:
+		# 正式素材本身就含整顆本體（不含五官），直接覆蓋即可完成融合。
+		draw_texture_rect(root_tex, dest, false, Color(1, 1, 1, 1))
 		return
-	# 佔位做法（正式融合素材未交付時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
+	# 佔位做法（無正式融合素材時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
 	# 在本體貼圖之後再畫一次。效果＝本體外描邊在觸手寬度內被中斷，
 	# 讀成一顆史萊姆長出觸手，而不是一根管子插在描邊外面。
-	# 正式素材到位後，上面的 patch 分支會直接返回，這段不會執行。
+	# 正式融合素材到位後，上一段的 root_tex 分支會直接返回，這段不會執行。
 	_draw_tentacle_rim_bridge(origin, radius)
 
 
@@ -2939,7 +2883,7 @@ func _draw_berry(at: Vector2, r: float) -> void:
 		var k := 1.0 - 0.30 * maxf(0.0, sin(a))   # 下方收尖
 		body.append(at + Vector2(cos(a) * r * 0.92 * (1.0 - 0.12 * maxf(0.0, sin(a))),
 			sin(a) * r * k))
-	draw_colored_polygon(body, Color("#e8506b"))
+	_draw_checked_color_polygon(body, Color("#e8506b"), "berry_body")
 	draw_circle(at + Vector2(-r * 0.28, -r * 0.30), r * 0.20, Color(1, 1, 1, 0.34))
 	# 綠蒂：三個小三角
 	var leaf := Color("#4fae6a")
@@ -2948,7 +2892,7 @@ func _draw_berry(at: Vector2, r: float) -> void:
 		var tip := at + Vector2(cos(ang), sin(ang)) * r * 0.92
 		var b1 := at + Vector2(cos(ang + 0.30), sin(ang + 0.30)) * r * 0.42
 		var b2 := at + Vector2(cos(ang - 0.30), sin(ang - 0.30)) * r * 0.42
-		draw_colored_polygon(PackedVector2Array([tip, b1, b2]), leaf)
+		_draw_checked_color_polygon(PackedVector2Array([tip, b1, b2]), leaf, "berry_leaf")
 	# 籽
 	for i in range(3):
 		var sx := -r * 0.34 + float(i) * r * 0.34
@@ -2963,7 +2907,7 @@ func _draw_cupcake(at: Vector2, r: float) -> void:
 		at + Vector2(r * 0.46, r * 0.95),
 		at + Vector2(r * 0.62, r * 0.05),
 	])
-	draw_colored_polygon(cup, Color("#e8b978"))
+	_draw_checked_color_polygon(cup, Color("#e8b978"), "cupcake")
 	draw_line(at + Vector2(-r * 0.20, r * 0.12), at + Vector2(-r * 0.14, r * 0.92),
 		Color(0, 0, 0, 0.10), maxf(1.0, r * 0.10))
 	draw_line(at + Vector2(r * 0.20, r * 0.12), at + Vector2(r * 0.14, r * 0.92),
@@ -3002,7 +2946,7 @@ func _circle_blob(at: Vector2, r: float, col: Color) -> void:
 		var rx := pow(absf(cos(a)), 2.0 / p)
 		var ry := pow(absf(sin(a)), 2.0 / p)
 		pts.append(at + Vector2(cos(a) * rx * w * 0.5, sin(a) * ry * h * 0.5))
-	draw_colored_polygon(pts, col)
+	_draw_checked_color_polygon(pts, col, "circle_blob")
 	# 左上高光 + 同色細描邊（無外描邊，規格 §5 禁外發光）。
 	draw_circle(at + Vector2(-r * 0.32, -r * 0.36), r * 0.30, Color(1, 1, 1, 0.42))
 	pts.append(pts[0])
@@ -3123,7 +3067,7 @@ func _draw_food_blob(
 	for i in range(pts.size()):
 		pts[i] = t * pts[i]
 
-	draw_colored_polygon(pts, tint)
+	_draw_checked_color_polygon(pts, tint, "food_blob")
 
 	# 內凹漸層：由上（暗）到下（亮）掃水平條。
 	var inner := tint.darkened(0.34).lerp(Color("#331f2e"), 0.22)
@@ -3393,12 +3337,13 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 		var x := lerpf(-w, w, u)
 		var y := y0 + sin(u * PI) * radius * 0.012
 		mouth.append(Vector2(cx + x, y))
-	for i in range(seg + 1):
+	# 上緣已包含兩個嘴角，下緣只加入內部點，避免重複頂點。
+	for i in range(1, seg):
 		var u2 := 1.0 - float(i) / float(seg)
 		var x2 := lerpf(-w, w, u2)
 		var y2 := y0 + sin(u2 * PI) * dip
 		mouth.append(Vector2(cx + x2, y2))
-	draw_colored_polygon(mouth, Color("#0d2b47"))
+	_draw_checked_color_polygon(mouth, Color("#0d2b47"), "smile")
 	# 口底亮面（舌）：貼在下緣。
 	var tongue_c := Vector2(cx, y0 + dip * 0.62)
 	draw_set_transform(tongue_c, 0.0, Vector2(1.0, 0.55))
@@ -3434,7 +3379,7 @@ func _draw_headwear(origin: Vector2, radius: float) -> void:
 				Vector2(w * 0.5, -h * 0.45), Vector2(w, -h),
 				Vector2(w, 0),
 			])
-			draw_colored_polygon(pts, Color("#ffd166"))
+			_draw_checked_color_polygon(pts, Color("#ffd166"), "crown")
 			draw_circle(Vector2(0, -h * 1.15), radius * 0.05, Color("#ff8a7a"))
 		"hat_bow":
 			draw_circle(Vector2(-radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))

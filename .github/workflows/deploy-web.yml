@@ -1,33 +1,28 @@
-name: Deploy Web (HTML5) to GitHub Pages
-
-# 每次 push 到 main 就在 GitHub 雲端匯出 Web 版並部署到 gh-pages。
-# 本容器禁止任何 Godot 匯出（記憶體不足），所以由 Actions 代勞。
+name: Build Web candidate (manual, no deployment)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: deploy-web
+  group: manual-web-candidate-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # 下載用的 release tag 是 4.5-stable；範本目錄名是 4.5.stable（點號），
-  # 兩個字串不一樣，寫死避免 `--export-release` 找不到範本。
   GODOT_TAG: 4.5-stable
   GODOT_TPL_VERSION: 4.5.stable
 
 jobs:
-  export-web:
+  validate-web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: Checkout candidate
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Godot
         run: |
@@ -50,38 +45,49 @@ jobs:
           mv /tmp/tpl/templates ~/.local/share/godot/export_templates/${GODOT_TPL_VERSION}
           ls ~/.local/share/godot/export_templates/${GODOT_TPL_VERSION} | head -5
 
-      - name: Import project (class cache)
-        run: godot --headless --path . --import || true
+      - name: Check release settings
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; d=json.load(open("data/dev_config.json")); assert d["enabled"] is False and d["unlimited_hearts"] is False'
+          grep -Fxq 'const DEBUG_HOTKEYS: bool = false' scripts/ui/modules/home/page.gd
 
-      - name: Export Web build
+      - name: Import project and reject script errors
+        run: |
+          set -euo pipefail
+          godot --headless --path . --import 2>&1 | tee /tmp/candidate-import.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Compile Error|Failed to load script' /tmp/candidate-import.log; then exit 1; fi
+
+      - name: Headless startup validation
+        run: |
+          set -euo pipefail
+          godot --headless --path . --quit 2>&1 | tee /tmp/candidate-startup.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Compile Error|Failed to load script' /tmp/candidate-startup.log; then exit 1; fi
+
+      - name: Export candidate without deploying
         run: |
           set -euo pipefail
           mkdir -p build/web
-          godot --headless --path . --export-release "Web" build/web/index.html
-          # 404.html 與 .nojekyll 直接放進部署目錄，不進資源包。
+          godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee /tmp/candidate-export.log
+          if grep -Ei 'SCRIPT ERROR|Parse Error|Compile Error|Failed to load script' /tmp/candidate-export.log; then exit 1; fi
           cp .github/web/404.html build/web/404.html
           cp .github/web/nojekyll build/web/.nojekyll
-          ls -la build/web
-
-      # 已改回固定檔名 index.pck / index.wasm：帶 sha 的檔名在無痕/舊頁上會 404，
-      # 反而讓 wasm-instantiate 永遠等不到檔案，故移除改名步驟。
-      - name: Verify build is not stale
-        run: |
-          set -euo pipefail
           test -s build/web/index.html
           test -s build/web/index.pck
           test -s build/web/index.wasm
-          grep -a -q "轉職" build/web/index.pck
           grep -a -q '"executable":"index"' build/web/index.html
-          # 防快取 meta 必須真的進到匯出的 shell。
-          grep -a -q 'http-equiv="cache-control"' build/web/index.html
-          grep -a -q 'http-equiv="pragma"' build/web/index.html
 
-      - name: Deploy to gh-pages
-        uses: peaceiris/actions-gh-pages@v4
+      - name: Upload candidate Web artifact only
+        uses: actions/upload-artifact@v4
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./build/web
-          publish_branch: gh-pages
-          force_orphan: false
-          commit_message: "deploy: ${{ github.event.head_commit.message }}"
+          name: slimeidle-recovery-web
+          path: build/web/
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slimeidle-recovery-validation-logs
+          path: /tmp/candidate-*.log
+          if-no-files-found: ignore

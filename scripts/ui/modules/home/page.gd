@@ -39,7 +39,7 @@ const UI_PREFS_PATH: String = "user://ui_prefs.cfg"
 const FEED_SFX_MIN_GAP: float = 0.06
 ## 除錯快捷鍵開關。Web 匯出後 OS.is_debug_build() 一律 false，
 ## 所以另外開這個常數讓線上版也能測動作。**出正式版前改成 false**。
-const DEBUG_HOTKEYS: bool = true
+const DEBUG_HOTKEYS: bool = false
 var _feed_sfx_cd: float = 0.0
 ## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
 var _poke_ms: int = 0
@@ -1993,7 +1993,6 @@ func _sync_field_later(holder: Control) -> void:
 ## 所以額外開了 DEBUG_HOTKEYS 常數讓線上版也能測。
 ##   1 嘴吸　2 觸手　3 撲食　4 爬行　5 亂跑　0 暴風吸入
 ##   F  在隨機位置丟一顆食物（測真正的捕食決策）
-##   Y/U/I/O/P 固定觸手姿態（全伸右／半伸右／右上／右下／反側左），K 取消
 ## 正式版不會進來，所以不必擔心誤觸。
 func _unhandled_input(event: InputEvent) -> void:
 	if not (OS.is_debug_build() or DEBUG_HOTKEYS):
@@ -2016,11 +2015,3 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_5: _slime.debug_force("flee", c, Color.WHITE)
 		KEY_0: _slime.debug_force("storm", c, Color("#9aa7b4"))
 		KEY_F: _drop_food_on_field(Color("#ff8a7a"))
-		# 觸手渲染驗收（固定姿態截圖用）：Y 全伸右 / U 半伸右 /
-		# I 右上斜 / O 右下斜 / P 反側左 / K 收回（放開固定）。
-		KEY_Y: _slime.debug_tentacle_hold(1.0, 0.0)
-		KEY_U: _slime.debug_tentacle_hold(0.5, 0.0)
-		KEY_I: _slime.debug_tentacle_hold(1.0, -28.0)
-		KEY_O: _slime.debug_tentacle_hold(1.0, 28.0)
-		KEY_P: _slime.debug_tentacle_hold(1.0, 180.0)
-		KEY_K: _slime.debug_tentacle_release()
