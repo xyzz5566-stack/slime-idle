@@ -100,6 +100,9 @@ var _impact_flat: float = 0.0
 var _impact_axis: Vector2 = Vector2.RIGHT
 ## 本幀的撞擊形變量（_draw 算一次，眼睛/配件共用同一份，避免各自重算不同步）。
 var _impact_now: float = 0.0
+## 本幀撞擊換算出來的寬/高比例（1 = 不變形）。觸手與配件都吃這一份。
+var _imp_w: float = 1.0
+var _imp_h: float = 1.0
 ## 配件（硬質）專用的延遲形變量：慢慢追上 _impact_now，只吃 ACCESSORY_DEFORM_K。
 var _acc_impact: float = 0.0
 ## 五官的形變比例（1 = 不變形）。由 _draw 依身體胖瘦比算，限制在 IMPACT_EYE_K 內。
@@ -107,6 +110,13 @@ var _face_sx: float = 1.0
 var _face_sy: float = 1.0
 ## 身體本幀的垂直縮放（含呼吸/撞擊），配件要據此貼在「現在真正的頭頂」上。
 var _body_sy: float = 1.0
+var _body_sx: float = 1.0
+## 觸手自己的形變（軟組織）：跟著撞擊壓扁，但晚幾幀追上，
+## 才不會「身體已經回彈、觸手還硬梆梆」或反過來兩邊打架。
+var _tent_sx: float = 1.0
+var _tent_sy: float = 1.0
+## 戳身體的次數：每兩下伸一次觸手，讓沒有食物的情況下也看得到觸手。
+var _poke_n: int = 0
 var _field: Rect2 = Rect2()
 var _field_ready: bool = false
 var _wall_hit: float = 0.0
@@ -325,6 +335,15 @@ func _input(event: InputEvent) -> void:
 			return
 		if _press_body and not _drag_moved and Time.get_ticks_msec() - _press_ms <= TAP_MS:
 			play_bounce(0.6)
+			# 戳身體看不到觸手（沒有食物就不會捕食）：每 3 下伸一次觸手打招呼。
+			# 平常 owner 說觸手看不到沒關係，但總得有條路能驗證觸手形變，
+			# 這條路是「玩家自己戳出來的」，不會在待機時亂伸。
+			_poke_n += 1
+			if _poke_n % 3 == 0 and _act == Act.NONE and not is_busy_2d():
+				var r0 := _body_radius() * 2.0
+				var side := 1.0 if randf() < 0.5 else -1.0
+				_start_tentacle(global_position + _body_local_center() + Vector2(r0 * side, r0 * 0.15),
+					Color(_body_pal(_body_key)["main"]))
 			return
 		# owner 2026-12-29：點空白處不要有反應（只有點在身體附近才算逗弄）。
 		# 丟食物一律走金色食物球 → 庫存頁，避免同一畫面上兩套投餵方式。
@@ -377,6 +396,9 @@ func _process(delta: float) -> void:
 	# 配件延遲：硬物不會跟膠體同一瞬間被壓，用一階低通晚幾幀追上。
 	var acc_target := _impact_now * ACCESSORY_DEFORM_K
 	_acc_impact = lerpf(_acc_impact, acc_target, clampf(delta * ACCESSORY_LAG, 0.0, 1.0))
+	# 觸手：一樣吃撞擊形變，但跟隨常數再慢一點（軟組織有自己的慣性）。
+	_tent_sx = lerpf(_tent_sx, 1.0 + (_imp_w - 1.0) * 0.75, clampf(delta * 11.0, 0.0, 1.0))
+	_tent_sy = lerpf(_tent_sy, 1.0 + (_imp_h - 1.0) * 0.75, clampf(delta * 11.0, 0.0, 1.0))
 
 	_next_blink -= delta
 	if _next_blink <= 0.0:
@@ -1747,6 +1769,8 @@ func _draw() -> void:
 		impact_vscale = h_sq * w_grow
 		imp_w = w_sq * h_grow
 		imp_h = h_sq * w_grow
+	_imp_w = imp_w
+	_imp_h = imp_h
 	# 被推離撞擊面：整個身體沿法向往內彈一小段（參考圖撞到牆會「插進去再彈出」）。
 	var impact_nudge := Vector2.ZERO
 	var impact_drop := 0.0
@@ -2029,6 +2053,12 @@ func _tentacle_capsule(origin: Vector2, radius: float, width_k: float = 1.0) -> 
 		var aa := ca - PI * 0.5 + PI * float(i) / 9.0
 		poly.append(tip + Vector2(cos(aa), sin(aa)) * tip_r)
 	poly.append_array(right)
+	# 觸手是軟組織：跟身體一起吃撞擊形變，但用「延遲版」的比例（_tent_sx/_tent_sy），
+	# 所以身體回彈的瞬間觸手還留著上一格的彎曲，交接處不會硬切。
+	if absf(_tent_sx - 1.0) > 0.001 or absf(_tent_sy - 1.0) > 0.001:
+		for i in range(poly.size()):
+			var rel := poly[i] - origin
+			poly[i] = origin + Vector2(rel.x * _tent_sx, rel.y * _tent_sy)
 	return poly
 
 

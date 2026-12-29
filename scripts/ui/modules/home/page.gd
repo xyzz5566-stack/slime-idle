@@ -556,6 +556,16 @@ func _toggle_food_picker() -> void:
 
 	if stock.is_empty():
 		box.add_child(UIStyle.label("目前沒有做好的料理，先去廚房煮。", 22, UIStyle.TEXT_MUTED))
+		# owner 2026-12-29：庫存空的時候整頁完全沒有餵食入口，
+		# 連帶看不到觸手／捕食動作，沒辦法驗證動畫。
+		# 這裡補一顆「測試食物」：不扣庫存、不結算，只把食物丟到場上演一次捕食。
+		var test_btn := UIStyle.button("丟一顆測試食物", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
+		test_btn.custom_minimum_size = Vector2(0, 60)
+		test_btn.pressed.connect(func() -> void:
+			_close_food_picker()
+			_drop_food_on_field(Color("#ff8a7a"))
+		)
+		box.add_child(test_btn)
 		return
 
 	var scroll := ScrollContainer.new()
