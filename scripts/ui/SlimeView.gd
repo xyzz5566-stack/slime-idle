@@ -1851,6 +1851,21 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 	return c
 
 
+## 清理多邊形：移除相鄰重複點（<0.01px）與首尾重複的收尾點。
+## Geometry2D.triangulate_polygon 遇到重合頂點會直接回空陣列，
+## 這裡先擋掉，才不會在 _fill_gradient 裡白跑一圈。（e9e3ba1 漏抄這支，
+## 造成 web 版 "Function _sanitize_poly() not found" 的整包編譯失敗。）
+func _sanitize_poly(poly: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in poly:
+		if out.size() == 0 or out[out.size() - 1].distance_squared_to(p) > 0.0001:
+			out.append(p)
+	# 首尾重合：三角化時會被視為退化邊。
+	if out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= 0.0001:
+		out.remove_at(out.size() - 1)
+	return out
+
+
 func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
 	var src := _sanitize_poly(poly)
 	if src.size() < 3:
