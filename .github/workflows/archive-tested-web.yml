@@ -1,0 +1,62 @@
+name: Archive tested Web artifact (no deployment)
+
+on:
+  push:
+    branches: [recovery/archive-web-1b64c18]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout historical Web archive as parent
+        uses: actions/checkout@v4
+        with:
+          ref: c0ed98e5bb7f676b0ae8284830cbb76ea47c2daf
+          path: archive
+      - name: Download the exact tested artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: slimeidle-recovery-web
+          run-id: 52467400248
+          github-token: ${{ github.token }}
+          path: web-artifact
+      - name: Verify tested artifact bytes
+        run: |
+          set -euo pipefail
+          cd web-artifact
+          cat > /tmp/slime-web-sha256 <<'EOF'
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  .nojekyll
+          70d18c8e5787c8bf0da2a01adae3c1ddef5d14155ceb63a0a0f52c2865f01f6d  404.html
+          d4975a60d35475d8c1199957eb36918398c73665562b4d7aae6961683aca2232  index.apple-touch-icon.png
+          be33985bc7160d6bf9646f259cd86b259cd67b02ccb297ee5c44f8ac84327bc8  index.audio.position.worklet.js
+          5b476a9c9ce642c0ee4256436d1bc31d9c38f868aca0f9a8e2a57c18d2dec2a3  index.audio.worklet.js
+          c35c5c0a5dc32c1bf7c6f9ee34648fd11006145db639ddf1309bc7a434529ebd  index.html
+          b80cad1fdce8573b37ec7399b643b8d34b1de34f5eab8d2a30c41d395815a616  index.icon.png
+          8a7c7d57f7da69bb71da9de302480b87e4c7ecb467ce643665b4a288683cd18f  index.js
+          2035676b3972340fb57201ef9bde3caa8bd31e2f5189e72f0d16279461d303bc  index.pck
+          3cb4495c0b98dfbe4b663cbf2b6836473572339beb66d902367893162a70be0e  index.png
+          1cee4c470d1fea06f7f3fbd22a563ffd0f1a55b54596b33cb9b695021ae476b0  index.wasm
+          EOF
+          sha256sum -c /tmp/slime-web-sha256
+          test "$(find . -type f | wc -l)" -eq 11
+      - name: Commit and push a new backup branch only
+        run: |
+          set -euo pipefail
+          ref='refs/heads/backup/web-stable-20261229-1b64c18'
+          existing="$(git -C archive ls-remote --heads origin "$ref")"
+          test -z "$existing"
+          git -C archive config user.name 'github-actions[bot]'
+          git -C archive config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C archive config core.autocrlf false
+          git -C archive rm -r --ignore-unmatch .
+          cp -a web-artifact/. archive/
+          (cd archive && sha256sum -c /tmp/slime-web-sha256)
+          git -C archive add -A
+          git -C archive commit -m 'archive: tested Web build 1b64c18 (Actions 52467400248)'
+          git -C archive push origin "HEAD:$ref"
+          git -C archive rev-parse HEAD
