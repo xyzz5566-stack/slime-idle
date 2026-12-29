@@ -71,6 +71,9 @@ var _food_picker: PanelContainer = null
 var _backdrop: Button = null
 ## 左側泡泡列（抽屜打開時要往右讓開，否則會被 430px 的抽屜蓋住點不到）。
 var _bubble_col: VBoxContainer = null
+## 手感調整面板（丟出速度／反彈／體型）。owner 2026-12-29：直接給滑桿自己調。
+var _tune_panel: PanelContainer = null
+var _tune_btn: Button = null
 ## 左上角三條浮空資訊（物資／狀態／突破）。owner 2026-12-26 手繪定案。
 var _hud: Control = null
 const SlimePointerGuideScript := preload("res://scripts/ui/shared/SlimePointerGuide.gd")
@@ -164,6 +167,8 @@ func _build_fullscreen_body() -> void:
 	# 改成左側一列「本頁被收起來的區塊」入口。
 	_build_left_bubbles(stage)
 	_build_section_drawer(stage)
+	_build_tune_button(stage)
+	_load_tune_prefs()
 
 
 ## 中央的一顆食物（占位美術）：目前用程序畫的金色圓，
@@ -228,6 +233,134 @@ func _build_left_bubbles(stage: Control) -> void:
 		col.add_child(b)
 
 
+## ===== 手感調整（owner 2026-12-29）：右側一顆鈕開一張面板，三條滑桿 =====
+## 丟出速度／牆壁反彈／體型都直接改 SlimeView 的倍率，存到 ui_prefs.cfg，
+## 不進 GameManager 存檔（SAVE_VERSION 不用升版）。
+const TUNE_SPEED_DEF: float = 2.0
+const TUNE_BOUNCE_DEF: float = 2.0
+const TUNE_SIZE_DEF: float = 0.55
+
+
+func _build_tune_button(stage: Control) -> void:
+	var b := Button.new()
+	b.text = "⚙ 手感"
+	b.custom_minimum_size = Vector2(120, 74)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	b.offset_left = -132
+	b.offset_right = -12
+	b.offset_top = -37
+	b.offset_bottom = 37
+	b.pressed.connect(_toggle_tune_panel)
+	stage.add_child(b)
+	_tune_btn = b
+
+
+func _toggle_tune_panel() -> void:
+	if _tune_panel != null and is_instance_valid(_tune_panel):
+		_save_tune_prefs()
+		_tune_panel.queue_free()
+		_tune_panel = null
+		_refresh_backdrop()
+		return
+	if _slime == null:
+		return
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIStyle.panel(Color(0.06, 0.09, 0.14, 0.98), 18))
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size = Vector2(660, 430)
+	panel.offset_left = -330
+	panel.offset_right = 330
+	panel.offset_top = -215
+	panel.offset_bottom = 215
+	_stage.add_child(panel)
+	_tune_panel = panel
+	_refresh_backdrop()
+
+	# StyleBoxFlat 的 content margin 是 0，內距改由 MarginContainer 給。
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 26)
+	margin.add_theme_constant_override("margin_right", 26)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	margin.add_child(box)
+
+	box.add_child(UIStyle.label("手感調整", 30, UIStyle.GOLD))
+	_add_tune_row(box, "丟出速度", 0.5, 3.0, _slime.throw_speed_mult,
+		func(v: float) -> void: _slime.throw_speed_mult = v)
+	_add_tune_row(box, "牆壁反彈", 0.5, 3.0, _slime.bounce_mult,
+		func(v: float) -> void: _slime.bounce_mult = v)
+	_add_tune_row(box, "史萊姆體型", 0.3, 1.2, _slime.body_size_mult,
+		func(v: float) -> void: _slime.body_size_mult = v)
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	box.add_child(foot)
+	var reset := UIStyle.button("回復預設", UIStyle.TEXT_MUTED, UIStyle.TEXT_LIGHT, 22)
+	reset.custom_minimum_size = Vector2(0, 62)
+	reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset.pressed.connect(func() -> void:
+		_slime.throw_speed_mult = TUNE_SPEED_DEF
+		_slime.bounce_mult = TUNE_BOUNCE_DEF
+		_slime.body_size_mult = TUNE_SIZE_DEF
+		_save_tune_prefs()
+		_toggle_tune_panel()
+		_toggle_tune_panel())
+	foot.add_child(reset)
+	var close := UIStyle.button("關閉", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
+	close.custom_minimum_size = Vector2(0, 62)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close.pressed.connect(_toggle_tune_panel)
+	foot.add_child(close)
+
+
+func _add_tune_row(box: VBoxContainer, title: String, lo: float, hi: float,
+		value: float, apply: Callable) -> void:
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var lab := UIStyle.label(title, 24, UIStyle.TEXT_LIGHT)
+	lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(lab)
+	var val := UIStyle.label("%.2f×" % value, 24, UIStyle.MINT)
+	head.add_child(val)
+
+	var slider := HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = 0.05
+	slider.value = value
+	slider.custom_minimum_size = Vector2(0, 56)
+	box.add_child(slider)
+	slider.value_changed.connect(func(v: float) -> void:
+		val.text = "%.2f×" % v
+		apply.call(v))
+
+
+func _load_tune_prefs() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(UI_PREFS_PATH) != OK or _slime == null:
+		return
+	_slime.throw_speed_mult = float(cfg.get_value("tune", "throw_speed", TUNE_SPEED_DEF))
+	_slime.bounce_mult = float(cfg.get_value("tune", "bounce", TUNE_BOUNCE_DEF))
+	_slime.body_size_mult = float(cfg.get_value("tune", "body_size", TUNE_SIZE_DEF))
+
+
+func _save_tune_prefs() -> void:
+	if _slime == null:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(UI_PREFS_PATH)
+	cfg.set_value("tune", "throw_speed", _slime.throw_speed_mult)
+	cfg.set_value("tune", "bounce", _slime.bounce_mult)
+	cfg.set_value("tune", "body_size", _slime.body_size_mult)
+	cfg.save(UI_PREFS_PATH)
+
+
 ## 抽屜：這些區塊本來就是頁面內容，只是全螢幕模式下收起來。
 ## 不重寫內容 —— 直接把原本的 _build_* 產物塞進來，_refresh() 才會照常更新。
 ## 點「當前視窗以外」一律關閉（抽屜與食物庫存都適用）。
@@ -251,6 +384,11 @@ func _build_backdrop(stage: Control) -> void:
 func _close_overlays() -> void:
 	_set_drawer_open(false)
 	_close_food_picker()
+	if _tune_panel != null and is_instance_valid(_tune_panel):
+		_save_tune_prefs()
+		_tune_panel.queue_free()
+		_tune_panel = null
+	_refresh_backdrop()
 
 
 func _set_drawer_open(on: bool) -> void:
@@ -265,7 +403,8 @@ func _refresh_backdrop() -> void:
 		return
 	var drawer_open := _drawer != null and is_instance_valid(_drawer) and _drawer.visible
 	var picker_open := _food_picker != null and is_instance_valid(_food_picker)
-	var open := drawer_open or picker_open
+	var tune_open := _tune_panel != null and is_instance_valid(_tune_panel)
+	var open := drawer_open or picker_open or tune_open
 	_backdrop.visible = open
 	# 抽屜寬 430，泡泡在 x=10 會被完全蓋住 —— 點不到就等於「關不掉」。
 	# 打開時把泡泡列推到抽屜右緣外。
@@ -278,6 +417,8 @@ func _refresh_backdrop() -> void:
 			_drawer.move_to_front()
 		if picker_open:
 			_food_picker.move_to_front()
+		if tune_open:
+			_tune_panel.move_to_front()
 
 
 func _build_section_drawer(stage: Control) -> void:

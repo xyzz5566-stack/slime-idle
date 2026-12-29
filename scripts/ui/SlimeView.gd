@@ -105,6 +105,26 @@ const MAX_LAUNCH: float = 2400.0
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
+## 手感可調（owner 2026-12-29）：丟出速度倍率、牆壁／地板彈性倍率。
+## bounce_mult = 2.0 表示「反彈損失減半」＝比原本彈一倍。滑桿範圍 0.6～3.0。
+var throw_speed_mult: float = 2.0
+var bounce_mult: float = 2.0
+## 體型倍率：0.58 ≈ 對照圖紅色圓大小（owner 2026-12-29 指定）。
+var body_size_mult: float = 0.55
+
+## 反彈倍率換算：mult=1 用原值；>1 把「損失」等比減半再放大，
+## 讓牆壁回彈會更飽、不會直接變成 1.0 的完全彈性。
+func _wall_rest() -> float:
+	var m := maxf(0.1, bounce_mult)
+	var loss := 1.0 - WALL_REST
+	return clampf(1.0 - loss * 2.0 / (m + 1.0), 0.0, 1.0)
+
+
+func _floor_rest() -> float:
+	var m := maxf(0.1, bounce_mult)
+	var loss := 1.0 - FLOOR_REST
+	return clampf(1.0 - loss * 2.0 / (m + 1.0), 0.0, 1.0)
+
 var _height_z: float = 0.0
 var _vz: float = 0.0
 var _ground: Vector2 = Vector2.ZERO
@@ -297,7 +317,6 @@ func _process(delta: float) -> void:
 
 	_advance_eat_sparks(delta)
 	_advance_storm_fx(delta)
-	_tick_trail(delta)
 	_tick_physics(delta)
 	_tick_act(delta)
 	_tick_drops(delta)
@@ -602,14 +621,14 @@ func _tick_physics(delta: float) -> void:
 	if _ground.x <= minx:
 		var imp := absf(_vx)
 		_ground.x = minx
-		_vx = absf(_vx) * WALL_REST
+		_vx = absf(_vx) * _wall_rest()
 		_vy *= 0.96
 		_vz *= 0.96
 		_on_wall_hit(imp, Vector2(minx, _ground.y - _height_z))
 	elif _ground.x >= maxx:
 		var imp2 := absf(_vx)
 		_ground.x = maxx
-		_vx = -absf(_vx) * WALL_REST
+		_vx = -absf(_vx) * _wall_rest()
 		_vy *= 0.96
 		_vz *= 0.96
 		_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
@@ -617,12 +636,12 @@ func _tick_physics(delta: float) -> void:
 	# 上下邊界
 	if _ground.y <= miny:
 		_ground.y = miny
-		_vy = absf(_vy) * WALL_REST
+		_vy = absf(_vy) * _wall_rest()
 		_deform_scale = Vector2(1.2, 0.82)
 		_spawn_impact_ring(Vector2(_ground.x, miny - _height_z), Color("#30A4E4"), 46.0)
 	elif _ground.y >= maxy:
 		_ground.y = maxy
-		_vy = -absf(_vy) * WALL_REST
+		_vy = -absf(_vy) * _wall_rest()
 		_deform_scale = Vector2(1.2, 0.82)
 		_spawn_impact_ring(Vector2(_ground.x, maxy - _height_z), Color("#30A4E4"), 46.0)
 
@@ -630,7 +649,7 @@ func _tick_physics(delta: float) -> void:
 	if _height_z <= 0.0:
 		_height_z = 0.0
 		if _vz < -120.0:
-			_vz = -_vz * FLOOR_REST
+			_vz = -_vz * _floor_rest()
 			var sp := Vector2(_vx, _vy).length()
 			if sp > 15.0 and FLOOR_DEFLECT_DEG > 0.0:
 				var ang := atan2(_vy, _vx)
@@ -724,7 +743,7 @@ func _tick_impact_rings(delta: float) -> void:
 func _spawn_storm_bubbles(food_color: Color, count: int, power: float) -> void:
 	var r := _body_radius()
 	if r <= 0.0:
-		r = size.x * BODY_STAGE_RATIO * body_scale
+		r = size.x * BODY_STAGE_RATIO * body_scale * body_size_mult
 	var base := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 	for i in range(count):
 		var a := TAU * float(i) / float(maxi(1, count)) + randf_range(-0.3, 0.3)
@@ -809,76 +828,6 @@ func _draw_storm_swirl() -> void:
 	if k > 0.05:
 		draw_arc(c, r * (1.02 + 0.03 * k), 0.0, TAU, 40,
 			Color(0.60, 0.92, 1.0, 0.10 * k), maxf(1.0, r * 0.02), true)
-
-
-## ===== 拖曳殘影：史萊姆本體色的移動尾跡 =====
-## 不用任何直線／圈圈提示（owner 2026-12-28：那些黃線像發射線）。
-## 只把最近幾個位置畫成逐格變淡、變小的本體輪廓，讀成「甩動時的餘影」。
-const TRAIL_MAX: int = 7
-var _trail: Array[Dictionary] = []
-var _trail_t: float = 0.0
-
-
-func _tick_trail(delta: float) -> void:
-	# 拖曳或高速飛行時才留影；停下來就自然淡掉。
-	var moving := _dragging or _air_mode
-	if moving:
-		_trail_t -= delta
-		if _trail_t <= 0.0:
-			_trail_t = 0.035
-			_trail.append({
-				"p": Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset,
-				"r": _body_radius(),
-				"t": 0.0,
-			})
-			if _trail.size() > TRAIL_MAX:
-				_trail.pop_front()
-	for i in range(_trail.size() - 1, -1, -1):
-		var g: Dictionary = _trail[i]
-		g["t"] = float(g["t"]) + delta
-		if float(g["t"]) > 0.34:
-			_trail.remove_at(i)
-
-
-func _draw_trail() -> void:
-	if _trail.is_empty():
-		return
-	var tint := _slime_tint()
-	for i in range(_trail.size()):
-		var g: Dictionary = _trail[i]
-		var age := clampf(float(g["t"]) / 0.34, 0.0, 1.0)
-		var a := (1.0 - age) * 0.24 * (float(i + 1) / float(_trail.size()))
-		if a <= 0.005:
-			continue
-		var r: float = float(g["r"]) * (0.98 - 0.18 * age)
-		_draw_body_silhouette(g["p"], r, Color(tint.r, tint.g, tint.b, a))
-
-
-## 殘影用本體色（貼圖主色），不是黑灰，才讀成一體的膠體餘影。
-func _slime_tint() -> Color:
-	if _body_key == "blue":
-		return Color("#3A99D6")
-	var t: Texture2D = _body_tex.get(_body_key, null) as Texture2D
-	if t != null:
-		return Color("#3A99D6")
-	return body_color
-
-
-## 簡化的本體輪廓（上尖下圓），只填色不描邊。
-func _draw_body_silhouette(at: Vector2, radius: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	var seg := 28
-	for i in range(seg):
-		var a := TAU * float(i) / float(seg)
-		var sx := cos(a) * radius
-		var sy := sin(a) * radius
-		if sin(a) < 0.0:
-			sy *= 1.0 + 0.34 * pow(-sin(a), 3.0)
-			sx *= 1.0 - 0.20 * pow(-sin(a), 6.0)
-		else:
-			sy *= 0.92
-		pts.append(at + Vector2(sx, sy))
-	draw_colored_polygon(pts, col)
 
 
 ## ===== 舞台背景（淺暖色 2.5D 舞台）=====
@@ -1102,10 +1051,17 @@ func _launch_from_drag() -> void:
 		var dt := maxf(0.016, float(int(last["t"]) - int(first["t"])) / 1000.0)
 		var rvx := (float(last["x"]) - float(first["x"])) / dt
 		var rvy := (float(last["y"]) - float(first["y"])) / dt
-		_vx = clampf(rvx * 1.15, -MAX_LAUNCH, MAX_LAUNCH)
-		_vy = clampf(rvy * 1.05, -MAX_LAUNCH, MAX_LAUNCH)
+		var spd := maxf(0.1, throw_speed_mult)
+		var cap := MAX_LAUNCH * maxf(1.0, spd)
+		# 先依原公式算出「原本會飛多快」，再整體乘倍率：
+		# 這樣 2.0 就是真的兩倍，不會被 clamp 吃掉。
+		var ovx := clampf(rvx * 1.15, -MAX_LAUNCH, MAX_LAUNCH)
+		var ovy := clampf(rvy * 1.05, -MAX_LAUNCH, MAX_LAUNCH)
+		var osp := Vector2(ovx, ovy).length()
+		_vx = clampf(ovx * spd, -cap, cap)
+		_vy = clampf(ovy * spd, -cap, cap)
 		var sp := Vector2(_vx, _vy).length()
-		_vz = minf(980.0, 260.0 + sp * 0.36)
+		_vz = minf(980.0 * spd, (260.0 + osp * 0.36) * spd)
 		_air_mode = true
 		if sp > 90.0:
 			_deform_scale = Vector2(1.24, 0.78)
@@ -1193,8 +1149,8 @@ func _body_radius() -> float:
 	# 遠處的半徑要一起縮，否則「看到很小、判定還是很大」，點旁邊空白也會抓到。
 	var depth := z_scale(_slime_z())
 	if base_radius_px > 0.0:
-		return base_radius_px * depth
-	return size.x * BODY_STAGE_RATIO * body_scale * depth
+		return base_radius_px * depth * body_size_mult
+	return size.x * BODY_STAGE_RATIO * body_scale * depth * body_size_mult
 
 
 ## 捕食決策（§3）：貼身 → 嘴吸；臂展內 → 觸手／撲食隨機；更遠 → 先爬。
@@ -1451,7 +1407,7 @@ func _spawn_eat_sparks(food_color: Color, power: float) -> void:
 	# 保險起見仍給一個以控制項尺寸推算的後備值。
 	var radius := _draw_radius
 	if radius <= 0.0:
-		radius = size.x * BODY_STAGE_RATIO * body_scale
+		radius = size.x * BODY_STAGE_RATIO * body_scale * body_size_mult
 	var count := int(12.0 * power)
 	var table := [0.13, 0.71, 0.35, 0.88, 0.52, 0.24, 0.66, 0.41,
 		0.95, 0.08, 0.60, 0.77, 0.31, 0.49, 0.83, 0.19]
@@ -1588,7 +1544,6 @@ func _draw() -> void:
 	# 不碰 page 的 HUD／分頁／底部面板，也不引入綠系色票。
 	_draw_stage_bg(size)
 	_draw_storm_swirl()
-	_draw_trail()
 
 	var center := Vector2(size.x * center_ratio.x, _center_y())
 	# 2.5D 繪製順序：先畫比史萊姆「遠」的食物，身體畫完再畫比它「近」的，
@@ -1597,9 +1552,9 @@ func _draw() -> void:
 	# 2.5D：半徑以「舞台寬 × 0.14」為基準，再用深度縮放。
 	# base_radius_px 由 page 依舞台寬設定，兩條路都乘同一條 z 曲線。
 	var depth_k := z_scale(_slime_z())
-	var base_radius := size.x * BODY_STAGE_RATIO * body_scale * depth_k
+	var base_radius := size.x * BODY_STAGE_RATIO * body_scale * depth_k * body_size_mult
 	if base_radius_px > 0.0:
-		base_radius = base_radius_px * depth_k
+		base_radius = base_radius_px * depth_k * body_size_mult
 
 	# 呼吸 + 跳躍位移
 	var breathe := sin(_bounce_t * 1.8) * 0.012
