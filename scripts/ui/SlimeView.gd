@@ -124,11 +124,13 @@ var _wall_hit: float = 0.0
 ## ===== 2.5D 物理（claw.js 定案參數，數值不可改）=====
 ## heightZ = 離地高度（px，往上為正）；ground = 地面平面上的位移（相對 base center）。
 const GRAVITY_Z: float = 1800.0
-# 柔性天花板：只影響接近舞台上緣的上拋，不改原有地面／牆壁參數。
+# 上下框斜向反彈；落地及左右牆物理保持原值。
 const CEILING_EXTRA_RADIUS: float = 0.32 # 既有邊界已含 1R，額外預留拉伸空間
-const CEILING_SOFT_ZONE_R: float = 0.75
-const CEILING_EXTRA_GRAVITY: float = 0.75
-const CEILING_REST: float = 0.26
+const SCREEN_EDGE_REST: float = 0.75
+const SCREEN_EDGE_ANGLE_MIN: float = 20.0
+const SCREEN_EDGE_ANGLE_MAX: float = 35.0
+const SCREEN_EDGE_MIN_NORMAL: float = 50.0
+const SCREEN_EDGE_MIN_SPEED: float = 220.0
 const CEILING_SQUASH: float = 0.16
 const CEILING_VISUAL_DUR: float = 0.18
 var _ceiling_visual_t: float = 0.0
@@ -760,14 +762,8 @@ func _tick_physics(delta: float) -> void:
 		return
 
 	var rect := _phys_bounds()
-	# 垂直拋物線；只有會抵達上緣的上拋在短軟區內減速。
+	# 垂直拋物線：取消提前減速，真正抵達邊界才交換動能。
 	if _height_z > 0.0 or _vz > 0.0 or _vz < -1.0:
-		if _vz > 0.0:
-			var gap: float = maxf(0.0, _ceiling_height(_ground.y, rect) - _height_z)
-			var soft_zone: float = maxf(1.0, _body_radius() * CEILING_SOFT_ZONE_R)
-			if _height_z > 0.0 and gap < soft_zone and _vz * _vz > 2.0 * GRAVITY_Z * gap:
-				var proximity: float = 1.0 - gap / soft_zone
-				_vz = maxf(0.0, _vz - GRAVITY_Z * CEILING_EXTRA_GRAVITY * proximity * delta)
 		_vz -= GRAVITY_Z * delta
 		_height_z += _vz * delta
 
@@ -804,14 +800,17 @@ func _tick_physics(delta: float) -> void:
 	if _ground.y <= miny:
 		_ground.y = miny
 		if _vy < 0.0:
-			_vy = absf(_vy) * _wall_rest()
+			var rear_screen_vy: float = _vy - _vz
+			if _stun_left <= 0.0 and _screen_edge_fast(rear_screen_vy, true):
+				# 地面遠端與螢幕上框重合時，留住斜向慣性，不將身體壓進地面。
+				_redirect_screen_edge(true, rect, rear_screen_vy, 0.0)
+			else:
+				_vy = absf(_vy) * _wall_rest()
 			_deform_scale = Vector2(1.2, 0.82)
-		# 舞台撞擊不再畫圓環；貼牆靜止不反覆重置形變。
-	# 地板前緣不是牆：把史萊姆滑到邊界就停住（保留 vx 讓它沿邊緣滑），
-	# 不再把 _vy 反向 —— 那才是影片裡「觸地逆向彈回」的來源。
+		# 舞台撞擊不畫圓環；貼牆靜止不反覆重置形變。
+	# 前緣先限制地面座標；身體還懸空時不要誤判撞到螢幕下框。
 	elif _ground.y >= maxy:
 		_ground.y = maxy
-		_vy = 0.0
 
 	# 先依水平移動後的位置限制高度：大時間步也不能穿越上緣。
 	_apply_ceiling(rect)
@@ -844,6 +843,15 @@ func _tick_physics(delta: float) -> void:
 			var f0 := pow(SLIDE_FRICTION, delta)
 			_vx *= f0
 			_vy *= f0
+
+	# 真正落地仍使用原彈性；其後才檢查螢幕下框，避免同時重複計入落地。
+	if _ground.y >= maxy and _vy > 0.0:
+		if _height_z <= 1.0:
+			var front_screen_vy: float = _vy - _vz
+			if _stun_left <= 0.0 and _screen_edge_fast(front_screen_vy, false):
+				_redirect_screen_edge(false, rect, front_screen_vy, 0.5)
+			else:
+				_vy = 0.0 # 低速滑行維持原先貼邊停止。
 
 	# 停止判定（摩擦已在落地分支處理，與 claw.js 一致）
 	var planar := Vector2(_vx, _vy).length()
@@ -1204,20 +1212,60 @@ func _ceiling_height(ground_y: float, bounds: Rect2) -> float:
 	return maxf(0.0, ground_y - bounds.position.y - _body_radius() * CEILING_EXTRA_RADIUS)
 
 
+## 畫面速度 = (vx, vy - vz)，高速且確實朝上下邊界才轉角。
+func _screen_edge_fast(screen_vy: float, top: bool) -> bool:
+	var incoming: float = -screen_vy if top else screen_vy
+	return incoming >= SCREEN_EDGE_MIN_NORMAL and Vector2(_vx, screen_vy).length() >= SCREEN_EDGE_MIN_SPEED
+
+
+## 斜向反彈：同時約束畫面速度與三軸速度，不憑空增加動能。
+## vertical_share 決定畫面 Y 在地面深度與垂直高度之間的分配。
+func _redirect_screen_edge(top: bool, bounds: Rect2, screen_vy: float, vertical_share: float) -> void:
+	var screen_speed: float = Vector2(_vx, screen_vy).length()
+	var world_speed: float = Vector3(_vx, _vy, _vz).length()
+	var angle: float = clampf(atan2(absf(screen_vy), absf(_vx)), deg_to_rad(SCREEN_EDGE_ANGLE_MIN), deg_to_rad(SCREEN_EDGE_ANGLE_MAX))
+	var slope: float = tan(angle)
+	var split: float = clampf(vertical_share, 0.0, 1.0)
+	var depth_share: float = 1.0 - split
+	var screen_x: float = screen_speed * SCREEN_EDGE_REST / sqrt(1.0 + slope * slope)
+	var world_x: float = world_speed * SCREEN_EDGE_REST / sqrt(1.0 + slope * slope * (depth_share * depth_share + split * split))
+	var speed_x: float = minf(screen_x, world_x)
+	var mid_x: float = bounds.position.x + bounds.size.x * 0.5
+	var side: float = signf(_vx)
+	# 接近垂直的投擲才引導向較遠側牆；角落往內反彈。
+	if absf(_vx) < screen_speed * 0.12 or absf(_ground.x - bounds.position.x) < 1.0 or absf(_ground.x - (bounds.position.x + bounds.size.x)) < 1.0:
+		side = 1.0 if _ground.x <= mid_x else -1.0
+	var outgoing_y: float = speed_x * slope * (1.0 if top else -1.0)
+	_vx = speed_x * side
+	_vy = outgoing_y * depth_share
+	_vz = -outgoing_y * split
+
+
 func _apply_ceiling(bounds: Rect2) -> void:
 	var limit: float = _ceiling_height(_ground.y, bounds)
-	# 遠端牆或極短畫面沒有空間可跳：先處理零間距，避免上下邊界互相反彈。
+	# 前緣若已卡住地面深度，畫面 Y 不可假裝仍有前移速度。
+	var at_front: bool = _ground.y >= bounds.position.y + bounds.size.y and _vy > 0.0
+	var screen_vy: float = (0.0 if at_front else _vy) - _vz
+	var fast: bool = _stun_left <= 0.0 and _screen_edge_fast(screen_vy, true)
 	if limit <= 1.0:
+		# 極短距離時只橫向轉換，避免上下邊界互相反彈。
+		if fast and (_height_z > 0.0 or _vz > 0.0):
+			_redirect_screen_edge(true, bounds, screen_vy, 0.0)
 		_height_z = 0.0
 		_vz = 0.0
 		return
-	if _height_z < limit or (_height_z <= limit and _vz <= 0.0):
+	if _height_z < limit or (_height_z <= limit and screen_vy >= 0.0):
 		return
 	_height_z = limit
-	if _vz > 0.0:
-		var impact: float = clampf(_vz / 980.0, 0.0, 1.0)
-		_vz = -_vz * CEILING_REST
-		# 只反轉垂直速度；不更動平面慣性，也不增加暈眩或撞擊圈。
+	if screen_vy < 0.0:
+		var impact: float = clampf(-screen_vy / 980.0, 0.0, 1.0)
+		if fast:
+			_redirect_screen_edge(true, bounds, screen_vy, 1.0 if at_front else 0.5)
+		else:
+			# 低速只鏡射垂直畫面分量，不強制轉向、不增加暈眩。
+			var reflected_y: float = -screen_vy * SCREEN_EDGE_REST
+			_vy = 0.0 if at_front else reflected_y * 0.5
+			_vz = -reflected_y if at_front else -reflected_y * 0.5
 		_throw_scale_y = 1.0 - CEILING_SQUASH * impact
 		_throw_scale_vel = 0.0
 		_throw_target_y = 1.0
@@ -1414,7 +1462,7 @@ func _tick_throw_fx(delta: float) -> void:
 			if absf(_throw_scale_y - 1.0) < 0.001 and absf(_throw_scale_vel) < 0.001 and _throw_target_y == 1.0:
 				_throw_scale_y = 1.0
 				_throw_scale_vel = 0.0
-		if _air_mode and not _dragging and _height_z > 0.0 and absf(_vz) > 6.0 * 60.0:
+		if _air_mode and not _dragging and _height_z > 0.0 and maxf(absf(_vz), Vector2(_vx, _vy - _vz).length()) > 6.0 * 60.0:
 			if _throw_trail.size() >= 12:
 				_throw_trail.pop_front()
 			_throw_trail.append({
