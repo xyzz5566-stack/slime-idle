@@ -432,26 +432,26 @@ func _toggle_food_picker() -> void:
 		var recipe: Dictionary = cooking.call("get_recipe", rid) as Dictionary
 		var nm := str(recipe.get("name", rid))
 		var col := Color(str(recipe.get("color", "#ffd166")))
-	var is_dark := bool(recipe.get("is_dark", false))
+		var is_dark := bool(recipe.get("is_dark", false))
 		var row := Button.new()
 		row.custom_minimum_size = Vector2(0, 62)
-	row.text = ("☠ %s   x%d" % [nm, count]) if is_dark else ("%s   x%d" % [nm, count])
+		row.text = ("☠ %s   x%d" % [nm, count]) if is_dark else ("%s   x%d" % [nm, count])
 		row.add_theme_font_size_override("font_size", 22)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	# 暗黑料理混在一般食物裡（owner 2026-12-29）：靠紫黑底 ＋ ☠ 標記辨識，
-	# 吃掉會演噁心，所以不能長得跟一般料理一樣。
-	if is_dark:
-		row.add_theme_stylebox_override("normal", UIStyle.panel(Color("#221026"), 12, Color("#8b5cf6"), 2))
-		row.add_theme_stylebox_override("hover", UIStyle.panel(Color("#2e1636"), 12, Color("#a78bfa"), 2))
-		row.add_theme_stylebox_override("pressed", UIStyle.panel(Color("#3a1c44"), 12, Color("#c084fc"), 2))
-	else:
-		row.add_theme_stylebox_override("normal", UIStyle.panel(col.darkened(0.55), 12))
-		row.add_theme_stylebox_override("hover", UIStyle.panel(col.darkened(0.35), 12))
-		row.add_theme_stylebox_override("pressed", UIStyle.panel(col.darkened(0.25), 12))
+		# 暗黑料理混在一般食物裡（owner 2026-12-29）：靠紫黑底 ＋ ☠ 標記辨識，
+		# 吃掉會演噁心，所以不能長得跟一般料理一樣。
+		if is_dark:
+			row.add_theme_stylebox_override("normal", UIStyle.panel(Color("#221026"), 12, Color("#8b5cf6"), 2))
+			row.add_theme_stylebox_override("hover", UIStyle.panel(Color("#2e1636"), 12, Color("#a78bfa"), 2))
+			row.add_theme_stylebox_override("pressed", UIStyle.panel(Color("#3a1c44"), 12, Color("#c084fc"), 2))
+		else:
+			row.add_theme_stylebox_override("normal", UIStyle.panel(col.darkened(0.55), 12))
+			row.add_theme_stylebox_override("hover", UIStyle.panel(col.darkened(0.35), 12))
+			row.add_theme_stylebox_override("pressed", UIStyle.panel(col.darkened(0.25), 12))
 		row.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		var c := col
-	var dark := is_dark
-	row.pressed.connect(func() -> void: _drop_dish_to_field(rid, c, dark))
+		var dark := is_dark
+		row.pressed.connect(func() -> void: _drop_dish_to_field(rid, c, dark))
 		list.add_child(row)
 
 
