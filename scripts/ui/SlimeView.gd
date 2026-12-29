@@ -124,6 +124,14 @@ var _wall_hit: float = 0.0
 ## ===== 2.5D 物理（claw.js 定案參數，數值不可改）=====
 ## heightZ = 離地高度（px，往上為正）；ground = 地面平面上的位移（相對 base center）。
 const GRAVITY_Z: float = 1800.0
+# 柔性天花板：只影響接近舞台上緣的上拋，不改原有地面／牆壁參數。
+const CEILING_EXTRA_RADIUS: float = 0.32 # 既有邊界已含 1R，額外預留拉伸空間
+const CEILING_SOFT_ZONE_R: float = 0.75
+const CEILING_EXTRA_GRAVITY: float = 0.75
+const CEILING_REST: float = 0.26
+const CEILING_SQUASH: float = 0.16
+const CEILING_VISUAL_DUR: float = 0.18
+var _ceiling_visual_t: float = 0.0
 const WALL_REST: float = 0.87
 const FLOOR_REST: float = 0.59
 const MAX_STUN: float = 1.3
@@ -743,6 +751,7 @@ func _tick_physics(delta: float) -> void:
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
 	_recover_t = maxf(0.0, _recover_t - delta)
 	_tick_impact_rings(delta)
+	_ceiling_visual_t = maxf(0.0, _ceiling_visual_t - delta)
 
 	if _dragging:
 		return
@@ -750,8 +759,15 @@ func _tick_physics(delta: float) -> void:
 	if not _air_mode:
 		return
 
-	# 垂直拋物線
+	var rect := _phys_bounds()
+	# 垂直拋物線；只有會抵達上緣的上拋在短軟區內減速。
 	if _height_z > 0.0 or _vz > 0.0 or _vz < -1.0:
+		if _vz > 0.0:
+			var gap: float = maxf(0.0, _ceiling_height(_ground.y, rect) - _height_z)
+			var soft_zone: float = maxf(1.0, _body_radius() * CEILING_SOFT_ZONE_R)
+			if _height_z > 0.0 and gap < soft_zone and _vz * _vz > 2.0 * GRAVITY_Z * gap:
+				var proximity: float = 1.0 - gap / soft_zone
+				_vz = maxf(0.0, _vz - GRAVITY_Z * CEILING_EXTRA_GRAVITY * proximity * delta)
 		_vz -= GRAVITY_Z * delta
 		_height_z += _vz * delta
 
@@ -761,7 +777,6 @@ func _tick_physics(delta: float) -> void:
 	_vx *= air
 	_vy *= air
 
-	var rect := _phys_bounds()
 	var minx := rect.position.x
 	var maxx := rect.position.x + rect.size.x
 	var miny := rect.position.y
@@ -797,6 +812,9 @@ func _tick_physics(delta: float) -> void:
 	elif _ground.y >= maxy:
 		_ground.y = maxy
 		_vy = 0.0
+
+	# 先依水平移動後的位置限制高度：大時間步也不能穿越上緣。
+	_apply_ceiling(rect)
 
 	# 落地：純彈性反彈（只反轉垂直分量，平面慣性不動）
 	if _height_z <= 0.0:
@@ -1181,6 +1199,32 @@ func _phys_bounds() -> Rect2:
 		rect.size - Vector2(r * 2.0, r * 2.0 + pad_bottom))
 
 
+## 相對地面座標的可用離地高度；依舞台上緣及目前半徑自適應。
+func _ceiling_height(ground_y: float, bounds: Rect2) -> float:
+	return maxf(0.0, ground_y - bounds.position.y - _body_radius() * CEILING_EXTRA_RADIUS)
+
+
+func _apply_ceiling(bounds: Rect2) -> void:
+	var limit: float = _ceiling_height(_ground.y, bounds)
+	# 遠端牆或極短畫面沒有空間可跳：先處理零間距，避免上下邊界互相反彈。
+	if limit <= 1.0:
+		_height_z = 0.0
+		_vz = 0.0
+		return
+	if _height_z < limit or (_height_z <= limit and _vz <= 0.0):
+		return
+	_height_z = limit
+	if _vz > 0.0:
+		var impact: float = clampf(_vz / 980.0, 0.0, 1.0)
+		_vz = -_vz * CEILING_REST
+		# 只反轉垂直速度；不更動平面慣性，也不增加暈眩或撞擊圈。
+		_throw_scale_y = 1.0 - CEILING_SQUASH * impact
+		_throw_scale_vel = 0.0
+		_throw_target_y = 1.0
+		_throw_land_hold = 1
+		_ceiling_visual_t = CEILING_VISUAL_DUR
+
+
 func _clamp_ground() -> void:
 	var b := _phys_bounds()
 	_ground.x = clampf(_ground.x, b.position.x, b.position.x + b.size.x)
@@ -1190,6 +1234,7 @@ func _clamp_ground() -> void:
 
 func _end_air() -> void:
 	_air_mode = false
+	_ceiling_visual_t = 0.0
 	_height_z = 0.0
 	_vz = 0.0
 	_vx = 0.0
@@ -1225,6 +1270,7 @@ func drag_begin(local_pos: Vector2) -> void:
 	if _stun_left > 0.0:
 		return
 	_dragging = true
+	_ceiling_visual_t = 0.0
 	_air_mode = false
 	_ground = _deform_offset
 	_drag_ground_start = _ground
@@ -1257,11 +1303,11 @@ func drag_move(local_pos: Vector2) -> void:
 	# 拋飛原型的預抬與橡皮筋拉長：向上拖時影子留在地面，
 	# 下拉或水平拖仍沿現有遊戲平面移動；拋投速度採樣保留亂丟的 110ms。
 	var displacement: Vector2 = local_pos - _drag_press_pos
-	# 手指的連續位移 1:1 轉換為身體抬升；90px 上限只限制形變，不限制提起高度。
+	# 手指的連續位移 1:1 轉換為身體抬升；天花板只限制最高位置。
 	# 向下時先降低離地高度，碰地之後才移動地面位置。
 	var requested_height: float = _drag_height_start - displacement.y
 	var bounds: Rect2 = _phys_bounds()
-	var max_height: float = maxf(0.0, _drag_ground_start.y - bounds.position.y)
+	var max_height: float = _ceiling_height(_drag_ground_start.y, bounds)
 	_height_z = clampf(requested_height, 0.0, max_height)
 	# 高度不再寫入形變；由 _tick_grip_fx 的速度與彈簧控制。
 	_ground.x = _drag_ground_start.x + displacement.x
@@ -1321,6 +1367,7 @@ func _launch_from_drag() -> void:
 
 ## 拋飛視覺：以 60 Hz 模擬原型彈簧、殘影與水滴，不回寫物理速度。
 func _throw_land(fall_speed: float) -> void:
+	_ceiling_visual_t = 0.0
 	var impact: float = clampf(fall_speed / (22.0 * 60.0), 0.0, 1.0)
 	_impact_t = -1.0
 	_impact_amp = 0.0
@@ -1990,7 +2037,12 @@ func _draw() -> void:
 	var contact_stretch: float = stretch
 	squash *= throw_sx
 	stretch *= throw_sy
-	impact_drop += radius * contact_stretch * (1.0 - throw_sy) * 0.92
+	# 地面壓扁固定底部；天花板壓扁改為近似固定頭頂，讓下半身鼓起。
+	var squash_anchor: float = 0.92
+	if _ceiling_visual_t > 0.0 and throw_sy < 1.0 and _height_z > 0.0:
+		var anchor_mix: float = clampf(_ceiling_visual_t / CEILING_VISUAL_DUR, 0.0, 1.0)
+		squash_anchor = lerpf(0.92, -0.61, anchor_mix)
+	impact_drop += radius * contact_stretch * (1.0 - throw_sy) * squash_anchor
 	_face_sx = lerpf(1.0, imp_w, IMPACT_EYE_K) * throw_sx
 	_face_sy = lerpf(1.0, imp_h, IMPACT_EYE_K) * throw_sy
 	# 帽子等配件要知道「頭頂現在在哪」：用身體真正的 stretch，不是五官的折扣值。
@@ -2030,6 +2082,22 @@ func _draw() -> void:
 	_draw_throw_trail()
 	# 只偏移可見身體；地面影子與物理位置保留原座標。
 	origin = _prepare_grip_render(origin, radius, stretch)
+	# 最後一層視覺保險：極端拉伸／畫面改尺寸時，任何可見頭頂仍留在舞台。
+	# 只移動繪製中心，不回寫物理或改變拖曳速度，陰影也留在原位。
+	if _height_z > 0.0 or _dragging or _air_mode:
+		var stage_top: float = maxf(0.0, _field.position.y - global_position.y) if _field_ready else 0.0
+		var top_clearance: float = radius * stretch * (0.75 if _body_tex.get(_body_key, null) != null else 1.34)
+		if not headwear_id.is_empty() or look_ids.has("crown"):
+			top_clearance = maxf(top_clearance, radius * (1.12 * stretch + 0.40))
+		var visible_top: float = origin.y - top_clearance
+		if _grip_render_mix > 0.001:
+			visible_top = minf(visible_top, _grip_render_top)
+		var correction: float = maxf(0.0, stage_top + 2.0 - visible_top)
+		origin.y += correction
+		if _grip_render_mix > 0.001:
+			_grip_render_origin.y += correction
+			_grip_render_top += correction
+			_grip_render_bottom += correction
 	# 身體：底部圓潤、上方略尖的果凍形
 	var pts := PackedVector2Array()
 	var segments := 56
