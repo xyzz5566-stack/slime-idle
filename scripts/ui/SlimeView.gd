@@ -85,15 +85,28 @@ var _to_pos: Vector2 = Vector2.ZERO
 var _air_lift: float = 0.0
 var _lean_dir: float = 1.0
 var _deform_scale: Vector2 = Vector2.ONE
-## 撞擊形變彈簧（owner 2026-12-29 參考圖）：參考影片是「先扁一下 → 回彈 → 微微過衝」，
-## 不是單幀定格。_impact_s 從 1 以阻尼彈簧衰減到 0，_impact_dir 記錄這次是撞到哪一側
-## （牆面水平壓、地面垂直壓），繪圖時把同一組量套到 squash/stretch。
-var _impact_s: float = 0.0
-var _impact_v: float = 0.0
+## 撞擊形變（owner 2026-12-29「撞擊要有流暢動畫」）：
+## 不再「碰撞當下直接設最大值」（那讀起來是抽格），改成一段有腳本的動畫：
+##   0 .. IMPACT_IN ：smoothstep 0 → 1（慢壓進去，頭尾速度都是 0）
+##   t > IMPACT_IN  ：e^(-d·v)·(cos(wv) + d/w·sin(wv))，回彈 → 負值過衝 → 收乾。
+## 這條回彈式在 v=0 時「值=1、斜率=0」，跟壓進段的尾端完全接得上，
+## 不會像 3f6e959 那版在 t=IMPACT_IN 出現速度斷點（肉眼就是一下頓）。
+var _impact_t: float = -1.0
+## 這一下撞多兇（0..1），決定整段最大壓扁幅度。
+var _impact_amp: float = 0.0
 ## 1 = 水平撞擊（左右牆，壓扁寬度）；0 = 垂直撞擊（地面/後牆，壓扁高度）。
 var _impact_flat: float = 0.0
 ## 撞擊形變的目標平面方向（水平撞擊時用來判斷從哪邊被壓）。
 var _impact_axis: Vector2 = Vector2.RIGHT
+## 本幀的撞擊形變量（_draw 算一次，眼睛/配件共用同一份，避免各自重算不同步）。
+var _impact_now: float = 0.0
+## 配件（硬質）專用的延遲形變量：慢慢追上 _impact_now，只吃 ACCESSORY_DEFORM_K。
+var _acc_impact: float = 0.0
+## 五官的形變比例（1 = 不變形）。由 _draw 依身體胖瘦比算，限制在 IMPACT_EYE_K 內。
+var _face_sx: float = 1.0
+var _face_sy: float = 1.0
+## 身體本幀的垂直縮放（含呼吸/撞擊），配件要據此貼在「現在真正的頭頂」上。
+var _body_sy: float = 1.0
 var _field: Rect2 = Rect2()
 var _field_ready: bool = false
 var _wall_hit: float = 0.0
@@ -114,12 +127,25 @@ const MAX_LAUNCH: float = 2400.0
 ## 刻意用「常數」而非隨機：方向永遠一致、大小永遠一樣 → 彈跳是可預測的單向漂移。
 ## 設 0.0 即回到完全純慣性（零偏折）。
 const FLOOR_DEFLECT_DEG: float = 3.0
-## 撞擊形變彈簧（owner 2026-12-29）：先扁 → 回彈 → 小過衝，彈兩下內收乾。
-## ω=26 / ζ≈0.28 → 約 0.35 秒完成，肉眼讀成「Q」而不是「抖」。
-const IMPACT_SPRING: float = 26.0 * 26.0
-const IMPACT_DAMP: float = 2.0 * 0.28 * 26.0
-## 最大壓扁幅度（乘在 1.0 上）：牆面撞擊壓 26%（參考圖「撞扁」很誇張）。
-const IMPACT_SQUASH_MAX: float = 0.26
+## ===== 撞擊形變動畫（owner 2026-12-29）=====
+## 【總開關】false = 完全關掉撞擊形變，回到單純呼吸/自主動作，
+## 不必 revert：出問題先把這個改 false 再 push，畫面立刻回到安全狀態。
+const IMPACT_ANIM_ON: bool = true
+## 壓進去花多久（秒）。太短＝抽格，太長＝軟腳；0.075 讀起來剛好。
+const IMPACT_IN: float = 0.075
+## 回彈衰減率（1/s）：越大收得越快。
+const IMPACT_DECAY: float = 9.5
+## 回彈角頻率（rad/s）：≈22 → 0.29 秒一個來回（一次回彈 + 一次過衝）。
+const IMPACT_FREQ: float = 22.0
+## 動畫總長（秒）；超過就歸零，不再計算。
+const IMPACT_DUR: float = 0.46
+## 最大壓扁幅度（乘在 1.0 上）。落地/撞牆都吃這個上限。
+const IMPACT_SQUASH_MAX: float = 0.28
+## 眼睛吃多少撞擊形變（owner：眼睛表情要跟著一起變形）。
+const IMPACT_EYE_K: float = 0.85
+## 硬質配件（帽子/眼鏡）只吃 20~30% 形變，且跟隨有延遲 → 讀成「戴在頭上的硬物」。
+const ACCESSORY_DEFORM_K: float = 0.26
+const ACCESSORY_LAG: float = 16.0
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
@@ -341,14 +367,16 @@ func _process(delta: float) -> void:
 	_bounce_t += delta
 	_bounce_strength = lerpf(_bounce_strength, 0.0, delta * 6.0)
 
-	# 撞擊形變：阻尼彈簧（彈一下、回彈、過衝一點點再停）。
-	# 這一段刻意獨立於物理，物理算碰撞、這裡只負責「看起來軟」。
-	if _impact_s > 0.0005 or absf(_impact_v) > 0.0005:
-		_impact_v += (-IMPACT_SPRING * _impact_s - IMPACT_DAMP * _impact_v) * delta
-		_impact_s += _impact_v * delta
-		if _impact_s <= 0.0 and absf(_impact_v) < 0.02:
-			_impact_s = 0.0
-			_impact_v = 0.0
+	# 撞擊形變：只推進「動畫時鐘」，形變量由 _impact_amt() 依時間算出來，
+	# 物理負責碰撞、這裡只負責「看起來軟」，兩邊不互相拉扯。
+	if _impact_t >= 0.0:
+		_impact_t += delta
+		if _impact_t >= IMPACT_DUR:
+			_impact_t = -1.0
+			_impact_amp = 0.0
+	# 配件延遲：硬物不會跟膠體同一瞬間被壓，用一階低通晚幾幀追上。
+	var acc_target := _impact_now * ACCESSORY_DEFORM_K
+	_acc_impact = lerpf(_acc_impact, acc_target, clampf(delta * ACCESSORY_LAG, 0.0, 1.0))
 
 	_next_blink -= delta
 	if _next_blink <= 0.0:
@@ -767,10 +795,10 @@ func _tick_physics(delta: float) -> void:
 func _on_wall_hit(impact: float, at: Vector2) -> void:
 	_wall_count += 1
 	_hit_flash = 1.0
-	# 撞牆形變：以「水平被壓」發動彈簧，強度吃撞擊速度。
-	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_s 疊加，才會有回彈過衝。
+	# 撞牆形變：以「水平被壓」發動動畫，強度吃撞擊速度。
+	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_amt() 疊加，才會有回彈過衝。
 	_kick_impact(1.0, Vector2(signf(_vx), 0.0), clampf(impact / 2200.0 + 0.16, 0.0, 1.0))
-	# 舊的定格壓扁一併取消，全部交給彈簧，否則一次撞擊會被扁兩次。
+	# 舊的定格壓扁一併取消，全部交給動畫，否則一次撞擊會被扁兩次。
 	_deform_scale = Vector2.ONE
 	_wall_hit = 0.0
 	var ring_col := Color("#2f95d2")
@@ -788,16 +816,49 @@ func _on_wall_hit(impact: float, at: Vector2) -> void:
 ## flat=1 代表水平被壓（左右牆），flat=0 代表垂直被壓（地面／天花板）。
 ## strength 0..1 = 這下撞多兇，直接決定最大壓扁幅度。
 ## push_dir 指向「被推開的方向」，只取水平分量用來把身體推離撞擊面。
+## 注意：這裡只「設定動畫起點」，形變量一律由 _impact_amt() 依時間算，
+## 不要在碰撞當下把最大形變直接寫進繪圖 —— 那才是 4052f01 那種抽格感。
 func _kick_impact(flat: float, push_dir: Vector2, strength: float = -1.0) -> void:
+	if not IMPACT_ANIM_ON:
+		return
 	var s := strength
 	if s < 0.0:
 		## 未指定就用這次碰撞的速度量：慢碰只扁一點點，快撞整顆扁掉。
 		s = clampf(Vector2(_vx, _vy).length() / 1400.0 + 0.18, 0.18, 1.0)
-	_impact_s = maxf(_impact_s, clampf(s, 0.0, 1.0))
-	_impact_v = 0.0
+	s = clampf(s, 0.0, 1.0)
+	## 還在「壓進去」階段、而且這次沒有更兇 → 不重啟，避免連撞把一段動畫切碎
+	## （切碎＝每一下都只看得到前 0.075s，畫面反而更頓）。
+	if _impact_t >= 0.0 and _impact_t < IMPACT_IN and s <= _impact_now_amp():
+		return
+	_impact_amp = s
+	_impact_t = 0.0
 	_impact_flat = clampf(flat, 0.0, 1.0)
 	if absf(push_dir.x) > 0.01:
 		_impact_axis = Vector2(signf(push_dir.x), 0.0)
+
+
+## 目前這段動畫「設定」的振幅（不含時間曲線），只給上面的疊碰判斷用。
+func _impact_now_amp() -> float:
+	return _impact_amp if _impact_t >= 0.0 else 0.0
+
+
+## 撞擊動畫的形變量：0 → 1（壓進）→ 負值（回彈拉長過衝）→ 0。
+## 前段 smoothstep、後段「值=1 且斜率=0」的阻尼振盪，兩段在交界處連續，
+## 所以整段看起來是一口氣壓進去再彈回來，而不是兩段硬接。
+func _impact_amt() -> float:
+	if not IMPACT_ANIM_ON or _impact_t < 0.0 or _impact_amp <= 0.0:
+		return 0.0
+	var amt: float
+	if _impact_t < IMPACT_IN:
+		var u := clampf(_impact_t / IMPACT_IN, 0.0, 1.0)
+		amt = u * u * (3.0 - 2.0 * u)
+	else:
+		var v := _impact_t - IMPACT_IN
+		var e := exp(-IMPACT_DECAY * v)
+		# d/w 的 sin 項讓回彈段起點斜率 = 0，跟 smoothstep 的尾巴對齊。
+		var k := IMPACT_DECAY / IMPACT_FREQ
+		amt = e * (cos(IMPACT_FREQ * v) + k * sin(IMPACT_FREQ * v))
+	return amt * _impact_amp
 
 
 func _spawn_impact_ring(at: Vector2, col: Color, ring_r: float) -> void:
@@ -1070,8 +1131,10 @@ func _end_air() -> void:
 	_ground = Vector2.ZERO
 	_deform_offset = Vector2.ZERO
 	_deform_scale = Vector2.ONE
-	_impact_s = 0.0
-	_impact_v = 0.0
+	_impact_t = -1.0
+	_impact_amp = 0.0
+	_impact_now = 0.0
+	_acc_impact = 0.0
 
 
 ## ===== 甩出投擲 API（page 呼叫）=====
@@ -1661,16 +1724,20 @@ func _draw() -> void:
 		# 依比例放大形變幅度（不動位移，只放大胖瘦），自主動作才讀得出來。
 		squash *= 1.0 + (_deform_scale.x - 1.0) * DEFORM_GAIN
 		stretch *= 1.0 + (_deform_scale.y - 1.0) * DEFORM_GAIN
-	# 撞擊形變（彈簧）：flat=1 水平被壓 → 變胖變矮；flat=0 垂直被壓 → 變扁變寬。
-	# 用同一支 _impact_s，所以「先扁→回彈→微過衝」是同一段動畫，不會兩套打架。
+	# 撞擊形變（動畫）：flat=1 水平被壓 → 變窄變高；flat=0 垂直被壓 → 變扁變寬。
+	# 形變量來自 _impact_amt()（壓進 → 回彈 → 過衝 → 收乾），不是單幀定格。
 	var impact_vscale := 1.0
-	if _impact_s > 0.0:
-		var k := clampf(_impact_s, -0.35, 1.0) * IMPACT_SQUASH_MAX
+	var imp := _impact_amt()
+	_impact_now = imp
+	var imp_w := 1.0
+	var imp_h := 1.0
+	if absf(imp) > 0.0005:
+		# 允許負值（回彈時反向拉長），但夾住上限避免極端狀況把身體拉爛。
+		var k := clampf(imp, -0.35, 1.0) * IMPACT_SQUASH_MAX
 		var hk := k * _impact_flat
 		var vk := k * (1.0 - _impact_flat)
 		# 體積守恆（owner 2026-12-29 參考圖）：壓哪邊、另一邊就等量鼓出來。
 		# 用 1/(1-k) 反算而不是「1+k」，被壓那側的視覺面積才是真的不變。
-		# 注意方向：撞牆（hk）是「變窄變高」，落地（vk）是「變扁變寬」。
 		var w_sq := 1.0 - hk
 		var h_sq := 1.0 - vk
 		var w_grow := 1.0 / maxf(0.55, w_sq)
@@ -1678,15 +1745,25 @@ func _draw() -> void:
 		squash *= w_sq * h_grow
 		stretch *= h_sq * w_grow
 		impact_vscale = h_sq * w_grow
+		imp_w = w_sq * h_grow
+		imp_h = h_sq * w_grow
 	# 被推離撞擊面：整個身體沿法向往內彈一小段（參考圖撞到牆會「插進去再彈出」）。
 	var impact_nudge := Vector2.ZERO
 	var impact_drop := 0.0
-	if _impact_s > 0.0:
+	if absf(imp) > 0.0005:
 		if _impact_flat > 0.5:
-			impact_nudge = _impact_axis * _impact_s * radius * 0.10
+			impact_nudge = _impact_axis * imp * radius * 0.10
 		else:
 			# 垂直壓扁時把身體往下補回，底線貼住地面，不會「浮空再落下」。
 			impact_drop = radius * (1.0 - impact_vscale) * 0.92
+
+	# 五官跟隨撞擊變形（owner：眼睛要一起被壓扁/拉長，不能只有身體在動）。
+	# 刻意只吃「撞擊」那一段（imp_w/imp_h），不含呼吸與自主動作 ——
+	# 否則平常待機時臉也會被放大 1.7 倍形變跟著扭，偏離已定案的畫面。
+	_face_sx = lerpf(1.0, imp_w, IMPACT_EYE_K)
+	_face_sy = lerpf(1.0, imp_h, IMPACT_EYE_K)
+	# 帽子等配件要知道「頭頂現在在哪」：用身體真正的 stretch，不是五官的折扣值。
+	_body_sy = stretch
 
 	origin += _deform_offset + impact_nudge + Vector2(0.0, impact_drop + _air_lift - _height_z)
 
@@ -2565,9 +2642,10 @@ func _draw_looks(origin: Vector2, radius: float) -> void:
 		draw_arc(origin, radius * 1.28, 0.0, TAU, 48,
 			Color(1.0, 0.82, 0.4, 0.25 + 0.25 * pulse), radius * 0.055)
 	if look_ids.has("crown"):
-		var top := Vector2(origin.x, origin.y - radius * 1.12)
-		var w := radius * 0.40
-		var h := radius * 0.24
+		# 硬質配件：跟帽子一樣黏在「現在的頭頂」，只吃部分形變。
+		var top := Vector2(origin.x, origin.y - radius * 1.12 * _body_sy)
+		var w := radius * 0.40 * lerpf(1.0, _face_sx, 0.3)
+		var h := radius * 0.24 * lerpf(1.0, _face_sy, 0.3)
 		for i in range(3):
 			var x := -w + w * float(i)
 			draw_line(top + Vector2(x, 0), top + Vector2(x, -h),
@@ -2596,31 +2674,41 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 		_draw_dizzy_face(origin, radius)
 		_draw_eat_sparks(origin, radius)
 		return
-	var eye_y := origin.y + radius * float(FACE_ANCHOR["eye_y"])
-	var eye_dx := radius * float(FACE_ANCHOR["eye_dx"])
+	var eye_y := origin.y + radius * float(FACE_ANCHOR["eye_y"]) * _face_sy
+	# 眼睛跟身體一起變形（owner：表情要一起動）：
+	# 位置吃各自軸的縮放（不會跑出臉外），眼球本身再用 transform 非等比壓扁。
+	var eye_x := radius * float(FACE_ANCHOR["eye_dx"]) * _face_sx
+	# 半徑不預乘縮放：下面用 draw_set_transform 把眼球本身也非等比壓扁，
+	# 兩邊都乘會變成平方（壓一次、再壓一次）。
+	var eye_r := radius * float(FACE_ANCHOR["eye_r"])
+	var eye_glint_r := radius * float(FACE_ANCHOR["eye_glint_r"])
 	var open := _blink_t <= 0.0
 	# 身體縮到 0.14 之後眼睛只有 11px（約 1.4mm），表情會糊掉；
 	# 依 owner 2026-12-29「比大拇指大一點」的體型，把五官比例放大到看得見。
 	# 腮紅同時給回去，讀成圖一那種軟糖臉。
-	var blush_y := eye_y + radius * float(FACE_ANCHOR["blush_y"])
+	var blush_y := eye_y + radius * float(FACE_ANCHOR["blush_y"]) * _face_sy
 	var blush_r := radius * float(FACE_ANCHOR["blush_r"])
 	for bs in [-1.0, 1.0]:
-		draw_circle(Vector2(origin.x + radius * float(FACE_ANCHOR["blush_x"]) * bs, blush_y),
-			blush_r, Color(1.0, 0.52, 0.60, 0.26))
+		draw_circle(Vector2(origin.x + radius * float(FACE_ANCHOR["blush_x"]) * _face_sx * bs, blush_y),
+			blush_r * sqrt(_face_sx * _face_sy), Color(1.0, 0.52, 0.60, 0.26))
 
 	for side in [-1.0, 1.0]:
-		var eye_pos := Vector2(origin.x + eye_dx * side, eye_y)
+		var eye_pos := Vector2(origin.x + eye_x * side, eye_y)
+		# 眼球本身也跟著非等比壓扁/拉長（只改位置與大小會像貼紙，
+		# 變形時眼睛是橢圓才讀得出「整顆在受力」）。
+		draw_set_transform(eye_pos, 0.0, Vector2(maxf(0.55, _face_sx), maxf(0.55, _face_sy)))
 		if open:
-			draw_circle(eye_pos, radius * float(FACE_ANCHOR["eye_r"]), Color("#1f2d3a"))
-			draw_circle(eye_pos + Vector2(1, 1) * radius * float(FACE_ANCHOR["eye_glint_off"]),
-				radius * float(FACE_ANCHOR["eye_glint_r"]), Color(1, 1, 1, 0.9))
+			draw_circle(Vector2.ZERO, eye_r, Color("#1f2d3a"))
+			draw_circle(Vector2(1, 1) * radius * float(FACE_ANCHOR["eye_glint_off"]),
+				eye_glint_r, Color(1, 1, 1, 0.9))
 		else:
 			# 眨眼：一條弧線
-			draw_line(eye_pos - Vector2(radius * 0.07, 0), eye_pos + Vector2(radius * 0.07, 0),
+			draw_line(Vector2(-radius * 0.07, 0), Vector2(radius * 0.07, 0),
 				Color("#1f2d3a"), radius * 0.035)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 嘴巴：豆形凹洞，不是貼紙圓。開口量由表情決定。
-	var mouth_y := origin.y + radius * float(FACE_ANCHOR["mouth_y"])
+	var mouth_y := origin.y + radius * float(FACE_ANCHOR["mouth_y"]) * _face_sy
 	var open_amt := 0.55
 	match expression_id:
 		"happy":
@@ -2728,19 +2816,20 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 	var ink := Color("#1f2d3a")
 	# 只有咀嚼中才算「進食」；_chew_t < 0 就是靜止表情。
 	var eat := clampf(_chew_curve() if _chew_t >= 0.0 else 0.0, 0.0, 1.0)
-	var w := radius * 0.30
+	# 嘴巴跟著撞擊形變一起被壓扁/拉長（owner：表情要一起動）。
+	var w := radius * 0.30 * _face_sx
 	# 弧線弧度隨吃東西變化：平常微微上揚（笑），進食時往下凹。
-	var dip := radius * (0.06 + 0.14 * eat)
-	var y0 := cy - radius * 0.02
+	var dip := radius * (0.06 + 0.14 * eat) * _face_sy
+	var y0 := cy - radius * 0.02 * _face_sy
 	var lw := maxf(1.6, radius * 0.030)
 	if eat <= 0.02:
 		# 靜態：一條三段折線的微笑弧（不用 Bezier，省節點也夠圓）。
 		var pts := PackedVector2Array([
-			Vector2(cx - w, y0 - radius * 0.01),
-			Vector2(cx - w * 0.45, y0 + radius * 0.055),
-			Vector2(cx, y0 + radius * 0.072),
-			Vector2(cx + w * 0.45, y0 + radius * 0.055),
-			Vector2(cx + w, y0 - radius * 0.01),
+			Vector2(cx - w, y0 - radius * 0.01 * _face_sy),
+			Vector2(cx - w * 0.45, y0 + radius * 0.055 * _face_sy),
+			Vector2(cx, y0 + radius * 0.072 * _face_sy),
+			Vector2(cx + w * 0.45, y0 + radius * 0.055 * _face_sy),
+			Vector2(cx + w, y0 - radius * 0.01 * _face_sy),
 		])
 		draw_polyline(pts, ink, lw, true)
 		return
@@ -2773,30 +2862,41 @@ func _draw_headwear(origin: Vector2, radius: float) -> void:
 	if headwear_id.is_empty():
 		return
 
-	var top := Vector2(origin.x, origin.y - radius * 1.12)
-
+	# 接點跟著身體的垂直縮放走：頭被壓扁時帽子一起下來，不會浮在空中。
+	var top := Vector2(origin.x, origin.y - radius * 1.12 * _body_sy)
+	# 硬質配件（帽子/眼鏡…）只吃 20~30% 形變，而且慢幾幀跟上（_acc_impact）。
+	# 做法：把整組配件放到一個以「戴上去的接點」為中心的變換裡，
+	# 帽子會被壓扁一點、但不會像膠體那樣整個被拉長 —— 讀起來才是硬物戴在軟糖上。
+	var acc_flat := _impact_flat
+	var k_acc := clampf(_acc_impact, -0.35, 1.0) * IMPACT_SQUASH_MAX
+	var acc_sx := 1.0 - k_acc * acc_flat
+	var acc_sy := 1.0 - k_acc * (1.0 - acc_flat)
+	draw_set_transform(top, 0.0, Vector2(maxf(0.6, acc_sx), maxf(0.6, acc_sy)))
 	match headwear_id:
 		"hat_crown":
 			var w := radius * 0.52
 			var h := radius * 0.30
 			var pts := PackedVector2Array([
-				top + Vector2(-w, 0), top + Vector2(-w, -h),
-				top + Vector2(-w * 0.5, -h * 0.45), top + Vector2(0, -h * 1.15),
-				top + Vector2(w * 0.5, -h * 0.45), top + Vector2(w, -h),
-				top + Vector2(w, 0),
+				Vector2(-w, 0), Vector2(-w, -h),
+				Vector2(-w * 0.5, -h * 0.45), Vector2(0, -h * 1.15),
+				Vector2(w * 0.5, -h * 0.45), Vector2(w, -h),
+				Vector2(w, 0),
 			])
 			draw_colored_polygon(pts, Color("#ffd166"))
-			draw_circle(top + Vector2(0, -h * 1.15), radius * 0.05, Color("#ff8a7a"))
+			draw_circle(Vector2(0, -h * 1.15), radius * 0.05, Color("#ff8a7a"))
 		"hat_bow":
-			draw_circle(top + Vector2(-radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))
-			draw_circle(top + Vector2(radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))
-			draw_circle(top, radius * 0.07, Color("#e05a4a"))
+			draw_circle(Vector2(-radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))
+			draw_circle(Vector2(radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))
+			draw_circle(Vector2.ZERO, radius * 0.07, Color("#e05a4a"))
 		"hat_leaf":
-			draw_set_transform(top, deg_to_rad(-25), Vector2(1.0, 0.55))
+			# 葉子自己還要傾斜，所以把外層的形變乘進這組 transform（不覆蓋掉）。
+			draw_set_transform(top, deg_to_rad(-25),
+				Vector2(maxf(0.6, acc_sx), 0.55 * maxf(0.6, acc_sy)))
 			draw_circle(Vector2.ZERO, radius * 0.20, Color("#2fa87c"))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			draw_line(top, top + Vector2(radius * 0.16, -radius * 0.10),
+			draw_set_transform(top, 0.0, Vector2(maxf(0.6, acc_sx), maxf(0.6, acc_sy)))
+			draw_line(Vector2.ZERO, Vector2(radius * 0.16, -radius * 0.10),
 				Color("#1f6b4d"), radius * 0.018)
 		_:
 			# 未知名稱：畫個小圓點提示資料有值
-			draw_circle(top, radius * 0.09, Color("#ffd166"))
+			draw_circle(Vector2.ZERO, radius * 0.09, Color("#ffd166"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
