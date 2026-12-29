@@ -39,7 +39,7 @@ const UI_PREFS_PATH: String = "user://ui_prefs.cfg"
 const FEED_SFX_MIN_GAP: float = 0.06
 ## 除錯快捷鍵開關。Web 匯出後 OS.is_debug_build() 一律 false，
 ## 所以另外開這個常數讓線上版也能測動作。**出正式版前改成 false**。
-const DEBUG_HOTKEYS: bool = true
+const DEBUG_HOTKEYS: bool = false
 var _feed_sfx_cd: float = 0.0
 ## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
 var _poke_ms: int = 0

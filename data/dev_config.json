@@ -9,7 +9,7 @@
   },
   "_sim_comment": "headless 模擬器 tools/sim/sim.gd 的參數，不影響遊戲本體",
   "enabled": false,
-  "unlimited_hearts": true,
+  "unlimited_hearts": false,
   "log_interval_seconds": 600.0,
   "sim": {
     "auto_dig": false,

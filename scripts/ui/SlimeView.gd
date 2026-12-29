@@ -3321,7 +3321,8 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 		var x := lerpf(-w, w, u)
 		var y := y0 + sin(u * PI) * radius * 0.012
 		mouth.append(Vector2(cx + x, y))
-	for i in range(seg + 1):
+	# 上緣已包含兩個嘴角，下緣只加入內部點，避免重複頂點。
+	for i in range(1, seg):
 		var u2 := 1.0 - float(i) / float(seg)
 		var x2 := lerpf(-w, w, u2)
 		var y2 := y0 + sin(u2 * PI) * dip
