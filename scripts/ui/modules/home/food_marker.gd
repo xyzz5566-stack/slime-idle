@@ -8,7 +8,9 @@ extends Control
 ## 外部（page.gd）完全不用改。
 ## ============================================================================
 
-const BASE_RADIUS: float = 78.0
+## owner 2026-12-29：只是「開食物倉庫」的按鈕，不做互動演出，
+## 縮到 48（直徑 96）不擋視線，也還在一指可點範圍。
+const BASE_RADIUS: float = 48.0
 
 var _t: float = 0.0
 var pulse: float = 1.0

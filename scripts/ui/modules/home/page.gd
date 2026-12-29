@@ -103,7 +103,8 @@ func _build_body() -> void:
 	column.add_child(_build_badge_row())
 	_break_card = _build_breakthrough_card()
 	column.add_child(_break_card)
-	column.add_child(_build_feed_section())
+	# 舊的「食物欄」卡片已移除（owner 2026-12-29）：餵食入口統一收進
+	# 金色食物球開啟的庫存頁，一頁只留一個入口。
 
 	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
@@ -137,9 +138,9 @@ func _build_fullscreen_body() -> void:
 	stage.resized.connect(func() -> void:
 		if _slime == null:
 			return
-		var s := minf(stage.size.x, stage.size.y)
-		# 半徑 = 短邊 30%：史萊姆佔畫面高約 37%，跟美術示意圖接近。
-		_slime.base_radius_px = s * 0.30
+		# 半徑 = 舞台寬 14%（owner 2026-12-29 定案）：實機約 19.6mm，
+		# 剛好比大拇指寬一點。只用寬度，橫豎視窗才不會一大一小。
+		_slime.base_radius_px = stage.size.x * 0.14
 		_slime.set_field(stage.get_global_rect())
 	)
 	_sync_field_later(stage)
@@ -174,10 +175,12 @@ func _build_food_marker(stage: Control) -> void:
 	marker.custom_minimum_size = Vector2(220, 220)
 	# 離底部 18%：與示意圖（大圓在下方中央）一致。
 	marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	marker.offset_bottom = -120
-	marker.offset_top = -120 - 220
-	marker.offset_left = -110
-	marker.offset_right = 110
+	# 縮小後（半徑 48）用 128 見方的熱區就夠，避免一大塊透明區吃掉舞台點擊。
+	marker.custom_minimum_size = Vector2(128, 128)
+	marker.offset_bottom = -96
+	marker.offset_top = -96 - 128
+	marker.offset_left = -64
+	marker.offset_right = 64
 	marker.gui_input.connect(_on_food_marker_input)
 	stage.add_child(marker)
 	_food_marker = marker
@@ -396,10 +399,16 @@ func _toggle_food_picker() -> void:
 	panel.add_child(box)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
 	box.add_child(head)
 	var title := UIStyle.label("食物庫存", 28, UIStyle.GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
+	# 一鍵餵食固定在 header（scroll 外面），玩家上下滑食物清單時不會被推走。
+	var all_btn := UIStyle.button("一鍵餵食", UIStyle.MINT, UIStyle.TEXT_DARK, 22)
+	all_btn.custom_minimum_size = Vector2(150, 56)
+	all_btn.pressed.connect(_on_feed_all)
+	head.add_child(all_btn)
 	var close := UIStyle.button("關閉", UIStyle.TEXT_MUTED, UIStyle.TEXT_LIGHT, 20)
 	close.pressed.connect(_close_food_picker)
 	head.add_child(close)
@@ -423,17 +432,26 @@ func _toggle_food_picker() -> void:
 		var recipe: Dictionary = cooking.call("get_recipe", rid) as Dictionary
 		var nm := str(recipe.get("name", rid))
 		var col := Color(str(recipe.get("color", "#ffd166")))
+	var is_dark := bool(recipe.get("is_dark", false))
 		var row := Button.new()
 		row.custom_minimum_size = Vector2(0, 62)
-		row.text = "%s   x%d" % [nm, count]
+	row.text = ("☠ %s   x%d" % [nm, count]) if is_dark else ("%s   x%d" % [nm, count])
 		row.add_theme_font_size_override("font_size", 22)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# 暗黑料理混在一般食物裡（owner 2026-12-29）：靠紫黑底 ＋ ☠ 標記辨識，
+	# 吃掉會演噁心，所以不能長得跟一般料理一樣。
+	if is_dark:
+		row.add_theme_stylebox_override("normal", UIStyle.panel(Color("#221026"), 12, Color("#8b5cf6"), 2))
+		row.add_theme_stylebox_override("hover", UIStyle.panel(Color("#2e1636"), 12, Color("#a78bfa"), 2))
+		row.add_theme_stylebox_override("pressed", UIStyle.panel(Color("#3a1c44"), 12, Color("#c084fc"), 2))
+	else:
 		row.add_theme_stylebox_override("normal", UIStyle.panel(col.darkened(0.55), 12))
 		row.add_theme_stylebox_override("hover", UIStyle.panel(col.darkened(0.35), 12))
 		row.add_theme_stylebox_override("pressed", UIStyle.panel(col.darkened(0.25), 12))
 		row.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		var c := col
-		row.pressed.connect(func() -> void: _drop_dish_to_field(rid, c))
+	var dark := is_dark
+	row.pressed.connect(func() -> void: _drop_dish_to_field(rid, c, dark))
 		list.add_child(row)
 
 
@@ -447,7 +465,8 @@ func _close_food_picker() -> void:
 ## 從庫存丟一顆到場上：真正扣庫存與結算屬性都走 CookingSystem，
 ## 這裡只負責把「食物出現在畫面」演出來。演出順序（先扣再飛）是刻意的，
 ## 避免玩家連點兩下時庫存被扣成負數。
-func _drop_dish_to_field(recipe_id: String, color: Color) -> void:
+## is_dark：暗黑料理吃到會演噁心（owner 2026-12-29），一般料理不會。
+func _drop_dish_to_field(recipe_id: String, color: Color, is_dark: bool = false) -> void:
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
 		return
@@ -458,11 +477,11 @@ func _drop_dish_to_field(recipe_id: String, color: Color) -> void:
 	_close_food_picker()
 	if _slime == null:
 		return
-	var c := _slime.size * _slime.center_ratio
+	var c := _slime.body_center_global() - _slime.global_position
 	var ang := randf() * TAU
-	var dist := _slime.base_radius_px * randf_range(0.9, 1.5)
+	var dist := _slime.body_radius_now() * randf_range(1.6, 2.8)
 	var p := c + Vector2(cos(ang), sin(ang) * 0.6) * dist
-	_slime.drop_food(p, color, 1)
+	_slime.drop_food(p, color, 1, "", "dark" if is_dark else "")
 	toast("丟了一顆 %s" % _dish_name(recipe_id), 1.6)
 
 
@@ -529,12 +548,13 @@ func _on_stage_pressed() -> void:
 		return
 	var mouse: Vector2 = _slime.get_global_mouse_position()
 	if FULLSCREEN_HOME:
-		var body_c: Vector2 = _slime.global_position + Vector2(
-			_slime.size.x * _slime.center_ratio.x, _slime.size.y * _slime.center_ratio.y)
-		var body_r: float = _slime.base_radius_px if _slime.base_radius_px > 0.0 else 100.0
-		if mouse.distance_to(body_c) > body_r * 1.15:
-			var local: Vector2 = mouse - _slime.global_position
-			_slime.drop_food(local, _random_food_color(), 1)
+		# 用 SlimeView 自己算的中心/半徑（含舞台中心線與深度縮放），
+		# 不然 0.56 與 0.42 兩條公式會差一整顆頭。
+		var body_c: Vector2 = _slime.body_center_global()
+		var body_r: float = _slime.body_radius_now()
+		# owner 2026-12-29：點空處「不要有反應」，只有點在身體附近才算逗她。
+		# 判定半徑略大於身體（1.3R），太遠就當作沒點到。
+		if mouse.distance_to(body_c) > body_r * 1.30:
 			return
 	var now := Time.get_ticks_msec()
 	if now - _poke_ms < 700:
@@ -1110,8 +1130,8 @@ func _drop_food_on_field(col: Color) -> void:
 	if _slime == null:
 		return
 	var rect: Rect2 = _slime.get_global_rect()
-	var body_c: Vector2 = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.58)
-	var body_r: float = minf(rect.size.x, rect.size.y) * 0.30 * _slime.body_scale
+	var body_c: Vector2 = _slime.body_center_global()
+	var body_r: float = _slime.body_radius_now()
 	var pos := body_c
 	# 最多試 8 次，找一個離身體至少 0.8 身寬的位置。
 	for _i in range(8):
@@ -1833,7 +1853,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var rect: Rect2 = _slime.get_global_rect()
 	var c: Vector2 = rect.get_center()
-	var r: float = minf(rect.size.x, rect.size.y) * 0.30 * _slime.body_scale
+	var r: float = _slime.body_radius_now()
 	var far: Vector2 = c + Vector2(r * 3.0, 0.0)
 	var near: Vector2 = c + Vector2(r * 1.1, r * 0.4)
 	match key.keycode:

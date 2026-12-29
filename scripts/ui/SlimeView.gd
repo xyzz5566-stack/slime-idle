@@ -60,11 +60,20 @@ const CHEW_CYCLES: float = 3.0
 enum Act { NONE, ABSORB, TENTACLE, POUNCE, CRAWL, FLEE }
 
 ## 觸手／撲食可及距離（身寬倍數）。
-const ARM_REACH: float = 1.2
+## 身體縮到 0.14 舞台寬之後，1.2W 只剩 181px（看起來手短），
+## 依 owner 2026-12-29 指示先試 2.0W。
+const ARM_REACH: float = 2.0
 ## 暴風吸入半徑（身寬倍數，owner 選 A：一次吸光）。
 const STORM_REACH: float = 2.5
-## 身寬 ÷ 控制項寬。_draw 內 radius = min(w,h) * 0.30，故身寬 ≈ 0.6 邊長。
+## 身寬 ÷ 控制項寬。_draw 內 radius = 白舞台寬 * 0.14，故身寬 ≈ 0.28 寬。
 const BODY_RATIO: float = 0.62
+
+## ===== 2.5D 景深（PLAN_slime_2_5d）=====
+## 只有「繪圖」做透視；物理仍在矩形地面，所以四邊反彈一行都不用改。
+## 畫面上看到的梯形，就是矩形被這條縮放壓出來的結果。
+const Z_HORIZON_Y: float = 0.42      ## 地平線 = 舞台高 42%
+const Z_SCALE_FAR: float = 0.62      ## z=0（最遠）縮放
+const Z_SCALE_NEAR: float = 1.10     ## z=1（最近）縮放
 
 var _act: int = Act.NONE
 var _act_t: float = 0.0
@@ -107,6 +116,11 @@ var _pending_stun: float = 0.0
 var _stun_left: float = 0.0
 var _recover_t: float = 0.0
 var _hit_flash: float = 0.0
+## 反胃（暗黑料理）：剩餘秒數 / 總時長。這是硬直，期間不進食也不被打斷。
+var _sick_left: float = 0.0
+var _sick_total: float = 0.0
+## 這一口是暗黑料理：嚼完才演噁心，不要在吞的瞬間切掉咀嚼。
+var _dark_bite_pending: bool = false
 ## 撞牆撞擊環（claw.js spawnImpactRing 對應）。
 var _impact_rings: Array[Dictionary] = []
 var _drag_samples: Array = []
@@ -146,6 +160,8 @@ var _storm_cd: float = 0.0
 ## 純視覺，不參與物理，也不碰 triangulation。
 var _storm_fx: Array[Dictionary] = []
 var _storm_digest_active: bool = false
+## 風暴吸到暗黑料理時，等消化鎖結束才演噁心（owner：吃光才作噁心）。
+var _storm_dark_pending: bool = false
 const STORM_BUBBLE_LIFE: float = 1.1
 ## 消化收尾的「滿足表情」短脈衝：只覆寫嘴巴開口量，不動 expression_id。
 var _storm_face_t: float = -1.0
@@ -265,6 +281,10 @@ func _process(delta: float) -> void:
 		_chew_t += delta
 		if _chew_t >= _chew_dur:
 			_chew_t = -1.0
+			# 吃到暗黑料理：嚼完才噁心（一般進食路徑）。
+			if _dark_bite_pending:
+				_dark_bite_pending = false
+				start_nausea(2.2)
 
 	if _storm_face_t >= 0.0:
 		_storm_face_t += delta
@@ -327,11 +347,16 @@ func _tick_drops(delta: float) -> void:
 	if is_busy_2d():
 		return
 	# 亂跑期間不吃（owner：驚嚇不可打斷）。
+	# 反胃硬直期間不吃下一顆（暗黑料理，owner 2026-12-29）。
+	if _sick_left > 0.0:
+		return
 	var idx := _pick_drop()
 	if idx < 0:
 		return
 	var d3: Dictionary = _drops[idx]
 	var col: Color = d3["col"]
+	if str(d3.get("kind", "")) == "dark":
+		_dark_bite_pending = true
 	_drops.remove_at(idx)
 	var world := global_position + (d3["p"] as Vector2)
 	_drop_cd = 0.12
@@ -360,17 +385,22 @@ func _do_storm() -> void:
 	var limit := _body_radius() * 2.0 * STORM_REACH
 	var keep: Array[Dictionary] = []
 	var any := false
+	var any_dark := false
 	var col := Color.WHITE
 	for d in _drops:
 		if (d["p"] as Vector2).distance_to(body_c) <= limit:
 			any = true
 			col = d["col"]
+			if str(d.get("kind", "")) == "dark":
+				any_dark = true
 		else:
 			keep.append(d)
 	_drops = keep
 	if any:
 		_drop_cd = 0.2
 		_storm_digest_active = true
+		# 暴風是「吃光之後」才作噁心（owner 2026-12-29）：先記著，等消化鎖結束。
+		_storm_dark_pending = any_dark
 		_spawn_storm_bubbles(col, 16, 1.0)
 		eat_storm(col)
 
@@ -383,6 +413,10 @@ func _eat_world(world: Vector2, food_color: Color) -> void:
 ## 型變動作推進（規格 §4）。每一態結束都呼叫 _reset_act()，不留殘值。
 func _tick_act(delta: float) -> void:
 	_wall_hit = move_toward(_wall_hit, 0.0, delta * 6.0)
+	# 反胃硬直（暗黑料理）：期間一律不進食，等消退才恢復捕食。
+	if _sick_left > 0.0:
+		_sick_left = maxf(0.0, _sick_left - delta)
+		return
 	# 拋投／暈眩期間暫停進食 AI，停穩後才恢復（owner 優先權規則）。
 	if is_busy_2d() and _act != Act.FLEE:
 		if _act != Act.NONE:
@@ -524,6 +558,10 @@ func _tick_physics(delta: float) -> void:
 		_tentacle_k = 0.0
 		_storm_face_t = 0.0
 		_drop_cd = 0.0
+		# 吸到暗黑料理：吞完才演噁心（owner 2026-12-29 定案）。
+		if _storm_dark_pending:
+			_storm_dark_pending = false
+			start_nausea(2.2)
 	_hit_flash = move_toward(_hit_flash, 0.0, delta * 3.0)
 	_recover_t = maxf(0.0, _recover_t - delta)
 	_tick_impact_rings(delta)
@@ -677,7 +715,7 @@ func _tick_impact_rings(delta: float) -> void:
 func _spawn_storm_bubbles(food_color: Color, count: int, power: float) -> void:
 	var r := _body_radius()
 	if r <= 0.0:
-		r = minf(size.x, size.y) * 0.30 * body_scale
+		r = size.x * BODY_STAGE_RATIO * body_scale
 	var base := Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 	for i in range(count):
 		var a := TAU * float(i) / float(maxi(1, count)) + randf_range(-0.3, 0.3)
@@ -854,6 +892,43 @@ const STAGE_BODY_ZOOM: float = 0.40
 ## 舞台中心與底部安全邊距：本體上移，底邊離六格面板留白。
 const STAGE_CENTER_Y: float = 0.42
 const STAGE_BOTTOM_PAD: float = 92.0
+## 舞台模式下身體半徑 ÷ 舞台寬。owner 2026-12-29 定案 0.14：
+## 實機約 19.6mm，剛好比大拇指寬一點；也讓三段景深都放得下。
+const BODY_STAGE_RATIO: float = 0.14
+## 小體型下的形變放大倍率（見 _draw 內用法）。
+const DEFORM_GAIN: float = 1.7
+
+
+## ===== 2.5D 投影（只影響繪圖，不影響物理）=====
+## 深度以「休息位置」為 1.0 錨點：
+##   y 往畫面下方走 → z 變大 → 畫得更大（最近）
+##   y 往地平線走     → z 變小 → 畫得更小（最遠）
+## 這樣站著不動時大小就是設定的 0.14，不會因為錨點選錯而整隻縮掉。
+func _rest_y() -> float:
+	return size.y * STAGE_CENTER_Y
+
+
+func _depth_px() -> float:
+	return maxf(1.0, maxf(size.y - STAGE_BOTTOM_PAD, _rest_y() * 1.6) - _rest_y() * 0.55)
+
+
+## 由地面 y 反推深度（0 = 最遠，1 = 最近）。
+func z_from_screen_y(y: float) -> float:
+	return clampf(0.55 + (y - _rest_y()) / _depth_px(), 0.0, 1.0)
+
+
+## 深度 → 繪圖縮放。z=0.55 時剛好 1.0。
+func z_scale(z: float) -> float:
+	var zz := clampf(z, 0.0, 1.0)
+	var r := 0.55
+	if zz <= r:
+		return lerpf(Z_SCALE_FAR, 1.0, zz / r)
+	return lerpf(1.0, Z_SCALE_NEAR, (zz - r) / (1.0 - r))
+
+
+## 史萊姆目前的深度：只由「離休息線多遠」決定，站著就是 1.0。
+func _slime_z() -> float:
+	return z_from_screen_y(_center_y() + _deform_offset.y)
 
 
 func _center_y() -> float:
@@ -896,6 +971,19 @@ func _draw_stage_bg(sz: Vector2) -> void:
 	# 上下導引線：標出「天花板」與「地面」，讓 2.5D 拋投有參照。
 	draw_rect(Rect2(0.0, 2.0, sz.x, 1.5), STAGE_RULE, true)
 	draw_rect(Rect2(0.0, sz.y - 3.5, sz.x, 1.5), STAGE_RULE, true)
+	# ===== 2.5D 透視格線（只畫視覺；物理仍是矩形，所以反彈不必改）=====
+	# 橫線越靠近地平線越密，縱線全部收斂到地平線中心 → 讀成一片有縱深的草地。
+	var hy := sz.y * Z_HORIZON_Y
+	var bottom := maxf(sz.y - STAGE_BOTTOM_PAD, hy + 40.0)
+	var gcol := Color(STAGE_RULE.r, STAGE_RULE.g, STAGE_RULE.b, 0.35)
+	for i in range(7):
+		var u := float(i) / 6.0
+		var y := lerpf(hy, bottom, u * u)
+		draw_line(Vector2(0.0, y), Vector2(sz.x, y), gcol, 1.5)
+	var cx := sz.x * 0.5
+	for i in range(-5, 6):
+		var xb := cx + float(i) * (sz.x * 0.16)
+		draw_line(Vector2(cx, hy), Vector2(xb, bottom + 40.0), gcol, 1.5)
 
 
 func _draw_impact_rings() -> void:
@@ -947,6 +1035,22 @@ func _end_air() -> void:
 
 
 ## ===== 甩出投擲 API（page 呼叫）=====
+## 反胃硬直（暗黑料理）：混在食物裡吃到就演噁心，期間停止進食。
+func start_nausea(duration: float = 2.2) -> void:
+	_sick_total = maxf(0.2, duration)
+	_sick_left = _sick_total
+	_act = Act.NONE
+	_act_t = 0.0
+	_deform_scale = Vector2.ONE
+	_air_lift = 0.0
+	_tentacle_k = 0.0
+	queue_redraw()
+
+
+func is_nauseous() -> bool:
+	return _sick_left > 0.0
+
+
 func drag_begin(local_pos: Vector2) -> void:
 	if _stun_left > 0.0:
 		return
@@ -1064,11 +1168,22 @@ func _body_center() -> Vector2:
 	return global_position + Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
 
 
+## page 端要用「畫面上真正看得到的身體中心/半徑」做點擊判定與丟食物，
+## 不能自己用 center_ratio 算：舞台模式下中心是 0.42，跟 0.56 差很多。
+func body_center_global() -> Vector2:
+	return _body_center()
+
+
+func body_radius_now() -> float:
+	return _body_radius()
+
+
 func _body_radius() -> float:
-	var zoom := _stage_zoom()
+	# 遠處的半徑要一起縮，否則「看到很小、判定還是很大」，點旁邊空白也會抓到。
+	var depth := z_scale(_slime_z())
 	if base_radius_px > 0.0:
-		return base_radius_px * zoom
-	return minf(size.x, size.y) * 0.30 * body_scale * zoom
+		return base_radius_px * depth
+	return size.x * BODY_STAGE_RATIO * body_scale * depth
 
 
 ## 捕食決策（§3）：貼身 → 嘴吸；臂展內 → 觸手／撲食隨機；更遠 → 先爬。
@@ -1146,7 +1261,8 @@ func _start_absorb(food_color: Color, storm: bool) -> void:
 func _start_tentacle(world_pos: Vector2, food_color: Color) -> void:
 	_act = Act.TENTACLE
 	_act_t = 0.0
-	_act_dur = 0.56
+	# 依距離給時長：2.0W 的臂展若固定 0.56s，遠端會變成伸太快的橡皮手。
+	_act_dur = clampf(0.40 + _body_center().distance_to(world_pos) / 900.0, 0.40, 0.85)
 	_deform_scale = Vector2.ONE
 	_air_lift = 0.0
 	_tentacle_k = 0.0
@@ -1270,6 +1386,8 @@ func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1,
 		"col": food_color,
 		"rarity": rarity,
 		"t": 0.0,
+		# 深度：食物掉在畫面的哪個高度，就屬於那一層（越下方越大）。
+		"z": z_from_screen_y(local_pos.y),
 		# food_id → assets/food/<id>.png（料理自己帶圖）；kind → 程式替代品。
 		"food_id": food_id,
 		"kind": kind,
@@ -1322,7 +1440,7 @@ func _spawn_eat_sparks(food_color: Color, power: float) -> void:
 	# 保險起見仍給一個以控制項尺寸推算的後備值。
 	var radius := _draw_radius
 	if radius <= 0.0:
-		radius = minf(size.x, size.y) * 0.30 * body_scale
+		radius = size.x * BODY_STAGE_RATIO * body_scale
 	var count := int(12.0 * power)
 	var table := [0.13, 0.71, 0.35, 0.88, 0.52, 0.24, 0.66, 0.41,
 		0.95, 0.08, 0.60, 0.77, 0.31, 0.49, 0.83, 0.19]
@@ -1462,10 +1580,15 @@ func _draw() -> void:
 	_draw_trail()
 
 	var center := Vector2(size.x * center_ratio.x, _center_y())
-	var zoom := _stage_zoom()
-	var base_radius := minf(size.x, size.y) * 0.30 * body_scale * zoom
+	# 2.5D 繪製順序：先畫比史萊姆「遠」的食物，身體畫完再畫比它「近」的，
+	# 這樣近處食物會蓋住史萊姆，遠處食物被史萊姆蓋住。
+	_draw_drops(false)
+	# 2.5D：半徑以「舞台寬 × 0.14」為基準，再用深度縮放。
+	# base_radius_px 由 page 依舞台寬設定，兩條路都乘同一條 z 曲線。
+	var depth_k := z_scale(_slime_z())
+	var base_radius := size.x * BODY_STAGE_RATIO * body_scale * depth_k
 	if base_radius_px > 0.0:
-		base_radius = base_radius_px * zoom
+		base_radius = base_radius_px * depth_k
 
 	# 呼吸 + 跳躍位移
 	var breathe := sin(_bounce_t * 1.8) * 0.012
@@ -1473,13 +1596,18 @@ func _draw() -> void:
 	var squash := 1.0 + breathe + _bounce_strength * 0.06
 	var stretch := 1.0 - breathe - _bounce_strength * 0.04
 	var radius := base_radius * (1.0 + _bounce_strength * 0.08)
+	# 2.5D：站得越遠（z 越小）畫得越小；只影響半徑，物理與判定用
+	# 同一顆 radius，因此點擊判定會自動跟著縮小，不必另外乘。
+	# （半徑本身已含 z 縮放：見 _body_radius，這裡不重複乘。）
 	_draw_radius = radius
 	var origin := center + Vector2(0, lift - _bounce_strength * 18.0)
 	# 型變動作（PLAN_deform_v1）：位移、抬升、非等比縮放都乘在這兒，
 	# 讓陰影/高光/臉/觸手跟著同一組變換，不會各部分各自漂移。
 	if _deform_scale != Vector2.ONE:
-		squash *= _deform_scale.x
-		stretch *= _deform_scale.y
+		# 身體只有 0.14 舞台寬（約 151px 半徑）時，原本 5% 的形變肉眼幾乎看不到。
+		# 依比例放大形變幅度（不動位移，只放大胖瘦），自主動作才讀得出來。
+		squash *= 1.0 + (_deform_scale.x - 1.0) * DEFORM_GAIN
+		stretch *= 1.0 + (_deform_scale.y - 1.0) * DEFORM_GAIN
 	# 撞軟牆：短暫壓扁（複用 §4③ 曲線），不扣血不暈。
 	if _wall_hit > 0.0:
 		squash *= 1.0 + 0.10 * _wall_hit
@@ -1551,7 +1679,8 @@ func _draw() -> void:
 		_draw_food(origin, radius, squash, stretch)
 	_draw_impact_rings()
 	_draw_storm_fx()
-	_draw_drops(radius)
+	# 近處的食物壓在身體上面（遠處的已在身體之前畫過），做出 2.5D 遮擋。
+	_draw_drops(true)
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
@@ -1817,12 +1946,28 @@ func _draw_tentacle(_origin: Vector2, _radius: float) -> void:
 
 ## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
 ## 食物本體沿用「豆形 + 同色細描邊」語彙，與嘴裡的凹洞同一套材質。
-func _draw_drops(radius: float) -> void:
+## near_only = false → 只畫「比史萊姆遠」的食物（在身體之前呼叫）
+## near_only = true  → 只畫「比史萊姆近」的食物（在身體之後呼叫）
+func _draw_drops(near_only: bool) -> void:
+	var slime_z := _slime_z()
+	var order: Array[Dictionary] = []
 	for d in _drops:
+		var dz := float(d.get("z", 1.0))
+		if near_only:
+			if dz >= slime_z:
+				order.append(d)
+		elif dz < slime_z:
+			order.append(d)
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("z", 1.0)) < float(b.get("z", 1.0)))
+	for d in order:
 		var p: Vector2 = d["p"]
 		var col: Color = d["col"]
 		var rar := float(d["rarity"])
-		var r := radius * (0.078 + 0.008 * minf(rar, 6.0))
+		# 食物固定螢幕大小，不跟身體縮：身體改成 0.14 之後，
+		# 若仍用 radius 比例，食物會跟史萊姆一樣大。
+		var zs := z_scale(float(d.get("z", 1.0)))
+		var r := FOOD_PX * (1.0 + 0.10 * minf(rar, 6.0)) * zs
 		var t := float(d["t"])
 		var pop := 1.0
 		if t < 0.18:
@@ -1840,6 +1985,10 @@ func _draw_drops(radius: float) -> void:
 		if rar >= 4.0:
 			draw_arc(at, rr * 1.45, 0.0, TAU, 20,
 				Color(1.0, 0.95, 0.7, 0.18 + 0.10 * sin(t * 3.0)), maxf(1.0, rr * 0.14), true)
+
+
+## 食物基準半徑（螢幕像素）。獨立於身體大小，避免縮小史萊姆後食物相對變巨大。
+const FOOD_PX: float = 11.0
 
 
 ## 料理圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
@@ -2159,6 +2308,9 @@ func _draw_looks(origin: Vector2, radius: float) -> void:
 
 
 func _draw_face(origin: Vector2, radius: float) -> void:
+	if _sick_left > 0.0:
+		_draw_sick_face(origin, radius)
+		return
 	if _stun_left > 0.0:
 		_draw_dizzy_face(origin, radius)
 		_draw_eat_sparks(origin, radius)
@@ -2166,17 +2318,24 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	var eye_y := origin.y - radius * 0.06
 	var eye_dx := radius * 0.26
 	var open := _blink_t <= 0.0
+	# 身體縮到 0.14 之後眼睛只有 11px（約 1.4mm），表情會糊掉；
+	# 依 owner 2026-12-29「比大拇指大一點」的體型，把五官比例放大到看得見。
+	# 腮紅同時給回去，讀成圖一那種軟糖臉。
+	draw_circle(Vector2(origin.x - radius * 0.46, eye_y + radius * 0.22), radius * 0.085,
+		Color(1.0, 0.52, 0.60, 0.30))
+	draw_circle(Vector2(origin.x + radius * 0.46, eye_y + radius * 0.22), radius * 0.085,
+		Color(1.0, 0.52, 0.60, 0.30))
 
 	for side in [-1.0, 1.0]:
 		var eye_pos := Vector2(origin.x + eye_dx * side, eye_y)
 		if open:
-			draw_circle(eye_pos, radius * 0.075, Color("#1f2d3a"))
-			draw_circle(eye_pos + Vector2(-radius * 0.02, -radius * 0.02),
-				radius * 0.028, Color(1, 1, 1, 0.9))
+			draw_circle(eye_pos, radius * 0.095, Color("#1f2d3a"))
+			draw_circle(eye_pos + Vector2(-radius * 0.025, -radius * 0.025),
+				radius * 0.034, Color(1, 1, 1, 0.9))
 		else:
 			# 眨眼：一條弧線
-			draw_line(eye_pos - Vector2(radius * 0.06, 0), eye_pos + Vector2(radius * 0.06, 0),
-				Color("#1f2d3a"), radius * 0.03)
+			draw_line(eye_pos - Vector2(radius * 0.07, 0), eye_pos + Vector2(radius * 0.07, 0),
+				Color("#1f2d3a"), radius * 0.035)
 
 	# 嘴巴：豆形凹洞，不是貼紙圓。開口量由表情決定。
 	var mouth_y := origin.y + radius * 0.24
@@ -2203,6 +2362,33 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	_draw_smile(origin.x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
+
+
+## 反胃表情（暗黑料理）：X 眼 + 波浪嘴 + 頭頂綠色小泡泡。
+## 與暈眩分開畫，因為暈眩有星星跟倒數條，語意不同（暈眩=撞牆，反胃=吃壞）。
+func _draw_sick_face(origin: Vector2, radius: float) -> void:
+	var eye_y := origin.y - radius * 0.06
+	var eye_dx := radius * 0.26
+	var col := Color("#2f4f36")
+	for side in [-1.0, 1.0]:
+		var c := Vector2(origin.x + eye_dx * side, eye_y)
+		var e := radius * 0.09
+		draw_line(c - Vector2(e, e) * 0.8, c + Vector2(e, e) * 0.8, col, maxf(1.5, radius * 0.045))
+		draw_line(c - Vector2(e, -e) * 0.8, c + Vector2(e, -e) * 0.8, col, maxf(1.5, radius * 0.045))
+
+	# 波浪嘴：沿 x 正弦擺動，讀成「想吐」。
+	var mouth_y := origin.y + radius * 0.26
+	var pts := PackedVector2Array()
+	var steps := 12
+	for i in range(steps + 1):
+		var u := float(i) / float(steps)
+		var x := origin.x + lerpf(-radius * 0.24, radius * 0.24, u)
+		pts.append(Vector2(x, mouth_y + sin(u * TAU * 1.5) * radius * 0.05))
+	draw_polyline(pts, col, maxf(1.5, radius * 0.04), true)
+
+	# 頭頂綠色氣泡：用既有的 storm fx 粒子池，往上飄。
+	if randf() < 0.18:
+		_spawn_storm_bubbles(Color(0.55, 0.85, 0.55), 1, 0.5)
 
 
 ## 暈眩表情：螺旋眼 + 波浪嘴（物理撞擊後的 😵‍💫）。
