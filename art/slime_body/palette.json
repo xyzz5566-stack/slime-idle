@@ -1,0 +1,162 @@
+{
+  "_comment": "11 色本體色票與風格規則。換色改 tools/slime_body_pipeline.py 的 TARGET_HUE/TARGET_C/LIFT 後重跑，本檔會同步更新；規則見 docs/STYLE_slime_body_v1.md",
+  "anchors_from_master": {
+    "rim": "#00649B",
+    "band": "#C9F7FF",
+    "main": "#77DDFF",
+    "top": "#79DDFF"
+  },
+  "base_hue": 233.72,
+  "white_l_byte": 236,
+  "chroma_max": 0.37,
+  "fit": {
+    "canvas": 1024,
+    "fit_w": 0.742,
+    "bottom_pad": 0.015
+  },
+  "colors": {
+    "blue": {
+      "hue": 230.8,
+      "chroma": 0.128,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#77DDFF",
+        "band": "#C9F7FF",
+        "rim": "#00649B"
+      }
+    },
+    "cyan": {
+      "hue": 211.5,
+      "chroma": 0.134,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#65E3EF",
+        "band": "#C5FAFD",
+        "rim": "#006C8F"
+      }
+    },
+    "teal": {
+      "hue": 181.9,
+      "chroma": 0.133,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#76E5C8",
+        "band": "#CBFAE9",
+        "rim": "#00736B"
+      }
+    },
+    "green": {
+      "hue": 151.7,
+      "chroma": 0.182,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#8CE78B",
+        "band": "#D4FBCD",
+        "rim": "#007830"
+      }
+    },
+    "lime": {
+      "hue": 128.8,
+      "chroma": 0.207,
+      "lift": 0.02,
+      "sampled": {
+        "main": "#BFE04D",
+        "band": "#E9F7B8",
+        "rim": "#187900"
+      }
+    },
+    "yellow": {
+      "hue": 98.1,
+      "chroma": 0.166,
+      "lift": 0.06,
+      "sampled": {
+        "main": "#F6CF5C",
+        "band": "#FFEEBE",
+        "rim": "#7F7100"
+      }
+    },
+    "orange": {
+      "hue": 55.9,
+      "chroma": 0.159,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#FFB27E",
+        "band": "#FFE2CB",
+        "rim": "#983F00"
+      }
+    },
+    "red": {
+      "hue": 22.2,
+      "chroma": 0.166,
+      "lift": 0.0,
+      "sampled": {
+        "main": "#FFA6B1",
+        "band": "#FFDDE3",
+        "rim": "#A6241D"
+      }
+    },
+    "pink": {
+      "hue": 346.0,
+      "chroma": 0.11,
+      "lift": 0.01,
+      "sampled": {
+        "main": "#F7B7E3",
+        "band": "#FFE4FA",
+        "rim": "#8E4266"
+      }
+    },
+    "magenta": {
+      "hue": 322.2,
+      "chroma": 0.207,
+      "lift": 0.01,
+      "sampled": {
+        "main": "#F8A9FF",
+        "band": "#FFDFFF",
+        "rim": "#991798"
+      }
+    },
+    "purple": {
+      "hue": 293.6,
+      "chroma": 0.101,
+      "lift": 0.02,
+      "sampled": {
+        "main": "#CAC8FF",
+        "band": "#EAECFF",
+        "rim": "#6C5494"
+      }
+    }
+  },
+  "geometry": {
+    "canvas": 1024,
+    "bbox_visible_w": 759,
+    "bbox_visible_h": 579,
+    "h_over_w": 0.7628,
+    "left_frac": 0.1289,
+    "top_frac": 0.4189,
+    "bottom_frac": 0.9844,
+    "rim_width_px": 10,
+    "rim_frac_of_W": 0.0132,
+    "band_width_px": 9,
+    "band_frac_of_W": 0.0119,
+    "band_center_frac_of_R": 0.0422
+  },
+  "tentacle": {
+    "color_mix": "band lerp main @0.25",
+    "alpha": 1.0,
+    "rim_color": "per-key rim",
+    "rim_width_k": 0.026,
+    "_note": "觸手不吃亮芯；只在膠囊外側補描邊，身體段由貼圖蓋掉"
+  },
+  "face_anchor": {
+    "eye_y": -0.08,
+    "eye_dx": 0.265,
+    "eye_r": 0.105,
+    "eye_glint_r": 0.038,
+    "eye_glint_off": -0.026,
+    "blush_x": 0.47,
+    "blush_y": 0.15,
+    "blush_r": 0.09,
+    "mouth_y": 0.25,
+    "_note": "眼睛中心在 0.42R 高；比舊版 0.26R 更寬、半徑更大，縮到 302px 仍可讀"
+  }
+}

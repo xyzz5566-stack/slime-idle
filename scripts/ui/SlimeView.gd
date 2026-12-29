@@ -94,7 +94,6 @@ var _wall_hit: float = 0.0
 const GRAVITY_Z: float = 1800.0
 const WALL_REST: float = 0.87
 const FLOOR_REST: float = 0.59
-const FLOOR_DEFLECT_DEG: float = 10.0
 const MAX_STUN: float = 1.3
 const EARLY_DIZZY_SPEED: float = 220.0
 const LIGHT_THRESH: float = 600.0
@@ -193,6 +192,31 @@ const STORM_FACE_TIME: float = 0.6
 var _draw_radius: float = 0.0
 ## 11 色身體貼圖（assets/body/body_<key>.png，由 art/out 512 化）。
 ## 造型以貼圖為準，程式只在沒有貼圖時退回多邊形，避免「有圖卻畫成色塊」。
+## 11 色身體色票（2026-12-29 由 assets/body/body_*.png 實採）。
+## main = 主體色、band = 內圈亮帶（同時是觸手色來源）、rim = 外描邊。
+## 由 tools/slime_body_pipeline.py 產生貼圖時同步量測；換色時兩個檔案一起改。
+const BODY_PALETTE: Dictionary = {
+	"blue": {"main": "#77DDFF", "band": "#C9F7FF", "rim": "#00649B"},
+	"cyan": {"main": "#65E3EF", "band": "#C5FAFD", "rim": "#006C8F"},
+	"teal": {"main": "#76E5C8", "band": "#CBFAE9", "rim": "#00736B"},
+	"green": {"main": "#8CE78B", "band": "#D4FBCD", "rim": "#007830"},
+	"lime": {"main": "#BFE04D", "band": "#E9F7B8", "rim": "#187900"},
+	"yellow": {"main": "#F6CF5C", "band": "#FFEEBE", "rim": "#7F7100"},
+	"orange": {"main": "#FFB27E", "band": "#FFE2CB", "rim": "#983F00"},
+	"red": {"main": "#FFA6B1", "band": "#FFDDE3", "rim": "#A6241D"},
+	"pink": {"main": "#F7B7E3", "band": "#FFE4FA", "rim": "#8E4266"},
+	"magenta": {"main": "#F8A9FF", "band": "#FFDFFF", "rim": "#991798"},
+	"purple": {"main": "#CAC8FF", "band": "#EAECFF", "rim": "#6C5494"},
+}
+## 觸手色：亮帶往主色混 25%，讓伸出處讀成「亮帶流出去」而不是白色管子。
+const TENTACLE_BAND_MIX: float = 0.25
+## 觸手外側描邊寬度（相對半徑）：貼圖描邊 10px / 759W = 0.0132W = 0.0264R。
+const TENTACLE_RIM_K: float = 0.026
+## 可見寬 ÷ 可見高（新母圖 bbox 759 x 579）。
+const BODY_VIS_HW: float = 579.0 / 759.0
+## 可見下緣在 1024 畫布的位置（1008 / 1024）。
+const BODY_BOTTOM_FRAC: float = 1008.0 / 1024.0
+
 const BODY_KEYS: Array[String] = ["blue", "cyan", "teal", "green", "lime",
 	"yellow", "orange", "red", "pink", "magenta", "purple"]
 var _body_key: String = "blue"
@@ -629,31 +653,25 @@ func _tick_physics(delta: float) -> void:
 		_vx = -absf(_vx) * _wall_rest()
 		_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
 
-	# 上下邊界
+	# 後牆（舞台遠端）＝真牆面，鏡像反射。
 	if _ground.y <= miny:
 		_ground.y = miny
 		_vy = absf(_vy) * _wall_rest()
 		_deform_scale = Vector2(1.2, 0.82)
 		_spawn_impact_ring(Vector2(_ground.x, miny - _height_z), Color("#30A4E4"), 46.0)
+	# 地板前緣不是牆：把史萊姆滑到邊界就停住（保留 vx 讓它沿邊緣滑），
+	# 不再把 _vy 反向 —— 那才是影片裡「觸地逆向彈回」的來源。
 	elif _ground.y >= maxy:
 		_ground.y = maxy
-		_vy = -absf(_vy) * _wall_rest()
-		_deform_scale = Vector2(1.2, 0.82)
-		_spawn_impact_ring(Vector2(_ground.x, maxy - _height_z), Color("#30A4E4"), 46.0)
+		_vy = 0.0
 
-	# 落地：彈跳 + 慣性 ±10° 偏折
+	# 落地：純彈性反彈（只反轉垂直分量，平面慣性不動）
 	if _height_z <= 0.0:
 		_height_z = 0.0
 		if _vz < -120.0:
 			_vz = -_vz * _floor_rest()
-			# 只有「碰地板」才做慣性偏折；牆壁／上下邊界走嚴格鏡像反射。
-			var sp := Vector2(_vx, _vy).length()
-			if sp > 15.0 and FLOOR_DEFLECT_DEG > 0.0:
-				var ang := atan2(_vy, _vx)
-				var mrad := deg_to_rad(FLOOR_DEFLECT_DEG)
-				ang += randf_range(-mrad, mrad)
-				_vx = cos(ang) * sp
-				_vy = sin(ang) * sp
+			# 純慣性：觸地只反轉垂直分量，平面速度 (vx, vy) 完全不動，
+			# 不加任何隨機偏折（原本 ±10° 會讓每次彈跳慢慢轉向）。
 			var sq := minf(0.42, absf(_vz) / 1400.0)
 			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
@@ -1486,18 +1504,19 @@ func _nearest_body_key(color: Color) -> String:
 
 
 func _body_ref_hue(k: String) -> float:
+	## 依 11 色貼圖主色實採的 HSV 色相（tools/slime_body_pipeline.py 同步輸出）。
 	match k:
-		"blue": return 0.58
-		"cyan": return 0.51
-		"teal": return 0.46
-		"green": return 0.34
-		"lime": return 0.25
-		"yellow": return 0.14
-		"orange": return 0.08
-		"red": return 0.0
-		"pink": return 0.93
-		"magenta": return 0.85
-		_: return 0.76
+		"blue": return 0.542
+		"cyan": return 0.514
+		"teal": return 0.456
+		"green": return 0.332
+		"lime": return 0.204
+		"yellow": return 0.124
+		"orange": return 0.067
+		"red": return 0.979
+		"pink": return 0.885
+		"magenta": return 0.820
+		_: return 0.673   # purple
 
 
 func _ensure_body_tex() -> void:
@@ -1688,47 +1707,49 @@ func _poly_area(p: PackedVector2Array) -> float:
 
 ## 身體空間的顏色函數：觸手與本體共用同一組色階，交界才不會有第二種色。
 ## 色值是 body_blue.png 的實測值（中心 #44B7EB、邊緣 #62CAF7）+ 左上高光。
+func _body_pal(key: String) -> Dictionary:
+	var d: Variant = BODY_PALETTE.get(key, null)
+	return d if d is Dictionary else BODY_PALETTE["blue"]
+
+
+func _body_main_color() -> Color:
+	return Color(_body_pal(_body_key)["main"])
+
+
+func _body_rim_color() -> Color:
+	return Color(_body_pal(_body_key)["rim"])
+
+
+## 觸手色 = 亮帶往主色混 25%。
+func _tentacle_color() -> Color:
+	var pal := _body_pal(_body_key)
+	return (Color(pal["band"])).lerp(Color(pal["main"]), TENTACLE_BAND_MIX)
+
+
 func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
-	## 定案藍色色票（owner 2026-12-28 驗收）：#288DCD → #30A4E4 → #62CAF7。
-	## 以 web/body/body_blue.png 為基準實測（環帶均值 #3A99D6、最暗 #0054A9、
-	## 中段 #73D1F7、頂部 #8ADAF5），把漸層端點鎖在貼圖真正的色階上，
-	## 觸手伸出處才不會出現第二種藍。
-	var c_hi := Color("#f2fbff")
-	var c_top := Color("#8ADAF5")   # 貼圖頂部實測
-	var c_light := Color("#62CAF7") # 色票亮階
-	var c_mid := Color("#30A4E4")   # 色票中階
-	var c_edge := Color("#3A99D6")  # 貼圖邊緣環帶均值（接縫基準）
-	var c_deep := Color("#0054A9")  # 貼圖最暗邊緣
+	## 2026-12-29 換新母圖後，色階改為「依 11 色實採」：
+	## main 為中段基準、band 為內圈亮帶、rim 為外描邊。
+	## 觸手與 fillet 交界取 band→main 的混色，與亮帶同一色系，因此沒有第二種色階。
+	var pal := _body_pal(_body_key)
+	var c_top := Color(pal["band"])
+	var c_light := Color(pal["band"]).lerp(Color(pal["main"]), 0.55)
+	var c_mid := Color(pal["main"])
+	var c_edge := Color(pal["main"]).lerp(Color(pal["rim"]), 0.45)
+	var c_deep := Color(pal["rim"])
 	var rel := p - origin
 	var d := rel.length() / maxf(1.0, radius)
-	# 由內（亮）到外（深）：0.30 起離開頂部亮階，0.72 進入邊緣藍。
 	var c := c_top.lerp(c_light, clampf((d - 0.20) / 0.30, 0.0, 1.0))
 	c = c.lerp(c_mid, clampf((d - 0.50) / 0.30, 0.0, 1.0))
-	c = c.lerp(c_edge, clampf((d - 0.80) / 0.14, 0.0, 1.0))
-	# 最外緣極窄一段深藍：沒有 stroke，靠顏色收邊（無硬邊）。
-	c = c.lerp(c_deep, clampf((d - 0.965) / 0.035, 0.0, 1.0))
-	# 底部焦散反光：玻璃球下緣被地面反打回來的淡藍白光。
+	c = c.lerp(c_edge, clampf((d - 0.82) / 0.14, 0.0, 1.0))
+	c = c.lerp(c_deep, clampf((d - 0.97) / 0.03, 0.0, 1.0))
+	# 底部焦散反光：玻璃球下緣被地面反打回來的淡亮帶光。
 	var caustic := clampf((rel.y / maxf(1.0, radius) - 0.30) / 0.55, 0.0, 1.0)
-	c = c.lerp(Color("#cdf2ff"), caustic * 0.28)
-	# 左上高光：離高光中心越近越白（與貼圖烤好的高光同位置）。
-	var hl := Vector2(-radius * 0.34, -radius * 0.46)
-	var hd := (rel - hl).length() / maxf(1.0, radius * 0.62)
-	return c.lerp(c_hi, clampf(1.0 - hd, 0.0, 1.0) * 0.85)
-
-
-## 用身體空間漸層填一個多邊形（零 shader）。
-## 凹多邊形必須先三角化，否則 draw_polygon 會畫出扇形破圖。
-## offset_polygon(JOIN_ROUND) 會產生大量幾乎重合的頂點，triangulate_polygon
-## 遇到退化輸入會直接失敗（ERROR: Invalid polygon data, triangulation failed），
-## 所以一律先清掉重合點，失敗再退到凸包，最後才放棄這一格。
-func _sanitize_poly(poly: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for p in poly:
-		if out.is_empty() or out[out.size() - 1].distance_to(p) > 0.05:
-			out.append(p)
-	while out.size() >= 2 and out[0].distance_to(out[out.size() - 1]) <= 0.05:
-		out.remove_at(out.size() - 1)
-	return out
+	c = c.lerp(Color(pal["band"]), caustic * 0.28)
+	# 左上高光（與貼圖烤好的高光同位置）。
+	var hl := Vector2(-0.46, -0.56)
+	var hl_d := (rel / maxf(1.0, radius) - hl).length()
+	c = c.lerp(Color(1, 1, 1), clampf(1.0 - hl_d / 0.42, 0.0, 1.0) * 0.55)
+	return c
 
 
 func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
@@ -1820,11 +1841,13 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 ## 貼圖可見輪廓的近似多邊形（略縮 2%，確保整塊被貼圖蓋住）。
 ## 依美術 bbox：可見寬 = 2R、可見高 = 760:590、下緣在 origin.y + 0.92R。
 func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: float) -> PackedVector2Array:
-	var rx := radius * squash * 0.98
-	var vis_h := radius * 2.0 * (590.0 / 760.0) * stretch
+	# 新母圖 bbox：可見寬 759 / 高 579（h/w 0.7628），見 art/slime_body/master_blue.png。
+	# 可見寬 = 2R，所以高度 = 2R * (579/759)。
+	var rx := radius * squash * 0.995
+	var vis_h := radius * 2.0 * BODY_VIS_HW * stretch
 	var bottom := origin.y + radius * 0.92 * stretch
 	var cy := bottom - vis_h * 0.5
-	var ry := vis_h * 0.485
+	var ry := vis_h * 0.494
 	var pts := PackedVector2Array()
 	var segs := 40
 	for i in range(segs):
@@ -1867,14 +1890,22 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 				if filleted.size() >= 3 and _poly_area(filleted) <= _poly_area(shape) * 1.6:
 					shape = filleted
 				_fill_gradient(shape, origin, radius)
-		# 美術 bbox 在 1024 畫布內是 760 x 590（寬 74.2%、高 57.6%）。
-		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.742 寬。
-		var canvas_w := radius * 2.0 * squash * (1024.0 / 760.0)
+				# 觸手外側描邊：先在膠囊邊界畫一圈，再用貼圖蓋上去。
+				# 身體裡那一段被貼圖吃掉，只有伸出去的部分留下 → 與貼圖自帶的
+				# 外框在交界處自然接上，不需要擦掉貼圖原有的描邊。
+				var rim_w := maxf(1.0, radius * TENTACLE_RIM_K)
+				var outline := cap.duplicate()
+				if outline.size() >= 3:
+					outline.append(outline[0])
+					draw_polyline(outline, _body_rim_color(), rim_w, true)
+		# 美術 bbox 在 1024 畫布內是 759 x 579（寬 74.1%、高 56.5%）。
+		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.7412 寬。
+		var canvas_w := radius * 2.0 * squash * (1024.0 / 759.0)
 		var canvas_h := canvas_w * (stretch / squash)
 		# 對齊接地線：可見下緣固定在 origin.y + 0.92R（與多邊形底座一致）。
 		var ground_y := origin.y + radius * 0.92 * stretch
-		# 可見下緣在畫布的 849/1024 = 0.829 處。
-		var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * 0.829),
+		# 可見下緣在畫布的 1008/1024 = 0.9844 處。
+		var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * BODY_BOTTOM_FRAC),
 			Vector2(canvas_w, canvas_h))
 		draw_texture_rect(tex, dest, false, Color(1, 1, 1, 1))
 		return true
@@ -2266,6 +2297,20 @@ func _draw_looks(origin: Vector2, radius: float) -> void:
 				Color(1.0, 0.82, 0.4, 0.9), radius * 0.045)
 
 
+## 五官錨點（相對半徑 R）。刻意抽成常數表：日後換表情/換臉只要改這張表，
+## 不必動 _draw_face 的繪製邏輯；也讓臉與貼圖比例可以分別調整。
+const FACE_ANCHOR: Dictionary = {
+	"eye_y": -0.08,        # 眼睛中心高度（負 = 中心之上）
+	"eye_dx": 0.265,       # 眼距（左右各 R * eye_dx）
+	"eye_r": 0.105,        # 眼球半徑
+	"eye_glint_r": 0.038,  # 高光點半徑
+	"eye_glint_off": -0.026, # 高光點位移
+	"blush_x": 0.470,      # 腮紅水平位置
+	"blush_y": 0.150,      # 腮紅垂直位置（相對眼高再往下）
+	"blush_r": 0.090,      # 腮紅半徑
+	"mouth_y": 0.250,      # 嘴中心高度
+}
+
 func _draw_face(origin: Vector2, radius: float) -> void:
 	if _sick_left > 0.0:
 		_draw_sick_face(origin, radius)
@@ -2274,30 +2319,31 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 		_draw_dizzy_face(origin, radius)
 		_draw_eat_sparks(origin, radius)
 		return
-	var eye_y := origin.y - radius * 0.06
-	var eye_dx := radius * 0.26
+	var eye_y := origin.y + radius * float(FACE_ANCHOR["eye_y"])
+	var eye_dx := radius * float(FACE_ANCHOR["eye_dx"])
 	var open := _blink_t <= 0.0
 	# 身體縮到 0.14 之後眼睛只有 11px（約 1.4mm），表情會糊掉；
 	# 依 owner 2026-12-29「比大拇指大一點」的體型，把五官比例放大到看得見。
 	# 腮紅同時給回去，讀成圖一那種軟糖臉。
-	draw_circle(Vector2(origin.x - radius * 0.46, eye_y + radius * 0.22), radius * 0.085,
-		Color(1.0, 0.52, 0.60, 0.30))
-	draw_circle(Vector2(origin.x + radius * 0.46, eye_y + radius * 0.22), radius * 0.085,
-		Color(1.0, 0.52, 0.60, 0.30))
+	var blush_y := eye_y + radius * float(FACE_ANCHOR["blush_y"])
+	var blush_r := radius * float(FACE_ANCHOR["blush_r"])
+	for bs in [-1.0, 1.0]:
+		draw_circle(Vector2(origin.x + radius * float(FACE_ANCHOR["blush_x"]) * bs, blush_y),
+			blush_r, Color(1.0, 0.52, 0.60, 0.26))
 
 	for side in [-1.0, 1.0]:
 		var eye_pos := Vector2(origin.x + eye_dx * side, eye_y)
 		if open:
-			draw_circle(eye_pos, radius * 0.095, Color("#1f2d3a"))
-			draw_circle(eye_pos + Vector2(-radius * 0.025, -radius * 0.025),
-				radius * 0.034, Color(1, 1, 1, 0.9))
+			draw_circle(eye_pos, radius * float(FACE_ANCHOR["eye_r"]), Color("#1f2d3a"))
+			draw_circle(eye_pos + Vector2(1, 1) * radius * float(FACE_ANCHOR["eye_glint_off"]),
+				radius * float(FACE_ANCHOR["eye_glint_r"]), Color(1, 1, 1, 0.9))
 		else:
 			# 眨眼：一條弧線
 			draw_line(eye_pos - Vector2(radius * 0.07, 0), eye_pos + Vector2(radius * 0.07, 0),
 				Color("#1f2d3a"), radius * 0.035)
 
 	# 嘴巴：豆形凹洞，不是貼紙圓。開口量由表情決定。
-	var mouth_y := origin.y + radius * 0.24
+	var mouth_y := origin.y + radius * float(FACE_ANCHOR["mouth_y"])
 	var open_amt := 0.55
 	match expression_id:
 		"happy":
