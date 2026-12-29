@@ -205,7 +205,6 @@ var _drag_height_start: float = 0.0
 
 ## 拋飛 HTML 視覺層：原型每幀一次，固定 60 Hz；與亂丟的 px/s 物理獨立。
 const THROW_FX_STEP: float = 1.0 / 60.0
-const THROW_PULL_MAX: float = 90.0
 const THROW_MAX_STRETCH: float = 0.45
 const THROW_LAND_SQUASH: float = 0.42
 # 亂丟原型 speed > 90 才視作有力甩出；慢放使用現有高度自然落下。
@@ -220,6 +219,22 @@ var _throw_fx_accum: float = 0.0
 var _throw_trail: Array[Dictionary] = []
 var _throw_drops: Array[Dictionary] = []
 var _throw_fx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+# 抓取專用視覺：獨立於已驗收的 2.5D 物理／放手速度。
+const GRIP_HANG_STRETCH: float = 0.12
+const GRIP_BEND_MAX: float = 0.72 # 下端位移，相對身體 R
+const GRIP_SPEED_REF: float = 1200.0 # px/s，視覺飽和速度
+const GRIP_MESH_ROWS: int = 18
+var _grip_offset: Vector2 = Vector2.ZERO
+var _grip_mix: float = 0.0
+var _grip_bend: float = 0.0
+var _grip_bend_vel: float = 0.0
+var _grip_render_mix: float = 0.0
+var _grip_render_origin: Vector2 = Vector2.ZERO
+var _grip_render_radius: float = 0.0
+var _grip_render_top: float = 0.0
+var _grip_render_bottom: float = 1.0
+var _grip_mesh: ArrayMesh
 ## 只有「龍捲風吸食」才會進入消化鎖（含冷卻）。
 var _digest_lock: float = 0.0
 const STORM_DIGEST_TIME: float = 1.8
@@ -1214,6 +1229,10 @@ func drag_begin(local_pos: Vector2) -> void:
 	_ground = _deform_offset
 	_drag_ground_start = _ground
 	_drag_height_start = maxf(0.0, _height_z)
+	_grip_offset = (local_pos - _body_local_center()).limit_length(_body_radius())
+	_grip_mix = 0.0
+	_grip_bend = 0.0
+	_grip_bend_vel = 0.0
 	_vx = 0.0
 	_vy = 0.0
 	_vz = 0.0
@@ -1244,8 +1263,7 @@ func drag_move(local_pos: Vector2) -> void:
 	var bounds: Rect2 = _phys_bounds()
 	var max_height: float = maxf(0.0, _drag_ground_start.y - bounds.position.y)
 	_height_z = clampf(requested_height, 0.0, max_height)
-	var pull: float = clampf(-displacement.y * 0.65, 0.0, THROW_PULL_MAX)
-	_throw_target_y = 1.0 + pull / THROW_PULL_MAX * THROW_MAX_STRETCH
+	# 高度不再寫入形變；由 _tick_grip_fx 的速度與彈簧控制。
 	_ground.x = _drag_ground_start.x + displacement.x
 	_ground.y = _drag_ground_start.y + maxf(0.0, -requested_height)
 	_clamp_ground()
@@ -1281,9 +1299,10 @@ func _launch_from_drag() -> void:
 		if osp >= THROW_RELEASE_MIN_SPEED:
 			_vz = minf(980.0 * spd, (260.0 + osp * 0.36) * spd)
 			_air_mode = true
-			# 保留亂丟的快速甩出初速公式。
-			_throw_scale_y = 1.0 + minf(THROW_MAX_STRETCH, absf(_vz) / 60.0 * 0.018)
-			_throw_scale_vel = 0.0
+			# 放手速度公式原封不動。懸空抓取時保留當前形變，由飛行彈簧平順接管。
+			if _grip_mix < 0.01:
+				_throw_scale_y = 1.0 + minf(THROW_MAX_STRETCH, absf(_vz) / 60.0 * 0.018)
+				_throw_scale_vel = 0.0
 		else:
 			_vx = 0.0
 			_vy = 0.0
@@ -1338,6 +1357,7 @@ func _tick_throw_fx(delta: float) -> void:
 	_throw_fx_accum = minf(_throw_fx_accum + delta, THROW_FX_STEP * 4.0)
 	while _throw_fx_accum >= THROW_FX_STEP:
 		_throw_fx_accum -= THROW_FX_STEP
+		_tick_grip_fx()
 		if _throw_land_hold > 0:
 			_throw_land_hold -= 1
 		else:
@@ -1368,6 +1388,37 @@ func _tick_throw_fx(delta: float) -> void:
 			d["alpha"] = float(d["alpha"]) - 0.03
 			if float(d["alpha"]) <= 0.0:
 				_throw_drops.remove_at(i)
+
+
+## 60 Hz 抓取動畫：停住時自然下垂，速度只影響暫時性擺盪。
+func _tick_grip_fx() -> void:
+	var target_mix: float = clampf(_height_z / maxf(1.0, _body_radius() * 0.65), 0.0, 1.0) if _dragging else 0.0
+	_grip_mix = lerpf(_grip_mix, target_mix, 0.24)
+	var motion: Vector2 = Vector2.ZERO
+	if _dragging and _drag_samples.size() >= 2:
+		var last: Dictionary = _drag_samples[-1]
+		var now: int = Time.get_ticks_msec()
+		var age: int = now - int(last["t"])
+		if age < DRAG_SAMPLE_AGE_MS:
+			var first: Dictionary = _drag_samples[-2]
+			for i in range(_drag_samples.size() - 2, -1, -1):
+				var sample: Dictionary = _drag_samples[i]
+				if int(last["t"]) - int(sample["t"]) >= 65:
+					break
+				first = sample
+			var dt: float = maxf(0.016, float(int(last["t"]) - int(first["t"])) / 1000.0)
+			motion = Vector2(float(last["x"]) - float(first["x"]), float(last["y"]) - float(first["y"])) / dt
+			motion *= 1.0 - clampf(float(age) / float(DRAG_SAMPLE_AGE_MS), 0.0, 1.0)
+	var normalized: Vector2 = (motion / GRIP_SPEED_REF).limit_length(1.0)
+	var target_bend: float = -normalized.x * GRIP_BEND_MAX if _dragging else 0.0
+	_grip_bend_vel = (_grip_bend_vel + (target_bend - _grip_bend) * 0.13) * 0.80
+	_grip_bend = clampf(_grip_bend + _grip_bend_vel, -GRIP_BEND_MAX, GRIP_BEND_MAX)
+	if _dragging:
+		_throw_target_y = 1.0 + _grip_mix * (GRIP_HANG_STRETCH - normalized.y * 0.15)
+	if not _dragging and _grip_mix < 0.001:
+		_grip_mix = 0.0
+		_grip_bend = 0.0
+		_grip_bend_vel = 0.0
 
 
 func _draw_throw_trail() -> void:
@@ -1856,6 +1907,7 @@ func _draw() -> void:
 	var size := get_size()
 	# 每幀重算觸手幾何（一張圖內 mesh 與接合橋接共用同一份）。
 	_tent_geom_key = ""
+	_grip_render_mix = 0.0
 
 	# ===== 2.5D 淺暖色舞台（對齊《史萊姆測試完成1》）=====
 	# 只畫在 SlimeView 自己的矩形內：淡暖底 + 細點陣 + 上下導引線，
@@ -1976,6 +2028,8 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	_draw_throw_trail()
+	# 只偏移可見身體；地面影子與物理位置保留原座標。
+	origin = _prepare_grip_render(origin, radius, stretch)
 	# 身體：底部圓潤、上方略尖的果凍形
 	var pts := PackedVector2Array()
 	var segments := 56
@@ -2009,7 +2063,7 @@ func _draw() -> void:
 			Color(1, 1, 1, 0.32))
 
 	if SHOW_FOOD_IN_BODY:
-		_draw_food(origin, radius, squash, stretch)
+		_draw_food(_grip_warp_point(origin), radius, squash, stretch)
 	_draw_storm_fx()
 	# 近處的食物壓在身體上面（遠處的已在身體之前畫過），做出 2.5D 遮擋。
 	_draw_drops(true)
@@ -2348,6 +2402,70 @@ func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: flo
 ## 再讓貼圖蓋在上面 → 只有伸出身體的部分與交界 fillet 可見，
 ## 兩側取到同一個顏色函數，因此不會有第二種色階或接縫。
 ## 回傳 true 表示本體用了貼圖（高光已烤在圖裡，不要再疊白圓）。
+## 真正貼圖上端是抓點，抬升時逐步移到手指下方；放手後歸回既有物理中心。
+func _prepare_grip_render(origin: Vector2, radius: float, stretch: float) -> Vector2:
+	if _grip_mix < 0.001 or _act != Act.NONE or _tentacle_k > 0.06:
+		return origin
+	_ensure_body_tex()
+	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
+	if tex == null:
+		return origin
+	_build_body_outline(_body_key)
+	var info: Dictionary = _body_outline.get(_body_key, {})
+	if info.is_empty():
+		return origin
+	var canvas_h: float = radius * 2.0 * stretch * (1024.0 / 759.0)
+	var top_rel: float = radius * 0.92 * stretch + canvas_h * (float(info["top"]) / float(info["px_h"]) - BODY_BOTTOM_FRAC)
+	var bottom_rel: float = radius * 0.92 * stretch + canvas_h * (float(info["bottom"]) / float(info["px_h"]) - BODY_BOTTOM_FRAC)
+	# 接地附近收回懸吊偏移，避免放手時把身體畫進地板。
+	_grip_render_mix = minf(_grip_mix, clampf(_height_z / maxf(radius * 0.65, 1.0), 0.0, 1.0))
+	var anchor: Vector2 = _body_local_center() + _grip_offset
+	var shift: Vector2 = (anchor - Vector2(0.0, top_rel) - origin) * _grip_render_mix
+	shift.y = minf(shift.y, _height_z * 0.85)
+	var adjusted: Vector2 = origin + shift
+	adjusted.x = clampf(adjusted.x, radius, maxf(radius, size.x - radius))
+	_grip_render_origin = adjusted
+	_grip_render_radius = radius
+	_grip_render_top = adjusted.y + top_rel
+	_grip_render_bottom = adjusted.y + bottom_rel
+	return adjusted
+
+
+## 單調 Y、每列寬度固定為正：固定拓撲不會翻面或自交。
+func _grip_warp_point(point: Vector2) -> Vector2:
+	if _grip_render_mix < 0.001:
+		return point
+	var q: float = clampf((point.y - _grip_render_top) / maxf(1.0, _grip_render_bottom - _grip_render_top), 0.0, 1.0)
+	var width_scale: float = 1.0 + _grip_render_mix * (-0.23 * (1.0 - q) * (1.0 - q) + 0.08 * q)
+	var bend: float = _grip_bend * _grip_render_radius * _grip_render_mix * q * q
+	return Vector2(_grip_render_origin.x + (point.x - _grip_render_origin.x) * width_scale + bend, point.y)
+
+
+func _draw_grip_texture(tex: Texture2D, dest: Rect2) -> void:
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for row in range(GRIP_MESH_ROWS + 1):
+		var v: float = float(row) / float(GRIP_MESH_ROWS)
+		verts.append(_grip_warp_point(dest.position + Vector2(0.0, dest.size.y * v)))
+		verts.append(_grip_warp_point(dest.position + Vector2(dest.size.x, dest.size.y * v)))
+		uvs.append(Vector2(0.0, v))
+		uvs.append(Vector2(1.0, v))
+		if row < GRIP_MESH_ROWS:
+			var i: int = row * 2
+			indices.append_array(PackedInt32Array([i, i + 1, i + 2, i + 1, i + 3, i + 2]))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	if _grip_mesh == null:
+		_grip_mesh = ArrayMesh.new()
+	_grip_mesh.clear_surfaces()
+	_grip_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	draw_mesh(_grip_mesh, tex)
+
+
 func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: float,
 		body_pts: PackedVector2Array) -> bool:
 	_ensure_body_tex()
@@ -2375,7 +2493,10 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 			var mx_ground := origin.y + radius * 0.92 * stretch
 			var mx_dest := Rect2(Vector2(origin.x - mx_w * 0.5, mx_ground - mx_h * BODY_BOTTOM_FRAC),
 				Vector2(mx_w, mx_h))
-			draw_texture_rect(tex, mx_dest, false, Color(1, 1, 1, 1))
+			if _grip_render_mix > 0.001 and not has_tent:
+				_draw_grip_texture(tex, mx_dest)
+			else:
+				draw_texture_rect(tex, mx_dest, false, Color(1, 1, 1, 1))
 			if has_tent:
 				_draw_tentacle_root_blend(origin, radius, squash, stretch)
 			return true
@@ -3295,11 +3416,11 @@ func _with_luma(c: Color, target: float) -> Color:
 func _draw_looks(origin: Vector2, radius: float) -> void:
 	if look_ids.has("aura"):
 		var pulse := 0.5 + 0.5 * sin(_bounce_t * 1.6)
-		draw_arc(origin, radius * 1.28, 0.0, TAU, 48,
+		draw_arc(_grip_warp_point(origin), radius * 1.28, 0.0, TAU, 48,
 			Color(1.0, 0.82, 0.4, 0.25 + 0.25 * pulse), radius * 0.055)
 	if look_ids.has("crown"):
 		# 硬質配件：跟帽子一樣黏在「現在的頭頂」，只吃部分形變。
-		var top := Vector2(origin.x, origin.y - radius * 1.12 * _body_sy)
+		var top := _grip_warp_point(Vector2(origin.x, origin.y - radius * 1.12 * _body_sy))
 		var w := radius * 0.40 * lerpf(1.0, _face_sx, 0.3)
 		var h := radius * 0.24 * lerpf(1.0, _face_sy, 0.3)
 		for i in range(3):
@@ -3324,10 +3445,10 @@ const FACE_ANCHOR: Dictionary = {
 
 func _draw_face(origin: Vector2, radius: float) -> void:
 	if _sick_left > 0.0:
-		_draw_sick_face(origin, radius)
+		_draw_sick_face(_grip_warp_point(origin), radius)
 		return
 	if _stun_left > 0.0:
-		_draw_dizzy_face(origin, radius)
+		_draw_dizzy_face(_grip_warp_point(origin), radius)
 		_draw_eat_sparks(origin, radius)
 		return
 	var eye_y := origin.y + radius * float(FACE_ANCHOR["eye_y"]) * _face_sy
@@ -3345,11 +3466,11 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 	var blush_y := eye_y + radius * float(FACE_ANCHOR["blush_y"]) * _face_sy
 	var blush_r := radius * float(FACE_ANCHOR["blush_r"])
 	for bs in [-1.0, 1.0]:
-		draw_circle(Vector2(origin.x + radius * float(FACE_ANCHOR["blush_x"]) * _face_sx * bs, blush_y),
+		draw_circle(_grip_warp_point(Vector2(origin.x + radius * float(FACE_ANCHOR["blush_x"]) * _face_sx * bs, blush_y)),
 			blush_r * sqrt(_face_sx * _face_sy), Color(1.0, 0.52, 0.60, 0.26))
 
 	for side in [-1.0, 1.0]:
-		var eye_pos := Vector2(origin.x + eye_x * side, eye_y)
+		var eye_pos := _grip_warp_point(Vector2(origin.x + eye_x * side, eye_y))
 		# 眼球本身也跟著非等比壓扁/拉長（只改位置與大小會像貼紙，
 		# 變形時眼睛是橢圓才讀得出「整顆在受力」）。
 		draw_set_transform(eye_pos, 0.0, Vector2(maxf(0.55, _face_sx), maxf(0.55, _face_sy)))
@@ -3385,7 +3506,7 @@ func _draw_face(origin: Vector2, radius: float) -> void:
 		open_amt = lerpf(open_amt, 0.42, 1.0 - fk)
 	# 嘴巴（owner 2026-12-28 定案 A）：平常只有一條細弧線；
 	# 只有進食／咀嚼時才往下張開成半圓口腔，嚼完收回弧線。
-	_draw_smile(origin.x, mouth_y, radius, open_amt)
+	_draw_smile(_grip_warp_point(Vector2(origin.x, mouth_y)).x, mouth_y, radius, open_amt)
 
 	_draw_eat_sparks(origin, radius)
 
@@ -3520,7 +3641,7 @@ func _draw_headwear(origin: Vector2, radius: float) -> void:
 		return
 
 	# 接點跟著身體的垂直縮放走：頭被壓扁時帽子一起下來，不會浮在空中。
-	var top := Vector2(origin.x, origin.y - radius * 1.12 * _body_sy)
+	var top := _grip_warp_point(Vector2(origin.x, origin.y - radius * 1.12 * _body_sy))
 	# 硬質配件（帽子/眼鏡…）只吃 20~30% 形變，而且慢幾幀跟上（_acc_impact）。
 	# 做法：把整組配件放到一個以「戴上去的接點」為中心的變換裡，
 	# 帽子會被壓扁一點、但不會像膠體那樣整個被拉長 —— 讀起來才是硬物戴在軟糖上。
