@@ -711,8 +711,8 @@ func _tick_physics(delta: float) -> void:
 					planar_v = planar_v.rotated(deg_to_rad(FLOOR_DEFLECT_DEG))
 					_vx = planar_v.x
 					_vy = planar_v.y
-			var sq := minf(0.42, absf(_vz) / 1400.0)
-			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
+			# 落地形變只交給彈簧，不再另外寫 _deform_scale ——
+			# 兩套疊乘會變成「扁兩層」，動畫就不流暢了。
 			# 落地也走同一支彈簧：先壓扁再回彈，強度吃落下速度。
 			_kick_impact(0.0, Vector2(0.0, -1.0), clampf(absf(_vz) / 900.0, 0.15, 1.0))
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
@@ -764,6 +764,9 @@ func _on_wall_hit(impact: float, at: Vector2) -> void:
 	# 撞牆形變：以「水平被壓」發動彈簧，強度吃撞擊速度。
 	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_s 疊加，才會有回彈過衝。
 	_kick_impact(1.0, Vector2(signf(_vx), 0.0), clampf(impact / 2200.0 + 0.16, 0.0, 1.0))
+	# 舊的定格壓扁一併取消，全部交給彈簧，否則一次撞擊會被扁兩次。
+	_deform_scale = Vector2.ONE
+	_wall_hit = 0.0
 	var ring_col := Color("#2f95d2")
 	if impact >= HEAVY_THRESH:
 		_pending_stun = minf(MAX_STUN, _pending_stun + HEAVY_STUN_ADD)
@@ -1649,12 +1652,21 @@ func _draw() -> void:
 		stretch *= 1.0 + (_deform_scale.y - 1.0) * DEFORM_GAIN
 	# 撞擊形變（彈簧）：flat=1 水平被壓 → 變胖變矮；flat=0 垂直被壓 → 變扁變寬。
 	# 用同一支 _impact_s，所以「先扁→回彈→微過衝」是同一段動畫，不會兩套打架。
+	var impact_vscale := 1.0
 	if _impact_s > 0.0:
 		var k := clampf(_impact_s, -0.35, 1.0) * IMPACT_SQUASH_MAX
 		var hk := k * _impact_flat
 		var vk := k * (1.0 - _impact_flat)
-		squash *= 1.0 + vk + hk * 0.35
-		stretch *= 1.0 - vk - hk * 0.30
+		# 體積守恆（owner 2026-12-29 參考圖）：壓哪邊、另一邊就等量鼓出來。
+		# 用 1/(1-k) 反算而不是「1+k」，被壓那側的視覺面積才是真的不變。
+		# 注意方向：撞牆（hk）是「變窄變高」，落地（vk）是「變扁變寬」。
+		var w_sq := 1.0 - hk
+		var h_sq := 1.0 - vk
+		var w_grow := 1.0 / maxf(0.55, w_sq)
+		var h_grow := 1.0 / maxf(0.55, h_sq)
+		squash *= w_sq * h_grow
+		stretch *= h_sq * w_grow
+		impact_vscale = h_sq * w_grow
 	# 被推離撞擊面：整個身體沿法向往內彈一小段（參考圖撞到牆會「插進去再彈出」）。
 	var impact_nudge := Vector2.ZERO
 	var impact_drop := 0.0
@@ -1663,7 +1675,7 @@ func _draw() -> void:
 			impact_nudge = _impact_axis * _impact_s * radius * 0.10
 		else:
 			# 垂直壓扁時把身體往下補回，底線貼住地面，不會「浮空再落下」。
-			impact_drop = radius * (1.0 - stretch) * 0.92
+			impact_drop = radius * (1.0 - impact_vscale) * 0.92
 
 	origin += _deform_offset + impact_nudge + Vector2(0.0, impact_drop + _air_lift - _height_z)
 
@@ -1916,23 +1928,106 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 
 ## 貼圖可見輪廓的近似多邊形（略縮 2%，確保整塊被貼圖蓋住）。
 ## 依美術 bbox：可見寬 = 2R、可見高 = 760:590、下緣在 origin.y + 0.92R。
-func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: float) -> PackedVector2Array:
-	# 新母圖 bbox：可見寬 759 / 高 579（h/w 0.7628），見 art/slime_body/master_blue.png。
-	# 可見寬 = 2R，所以高度 = 2R * (579/759)。
-	var rx := radius * squash * 0.995
-	var vis_h := radius * 2.0 * BODY_VIS_HW * stretch
-	var bottom := origin.y + radius * 0.92 * stretch
-	var cy := bottom - vis_h * 0.5
-	var ry := vis_h * 0.494
+## 貼圖真實輪廓快取（每次換色由 alpha 現描，不寫死比例）。
+## key → { pts: PackedVector2Array(正規化 x∈[-1,1]、y∈[0,1] 由上到下),
+##         w, h, top, bottom }（w/h/top/bottom 是原始像素座標）
+var _body_outline: Dictionary = {}
+
+
+## 從貼圖 alpha 掃出剪影：每列取最左／最右的不透明像素，
+## 由左上往下、再由右下往上圍成一個封閉多邊形。
+## 這是「身體底層漸層」用的形狀，必須與貼圖完全一致，
+## 否則多出來的那一圈會從半透明邊緣透出去，看起來像背後多一層影子。
+func _build_body_outline(key: String) -> void:
+	if _body_outline.has(key):
+		return
+	var tex: Texture2D = _body_tex.get(key, null) as Texture2D
+	if tex == null:
+		return
+	var img := tex.get_image()
+	if img == null:
+		return
+	if img.is_compressed():
+		img.decompress()
+	var w := img.get_width()
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return
+	var step := maxi(1, int(h / 72.0))
+	var lefts: Array[Vector2] = []
+	var rights: Array[Vector2] = []
+	var minx := w
+	var maxx := -1
+	var top := -1
+	var bottom := -1
+	var y := 0
+	while y < h:
+		var lo := -1
+		var hi := -1
+		for x in range(w):
+			if img.get_pixel(x, y).a > 0.06:
+				lo = x
+				break
+		if lo >= 0:
+			for x in range(w - 1, lo - 1, -1):
+				if img.get_pixel(x, y).a > 0.06:
+					hi = x
+					break
+		if hi >= 0:
+			lefts.append(Vector2(float(lo), float(y)))
+			rights.append(Vector2(float(hi + 1), float(y + 1)))
+			minx = mini(minx, lo)
+			maxx = maxi(maxx, hi + 1)
+			if top < 0:
+				top = y
+			bottom = y + 1
+		y += step
+	if lefts.size() < 4 or maxx <= minx or bottom <= top:
+		return
+	var vw := float(maxx - minx)
+	var vh := float(bottom - top)
 	var pts := PackedVector2Array()
-	var segs := 40
-	for i in range(segs):
-		var a := TAU * float(i) / float(segs)
-		var sy := sin(a)
-		# 下半部壓平（坐在地上），上半部維持圓拱。
-		var y := cy + sy * ry * (1.0 if sy < 0.0 else 0.42)
-		pts.append(Vector2(origin.x + cos(a) * rx, y))
-	return pts
+	for p in lefts:
+		pts.append(Vector2((p.x - float(minx)) / vw, (p.y - float(top)) / vh))
+	for i in range(rights.size() - 1, -1, -1):
+		var r := rights[i]
+		pts.append(Vector2((r.x - float(minx)) / vw, (r.y - float(top)) / vh))
+	_body_outline[key] = {
+		"pts": pts, "w": vw, "h": vh,
+		"top": float(top), "bottom": float(bottom),
+		"px_w": float(w), "px_h": float(h),
+	}
+
+
+## 底層漸層要填的形狀＝貼圖剪影（正規化 → 螢幕座標）。
+func _tex_cover_poly(origin: Vector2, radius: float, squash: float, stretch: float) -> PackedVector2Array:
+	_ensure_body_tex()
+	_build_body_outline(_body_key)
+	var info: Dictionary = _body_outline.get(_body_key, {})
+	var vis_w := radius * 2.0 * squash
+	var bottom := origin.y + radius * 0.92 * stretch
+	# 高寬比改用貼圖實測值：換 11 色／換母圖不必再回來改常數。
+	var hw_ratio := BODY_VIS_HW
+	if not info.is_empty() and float(info["w"]) > 0.0:
+		hw_ratio = float(info["h"]) / float(info["w"])
+	var vis_h := vis_w * hw_ratio * stretch
+	if info.is_empty():
+		# 沒有貼圖（或讀不到 alpha）才退回橢圓近似。
+		var cy := bottom - vis_h * 0.5
+		var ry := vis_h * 0.494
+		var fallback := PackedVector2Array()
+		for i in range(40):
+			var a := TAU * float(i) / float(40)
+			var sy := sin(a)
+			fallback.append(Vector2(origin.x + cos(a) * vis_w * 0.5,
+				cy + sy * ry * (1.0 if sy < 0.0 else 0.42)))
+		return fallback
+	var src: PackedVector2Array = info["pts"]
+	var out := PackedVector2Array()
+	for p in src:
+		out.append(Vector2(origin.x + (p.x - 0.5) * vis_w,
+			bottom - (1.0 - p.y) * vis_h))
+	return out
 
 
 ## 合併填色（方案 A-1，零 shader、零描邊）。
