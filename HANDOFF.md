@@ -15,7 +15,7 @@
 | 候選分支 | candidate/slime-throw-integration | 同上 SHA |
 | 不可移動的備份 | backup/accepted-zigzag-796614e | 同上 SHA |
 | 對應 Web 成品 | Actions run 52522306839 / artifact 18145995073 | 原始 ZIP 已保留 |
-| 狀態 | 2026-12-29 已上線 | Owner 明確授權；Pages build＝built（1e2e95b）；實測站台 index.html／index.pck 與成品一致 |
+| 狀態 | 2026-12-29 正式上線、Owner 驗收 OK | Owner 明確授權；Pages build＝built（1e2e95b）；CLAW 實測站台 index.html／index.pck 與成品一致；Owner 回覆正式站「驗收OK」 |
 | 部署前正式版備份 | backup/web-deployed-3d4e056-20261229（3d4e056）、backup/source-deployed-ed6118a-20261229（ed6118a） | 新增，不動舊備份 |
 | CLAW 本機 | 已核對（2026-12-29, handoff/slimeidle 6f47d90） | 工作樹乾淨、無 stash；origin 各基準 SHA 與本文件相符；`AGENTS.md` 與 796614e 版本 sha256 相同（764c499e…）。未改任何程式。 |
 
@@ -53,14 +53,14 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 ## 驗收證據與待確認
 - 已驗：Owner 手機實際試玩 Z 字反彈，回報目前挑不出毛病；數學角度與速度上限檢查 468 組；雲端 import、headless 啟動、Web export 成功且未見腳本解析錯誤；全部 11 個 Web 檔案位元組校驗一致。
 - 已知警告：headless 退出仍有 14 CanvasItem RIDs / ObjectDB instances leaked；tests 內另一 project.godot 被略過；Actions Node.js 舊版/棄用警告。保留日誌，非宣稱零錯誤。
-- 未驗：完整功能與全套測試、不同手機/瀏覽器、長時間待機 Console、正式舊玩家資料相容與正式站驗證。正式站存檔不得清除或改寫。
-- 結論：796614e 是已驗收的手感候選基準，並非已完成全面驗收或已發布正式版。
+- 正式站 Owner 驗收：2026-12-29 回覆「驗收OK」（針對正式站存檔、捏取甩動、反彈暈眩、待機 Console、重整存檔清單的整體確認）。未另提供逐項測試數據，AI 不宣稱自行實測；完整功能/全套測試、跨裝置與長時間待機、所有舊存檔升級情境仍未全面驗證。正式站存檔不得清除或改寫。
+- 結論：796614e 已正式上線且獲 Owner 整體驗收確認，作為目前穩定開發基準；不代表全面測試或零錯誤。
 
 ## 當前待辦
 1. ✅（2026-12-29）CLAW 已唯讀核對本機狀態及上述分支並回報。
 2. ✅（2026-12-29）Owner 已授權；已保全回退點（backup/web-deployed-3d4e056-20261229、backup/source-deployed-ed6118a-20261229），以 796614e 原始成品部署，實測站台與成品一致。
 3. 地面深度拖曳暫緩：不干擾已驗收捏取/拋飛。只有未來有必要且 Owner 確認方案才啟動新候選。
-4. 等待 Owner 於正式站確認；需要更新 DESIGN_LOCK.md 時須 Owner 另行核准。
+4. ✅（2026-12-29）Owner 正式站驗收 OK。等待 Owner 指派新功能；需要更新 DESIGN_LOCK.md 時須 Owner 另行核准。
 
 ## 每次交接必寫（更新上方現況欄位；保留重要歷史）
 - 日期 / 本輪負責 AI / Owner 已授權範圍 / 目前任務（無任務則填「等待 Owner」）。
@@ -71,7 +71,7 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 純文件更新不用建置；更新 DESIGN_LOCK.md 需 Owner 核准且寫清證據與新基準。舊備份不可移動。
 - 同一問題連續兩次修復失敗，停止盲試，提交證據及替代方向給 Owner 決策。
 
-本輪：ChatGPT 建立交接文件；最新驗收手感已記錄；等待 CLAW 核對與 Owner 上線授權。沒有新的功能任務。
+本輪：ChatGPT 記錄 Owner 正式站驗收 OK；796614e 為穩定原始碼，1e2e95b 為對應公開 Web。沒有新的功能任務。
 
 ## 正式部署紀錄（2026-12-29 13:15–13:30 UTC，CLAW）
 - 授權範圍：Owner 明確授權部署已驗收 796614e，使用原已驗收且 SHA-256 一致的 Web 成品，禁止重新匯出；完成後更新 HANDOFF.md。
@@ -95,3 +95,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 已驗證（靜態）：git ref／SHA 核對、AGENTS.md 與 796614ea594785bb9c38e31082120c7fc8534e34 位元組相同（sha256 764c499ebd69e718a3ba6a2c92563d662c93fb8188a611b930f251262d46743f）。
 - 未驗證：未實玩、未跑 Godot／測試／匯出（依規範容器禁止）；未取得 796614e Web 成品原始 ZIP 與測試站，故未做成品 SHA-256 比對。
 - 待辦下一步：仍等 Owner 明確授權才談正式部署；CLAW 目前等待指派。未提交工作：無（本文件 commit 除外）。
+
+## Owner 正式站驗收結案（2026-12-29，ChatGPT 記錄）
+- Owner 原話：「驗收OK」。此為使用者正式站整體驗收回報，不是 AI 自行測試或全套功能通過證明。
+- 正式穩定原始碼 796614ea594785bb9c38e31082120c7fc8534e34；公開 Web 1e2e95b10145981f953aa2e58416aacfbdcc4898；既有成品與備份繼續保留。DESIGN_LOCK.md 不變更，地面深度拖曳仍暫緩。
+- 僅更新 HANDOFF.md，無程式/正式分支/存檔/CI 改動；等待 Owner 新任務。
