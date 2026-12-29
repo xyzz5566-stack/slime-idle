@@ -1961,12 +1961,28 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 func _sanitize_poly(poly: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in poly:
+		if not (is_finite(p.x) and is_finite(p.y)):
+			return PackedVector2Array()
 		if out.size() == 0 or out[out.size() - 1].distance_squared_to(p) > 0.0001:
 			out.append(p)
 	# 首尾重合：三角化時會被視為退化邊。
 	if out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= 0.0001:
 		out.remove_at(out.size() - 1)
 	return out
+
+
+## 只在幾何無效時記一次來源；不把退化／自交的輪廓送入渲染器。
+var _invalid_poly_sources: Dictionary = {}
+
+
+func _draw_checked_color_polygon(poly: PackedVector2Array, color: Color, source: String) -> void:
+	var points: PackedVector2Array = _sanitize_poly(poly)
+	if points.size() >= 3 and Geometry2D.triangulate_polygon(points).size() >= 3:
+		draw_colored_polygon(points, color)
+		return
+	if not _invalid_poly_sources.has(source):
+		_invalid_poly_sources[source] = true
+		push_warning("SlimeView: invalid polygon in %s (%d points)" % [source, poly.size()])
 
 
 func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) -> void:
@@ -1984,20 +2000,18 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 		idx = Geometry2D.triangulate_polygon(src)
 		if idx.size() < 3:
 			return
-	## 逐三角形分開呼叫（每次只送 3 點）：把整串三角形丟給 draw_polygon 時，
-	## Godot 會對這坨「三角形湯」再三角化一次，遇到共用／幾乎重合的頂點就噴
-	## canvas_item_add_polygon: Invalid polygon data, triangulation failed。
-	## 一次只送 3 點就永遠是合法凸多邊形，不會再噴這個 ERROR。
+	## 已有合法三角形索引；直接畫三角形，不讓 draw_polygon 再次三角化。
 	for t in range(0, idx.size() - 2, 3):
 		var a := src[idx[t]]
 		var b := src[idx[t + 1]]
 		var c := src[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]), PackedColorArray([
+		draw_primitive(PackedVector2Array([a, b, c]), PackedColorArray([
 			_body_space_color(a, origin, radius),
 			_body_space_color(b, origin, radius),
-			_body_space_color(c, origin, radius)]))
+			_body_space_color(c, origin, radius)]), PackedVector2Array())
 
 
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
@@ -2293,10 +2307,11 @@ func _draw_tentacle_fill(cap: PackedVector2Array) -> void:
 		var a := cap[idx[t]]
 		var b := cap[idx[t + 1]]
 		var c := cap[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]),
-			PackedColorArray([col, col, col]))
+		draw_primitive(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]), PackedVector2Array())
 
 
 func _draw_core_fill(cap: PackedVector2Array) -> void:
@@ -2310,10 +2325,11 @@ func _draw_core_fill(cap: PackedVector2Array) -> void:
 		var a := cap[idx[t]]
 		var b := cap[idx[t + 1]]
 		var c := cap[idx[t + 2]]
-		if absf((b - a).cross(c - a)) < 0.01:
+		var area: float = (b - a).cross(c - a)
+		if not is_finite(area) or absf(area) < 0.01:
 			continue
-		draw_polygon(PackedVector2Array([a, b, c]),
-			PackedColorArray([col, col, col]))
+		draw_primitive(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]), PackedVector2Array())
 
 
 ## 觸手外框：沿膠囊輪廓逐段描邊，寬度在根部漸細到 0。
@@ -2867,7 +2883,7 @@ func _draw_berry(at: Vector2, r: float) -> void:
 		var k := 1.0 - 0.30 * maxf(0.0, sin(a))   # 下方收尖
 		body.append(at + Vector2(cos(a) * r * 0.92 * (1.0 - 0.12 * maxf(0.0, sin(a))),
 			sin(a) * r * k))
-	draw_colored_polygon(body, Color("#e8506b"))
+	_draw_checked_color_polygon(body, Color("#e8506b"), "berry_body")
 	draw_circle(at + Vector2(-r * 0.28, -r * 0.30), r * 0.20, Color(1, 1, 1, 0.34))
 	# 綠蒂：三個小三角
 	var leaf := Color("#4fae6a")
@@ -2876,7 +2892,7 @@ func _draw_berry(at: Vector2, r: float) -> void:
 		var tip := at + Vector2(cos(ang), sin(ang)) * r * 0.92
 		var b1 := at + Vector2(cos(ang + 0.30), sin(ang + 0.30)) * r * 0.42
 		var b2 := at + Vector2(cos(ang - 0.30), sin(ang - 0.30)) * r * 0.42
-		draw_colored_polygon(PackedVector2Array([tip, b1, b2]), leaf)
+		_draw_checked_color_polygon(PackedVector2Array([tip, b1, b2]), leaf, "berry_leaf")
 	# 籽
 	for i in range(3):
 		var sx := -r * 0.34 + float(i) * r * 0.34
@@ -2891,7 +2907,7 @@ func _draw_cupcake(at: Vector2, r: float) -> void:
 		at + Vector2(r * 0.46, r * 0.95),
 		at + Vector2(r * 0.62, r * 0.05),
 	])
-	draw_colored_polygon(cup, Color("#e8b978"))
+	_draw_checked_color_polygon(cup, Color("#e8b978"), "cupcake")
 	draw_line(at + Vector2(-r * 0.20, r * 0.12), at + Vector2(-r * 0.14, r * 0.92),
 		Color(0, 0, 0, 0.10), maxf(1.0, r * 0.10))
 	draw_line(at + Vector2(r * 0.20, r * 0.12), at + Vector2(r * 0.14, r * 0.92),
@@ -2930,7 +2946,7 @@ func _circle_blob(at: Vector2, r: float, col: Color) -> void:
 		var rx := pow(absf(cos(a)), 2.0 / p)
 		var ry := pow(absf(sin(a)), 2.0 / p)
 		pts.append(at + Vector2(cos(a) * rx * w * 0.5, sin(a) * ry * h * 0.5))
-	draw_colored_polygon(pts, col)
+	_draw_checked_color_polygon(pts, col, "circle_blob")
 	# 左上高光 + 同色細描邊（無外描邊，規格 §5 禁外發光）。
 	draw_circle(at + Vector2(-r * 0.32, -r * 0.36), r * 0.30, Color(1, 1, 1, 0.42))
 	pts.append(pts[0])
@@ -3051,7 +3067,7 @@ func _draw_food_blob(
 	for i in range(pts.size()):
 		pts[i] = t * pts[i]
 
-	draw_colored_polygon(pts, tint)
+	_draw_checked_color_polygon(pts, tint, "food_blob")
 
 	# 內凹漸層：由上（暗）到下（亮）掃水平條。
 	var inner := tint.darkened(0.34).lerp(Color("#331f2e"), 0.22)
@@ -3327,7 +3343,7 @@ func _draw_smile(cx: float, cy: float, radius: float, open_amt: float) -> void:
 		var x2 := lerpf(-w, w, u2)
 		var y2 := y0 + sin(u2 * PI) * dip
 		mouth.append(Vector2(cx + x2, y2))
-	draw_colored_polygon(mouth, Color("#0d2b47"))
+	_draw_checked_color_polygon(mouth, Color("#0d2b47"), "smile")
 	# 口底亮面（舌）：貼在下緣。
 	var tongue_c := Vector2(cx, y0 + dip * 0.62)
 	draw_set_transform(tongue_c, 0.0, Vector2(1.0, 0.55))
@@ -3363,7 +3379,7 @@ func _draw_headwear(origin: Vector2, radius: float) -> void:
 				Vector2(w * 0.5, -h * 0.45), Vector2(w, -h),
 				Vector2(w, 0),
 			])
-			draw_colored_polygon(pts, Color("#ffd166"))
+			_draw_checked_color_polygon(pts, Color("#ffd166"), "crown")
 			draw_circle(Vector2(0, -h * 1.15), radius * 0.05, Color("#ff8a7a"))
 		"hat_bow":
 			draw_circle(Vector2(-radius * 0.16, 0), radius * 0.13, Color("#ff8a7a"))
