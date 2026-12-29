@@ -278,6 +278,9 @@ const TENTACLE_RIM_K: float = 0.026
 ## 整條膠囊畫等寬 rim，埋進身體的那段由貼圖覆蓋，露出的部分
 ## 會與貼圖自帶的外框接在同一點上，讀成同一個框延伸出來。
 const TENTACLE_RIM_TAPER: float = 0.0
+## 根部融合區貼圖的世界邊長（× 身體半徑）。0.62R 覆蓋出口 ±0.31R，
+## 大於觸手全寬（0.23R）與本體描邊寬，足夠改寫出口輪廓而不動到其他部位。
+const TENT_ROOT_PATCH_SIDE: float = 0.62
 ## 可見寬 ÷ 可見高（新母圖 bbox 759 x 579）。
 const BODY_VIS_HW: float = 579.0 / 759.0
 ## 可見下緣在 1024 畫布的位置（1008 / 1024）。
@@ -2008,7 +2011,7 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 func _tentacle_capsule(origin: Vector2, radius: float, width_k: float = 1.0) -> PackedVector2Array:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
 	var w := radius * 2.0
-	var aim := _tentacle_aim - origin
+	var aim := (aim_override - origin) if _tent_hold else (_tentacle_aim - origin)
 	if aim.length() < 1.0:
 		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
 		aim = Vector2(s, 0.0) * w
@@ -2183,7 +2186,7 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 	# 舊路線裡「厚度固定、長度趨近 0」的退化膠囊會在 merge/offset 後自交，
 	# 就是 "Invalid polygon data, triangulation failed" 的來源；
 	# 新路線（TENT_MESH_RENDER）完全不碰多邊形布林，該錯誤不可能再出現。
-	var has_tent := _tentacle_k > 0.06
+	var has_tent := _tentacle_k > 0.06 or (_tent_hold and _tent_hold_k > 0.06)
 
 	if tex != null:
 		if TENT_MESH_RENDER:
@@ -2389,16 +2392,36 @@ func set_tentacle_debug(strip_marks: bool, test_material: bool = false) -> void:
 	queue_redraw()
 
 
+## 除錯預覽：固定住觸手（k 與方向），用來在瀏覽器上逐一截圖驗收
+## 收回／半伸／全伸／上下斜向／反側。只在 DEBUG_HOTKEYS 入口呼叫。
+var _tent_hold: bool = false
+var _tent_hold_k: float = 1.0
+var _tent_hold_dir: Vector2 = Vector2.RIGHT
+
+
+func debug_tentacle_hold(k: float, dir_deg: float) -> void:
+	_tent_hold = true
+	_tent_hold_k = clampf(k, 0.0, 1.0)
+	_tent_hold_dir = Vector2(cos(deg_to_rad(dir_deg)), sin(deg_to_rad(dir_deg))).normalized()
+	queue_redraw()
+
+
+func debug_tentacle_release() -> void:
+	_tent_hold = false
+	queue_redraw()
+
+
 ## 觸手目前是否在畫（供除錯／驗收檢查）。
 func tentacle_visible_now() -> bool:
-	return TENT_MESH_RENDER and _tentacle_k > 0.06
+	return TENT_MESH_RENDER and (_tentacle_k > 0.06 or _tent_hold)
 
 
 ## 幾何：回傳 {ok, root, tip, mid, center:Array[Vector2], tan:Array[Vector2],
 ## hw:Array[float]}。全部數值都先過 is_finite 檢查，任何一個壞掉就整條不畫。
 func _tent_geom(origin: Vector2, radius: float) -> Dictionary:
-	var cache_key := "%s|%s|%s|%s|%s|%s|%s|%s" % [origin.x, origin.y, radius,
-		_tentacle_k, _tentacle_aim, _tentacle_side, _tent_sx, _tent_sy]
+	var cache_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [origin.x, origin.y, radius,
+		_tentacle_k, _tentacle_aim, _tentacle_side, _tent_sx, _tent_sy,
+		_tent_hold, _tent_hold_k, _tent_hold_dir]
 	if cache_key == _tent_geom_key:
 		return _tent_geom_cache
 	_tent_geom_key = cache_key
@@ -2408,10 +2431,14 @@ func _tent_geom(origin: Vector2, radius: float) -> Dictionary:
 
 func _tent_geom_uncached(origin: Vector2, radius: float) -> Dictionary:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
+	var aim_override := Vector2.ZERO
+	if _tent_hold:
+		k = _tent_hold_k
+		aim_override = origin + _tent_hold_dir * (radius * ARM_REACH * 1.6)
 	if k <= 0.06 or radius <= 1.0:
 		return {}
 	var w := radius * 2.0
-	var aim := _tentacle_aim - origin
+	var aim := (aim_override - origin) if _tent_hold else (_tentacle_aim - origin)
 	if aim.length() < 1.0:
 		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
 		aim = Vector2(s, 0.0) * w
@@ -2481,7 +2508,7 @@ func _tent_geom_uncached(origin: Vector2, radius: float) -> Dictionary:
 		hw.append(half)
 	# 封口：theta 0 → 84°，位置沿切線前進 r·sin，半寬 r·cos（真正的半圓）。
 	for i in range(1, TENT_CAP_SEGS + 1):
-		var th := (PI * 0.5 * 0.94) * (float(i) / float(TENT_CAP_SEGS))
+		var th := (PI * 0.5 * 0.985) * (float(i) / float(TENT_CAP_SEGS))
 		var p2 := body_end + body_tan * (cap_r * sin(th))
 		var half2: float = maxf(TENT_TIP_MIN_HW, cap_r * cos(th))
 		if not (is_finite(p2.x) and is_finite(p2.y) and is_finite(half2)):
@@ -2532,30 +2559,37 @@ func _tent_mesh_index() -> PackedInt32Array:
 func _draw_tentacle_root_blend(origin: Vector2, radius: float,
 		squash: float, stretch: float) -> void:
 	var key := _body_key
-	var root_path := "res://assets/body/body_tentacle_root_%s.png" % key
-	if not _tent_strip_tex.has("__root__" + key):
+	var patch_path := "res://assets/body/body_tentacle_root_patch_%s.png" % key
+	var cache_key := "__rootpatch__" + key
+	if not _tent_strip_tex.has(cache_key):
 		var t: Texture2D = null
-		if ResourceLoader.exists(root_path):
-			t = load(root_path) as Texture2D
-		_tent_strip_tex["__root__" + key] = t
-	var root_tex := _tent_strip_tex["__root__" + key] as Texture2D
-	var tex := _body_tex.get(key, null) as Texture2D
-	var src: Texture2D = root_tex if root_tex != null else tex
-	if src == null:
+		if ResourceLoader.exists(patch_path):
+			t = load(patch_path) as Texture2D
+		_tent_strip_tex[cache_key] = t
+	var patch := _tent_strip_tex[cache_key] as Texture2D
+	var g := _tent_geom(origin, radius)
+	if g.is_empty():
 		return
-	var canvas_w := radius * 2.0 * squash * (1024.0 / 759.0)
-	var canvas_h := canvas_w * (stretch / squash)
-	var ground_y := origin.y + radius * 0.92 * stretch
-	var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * BODY_BOTTOM_FRAC),
-		Vector2(canvas_w, canvas_h))
-	if root_tex != null:
-		# 正式素材本身就含整顆本體（不含五官），直接覆蓋即可完成融合。
-		draw_texture_rect(root_tex, dest, false, Color(1, 1, 1, 1))
+	if patch != null:
+		# 母圖仍照常繪製（patch 只改寫出口輪廓，不覆蓋本體）。
+		# 單一可移動的局部根部融合區（不使用八方向凸起、不覆蓋母圖）：
+		# 貼圖以「觸手出口中心」為原點、+X 指向觸手方向，旋轉貼上，
+		# 因此任何方向都共用同一張素材，只有出口附近的輪廓被改寫。
+		var root_pt: Vector2 = g["root"]
+		var tip_pt: Vector2 = g["tip"]
+		var dir := tip_pt - root_pt
+		var ang := dir.angle() if dir.length() > 0.5 else 0.0
+		var side := radius * TENT_ROOT_PATCH_SIDE
+		# 撞擊形變要一起吃，否則接合處會與本體錯位。
+		draw_set_transform(root_pt, ang, Vector2(_tent_sx, _tent_sy))
+		draw_texture_rect(patch, Rect2(Vector2(-side * 0.5, -side * 0.5),
+			Vector2(side, side)), false, Color(1, 1, 1, 1))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
-	# 佔位做法（無正式融合素材時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
+	# 佔位做法（正式融合素材未交付時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
 	# 在本體貼圖之後再畫一次。效果＝本體外描邊在觸手寬度內被中斷，
 	# 讀成一顆史萊姆長出觸手，而不是一根管子插在描邊外面。
-	# 正式融合素材到位後，上一段的 root_tex 分支會直接返回，這段不會執行。
+	# 正式素材到位後，上面的 patch 分支會直接返回，這段不會執行。
 	_draw_tentacle_rim_bridge(origin, radius)
 
 
