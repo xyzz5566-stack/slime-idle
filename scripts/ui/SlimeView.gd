@@ -622,15 +622,11 @@ func _tick_physics(delta: float) -> void:
 		var imp := absf(_vx)
 		_ground.x = minx
 		_vx = absf(_vx) * _wall_rest()
-		_vy *= 0.96
-		_vz *= 0.96
 		_on_wall_hit(imp, Vector2(minx, _ground.y - _height_z))
 	elif _ground.x >= maxx:
 		var imp2 := absf(_vx)
 		_ground.x = maxx
 		_vx = -absf(_vx) * _wall_rest()
-		_vy *= 0.96
-		_vz *= 0.96
 		_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
 
 	# 上下邊界
@@ -650,17 +646,14 @@ func _tick_physics(delta: float) -> void:
 		_height_z = 0.0
 		if _vz < -120.0:
 			_vz = -_vz * _floor_rest()
+			# 只有「碰地板」才做慣性偏折；牆壁／上下邊界走嚴格鏡像反射。
 			var sp := Vector2(_vx, _vy).length()
 			if sp > 15.0 and FLOOR_DEFLECT_DEG > 0.0:
 				var ang := atan2(_vy, _vx)
 				var mrad := deg_to_rad(FLOOR_DEFLECT_DEG)
 				ang += randf_range(-mrad, mrad)
-				var keep := sp * 0.92
-				_vx = cos(ang) * keep
-				_vy = sin(ang) * keep
-			else:
-				_vx *= 0.92
-				_vy *= 0.92
+				_vx = cos(ang) * sp
+				_vy = sin(ang) * sp
 			var sq := minf(0.42, absf(_vz) / 1400.0)
 			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
