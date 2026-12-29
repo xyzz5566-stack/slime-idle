@@ -101,6 +101,10 @@ const HEAVY_THRESH: float = 1200.0
 const LIGHT_STUN_ADD: float = 0.35
 const HEAVY_STUN_ADD: float = 0.60
 const MAX_LAUNCH: float = 2400.0
+## 落地偏折（owner 2026-12-29）：每次觸地反彈時，把平面速度整體旋轉這個固定角度。
+## 刻意用「常數」而非隨機：方向永遠一致、大小永遠一樣 → 彈跳是可預測的單向漂移。
+## 設 0.0 即回到完全純慣性（零偏折）。
+const FLOOR_DEFLECT_DEG: float = 3.0
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
@@ -212,6 +216,8 @@ const BODY_PALETTE: Dictionary = {
 const TENTACLE_BAND_MIX: float = 0.25
 ## 觸手外側描邊寬度（相對半徑）：貼圖描邊 10px / 759W = 0.0132W = 0.0264R。
 const TENTACLE_RIM_K: float = 0.026
+## 根部漸細長度比例：0.30 = 前 30% 的觸手長度內把描邊收到 0。
+const TENTACLE_RIM_TAPER: float = 0.30
 ## 可見寬 ÷ 可見高（新母圖 bbox 759 x 579）。
 const BODY_VIS_HW: float = 579.0 / 759.0
 ## 可見下緣在 1024 畫布的位置（1008 / 1024）。
@@ -670,8 +676,14 @@ func _tick_physics(delta: float) -> void:
 		_height_z = 0.0
 		if _vz < -120.0:
 			_vz = -_vz * _floor_rest()
-			# 純慣性：觸地只反轉垂直分量，平面速度 (vx, vy) 完全不動，
-			# 不加任何隨機偏折（原本 ±10° 會讓每次彈跳慢慢轉向）。
+			# 落地偏折：只旋轉固定角度（FLOOR_DEFLECT_DEG），不看隨機、不看速度大小，
+			# 所以每次彈起的轉向都一樣，路線可預測；速度長度不變（只轉向）。
+			if FLOOR_DEFLECT_DEG != 0.0:
+				var planar_v := Vector2(_vx, _vy)
+				if planar_v.length_squared() > 1.0:
+					planar_v = planar_v.rotated(deg_to_rad(FLOOR_DEFLECT_DEG))
+					_vx = planar_v.x
+					_vy = planar_v.y
 			var sq := minf(0.42, absf(_vz) / 1400.0)
 			_deform_scale = Vector2(1.0 + sq, 1.0 - sq * 0.85)
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
@@ -1737,7 +1749,8 @@ func _body_space_color(p: Vector2, origin: Vector2, radius: float) -> Color:
 	var c_edge := Color(pal["main"]).lerp(Color(pal["rim"]), 0.45)
 	var c_deep := Color(pal["rim"])
 	var rel := p - origin
-	var d := rel.length() / maxf(1.0, radius)
+	# 夾在 1.0：觸手末端離原點約 2.6R，若不夾會落到 c_deep，末端發黑。
+	var d := minf(1.0, rel.length() / maxf(1.0, radius))
 	var c := c_top.lerp(c_light, clampf((d - 0.20) / 0.30, 0.0, 1.0))
 	c = c.lerp(c_mid, clampf((d - 0.50) / 0.30, 0.0, 1.0))
 	c = c.lerp(c_edge, clampf((d - 0.82) / 0.14, 0.0, 1.0))
@@ -1818,7 +1831,7 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 			nx = Vector2(-dir.y, dir.x)
 		nx = nx.normalized()
 		# 根部加粗（1.55 → 1.0）：離開身體那一段自然鼓成 fillet，不是插上去的管子。
-		var base := lerpf(1.55, 1.0, clampf(u / 0.38, 0.0, 1.0))
+		var base := lerpf(1.75, 1.0, clampf(u / 0.38, 0.0, 1.0))
 		var hw := thick * base * (1.0 - 0.22 * u)
 		left.append(p + nx * hw)
 		right.append(p - nx * hw)
@@ -1890,14 +1903,13 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 				if filleted.size() >= 3 and _poly_area(filleted) <= _poly_area(shape) * 1.6:
 					shape = filleted
 				_fill_gradient(shape, origin, radius)
-				# 觸手外側描邊：先在膠囊邊界畫一圈，再用貼圖蓋上去。
-				# 身體裡那一段被貼圖吃掉，只有伸出去的部分留下 → 與貼圖自帶的
-				# 外框在交界處自然接上，不需要擦掉貼圖原有的描邊。
-				var rim_w := maxf(1.0, radius * TENTACLE_RIM_K)
-				var outline := cap.duplicate()
-				if outline.size() >= 3:
-					outline.append(outline[0])
-					draw_polyline(outline, _body_rim_color(), rim_w, true)
+				# 觸手本體另外填一次固定色：形狀是聯集後 fillet 過的，
+				# 用身體漸層填會在離開 1R 之後轉深，末端看起來是黑的。
+				_draw_tentacle_fill(cap)
+				# 觸手外側描邊：沿膠囊邊界畫，但**根部漸細到 0**。
+				# 硬切斷的描邊在身體邊緣會留一小段「管口」；
+				# 讓寬度在根部收到 0，交界處只剩貼圖自帶的框，視覺上就沒有接點。
+				_draw_tentacle_rim(cap, radius)
 		# 美術 bbox 在 1024 畫布內是 759 x 579（寬 74.1%、高 56.5%）。
 		# 要讓「看得見的身體寬度」等於 2R，所以整張畫布得畫成 2R / 0.7412 寬。
 		var canvas_w := radius * 2.0 * squash * (1024.0 / 759.0)
@@ -1926,6 +1938,52 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 				shape2 = f2
 	_fill_gradient(shape2, origin, radius)
 	return false
+
+
+## 觸手本體填色：單一固定色（亮帶往主色混 25%），不隨距離變化。
+func _draw_tentacle_fill(cap: PackedVector2Array) -> void:
+	if cap.size() < 3:
+		return
+	var idx := Geometry2D.triangulate_polygon(cap)
+	if idx.size() < 3:
+		var hull := Geometry2D.convex_hull(cap)
+		if hull.size() >= 2 and hull[0].is_equal_approx(hull[hull.size() - 1]):
+			hull.remove_at(hull.size() - 1)
+		idx = Geometry2D.triangulate_polygon(hull)
+		if idx.size() < 3:
+			return
+		cap = hull
+	var col := _tentacle_color()
+	for t in range(0, idx.size() - 2, 3):
+		var a := cap[idx[t]]
+		var b := cap[idx[t + 1]]
+		var c := cap[idx[t + 2]]
+		if absf((b - a).cross(c - a)) < 0.01:
+			continue
+		draw_polygon(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]))
+
+
+## 觸手外框：沿膠囊輪廓逐段描邊，寬度在根部漸細到 0。
+## 分段畫（而不是一次 draw_polyline）才能讓寬度沿路徑變化；
+## 20 段在 302px 尺寸下的成本可忽略。
+func _draw_tentacle_rim(outline: PackedVector2Array, radius: float) -> void:
+	var n := outline.size()
+	if n < 4:
+		return
+	var full := maxf(1.0, radius * TENTACLE_RIM_K)
+	var col := _body_rim_color()
+	for i in range(n):
+		var a := outline[i]
+		var b := outline[(i + 1) % n]
+		# 膠囊點序是 left[0..k] + right[k..0]，兩端都是根部；
+		# 取「與最近端點的距離比例」當漸細依據。
+		var u := minf(float(i), float(n - 1 - i)) / maxf(1.0, float(n) * 0.5)
+		var k := clampf(u / TENTACLE_RIM_TAPER, 0.0, 1.0)
+		var w := full * k
+		if w < 0.35:
+			continue
+		draw_line(a, b, col, w, true)
 
 
 ## 舊版逐段觸手繪製（stroke + 圓頭 + 根部 alpha 淡出）已由 _draw_composite 取代。
