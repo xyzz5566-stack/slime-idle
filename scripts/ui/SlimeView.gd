@@ -295,6 +295,44 @@ var _body_tex: Dictionary = {}
 func _ready() -> void:
 	custom_minimum_size = Vector2(420, 420)
 	set_process(true)
+	_install_web_bridge()
+
+
+## Web 驗收橋：讓瀏覽器 console 直接擺出觸手姿態，不必依賴鍵盤焦點
+## （headless／iframe 內按鍵常收不到）。只在 web 建置啟用。
+##   window.slimeTentPose(1, 0)     全伸向右
+##   window.slimeTentPose(0.5, 0)   半伸
+##   window.slimeTentPose(1, -28)   右上斜
+##   window.slimeTentPose(0, 0)     收回（釋放固定）
+func _install_web_bridge() -> void:
+	if not OS.has_feature("web"):
+		return
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return
+	var js := Engine.get_singleton("JavaScriptBridge")
+	var cb := js.create_callback(_on_web_pose)
+	js.set("slimeTentPose", cb)
+	var cb2 := js.create_callback(_on_web_pose_show)
+	js.set("slimeTentPoseShow", cb2)
+
+
+func _on_web_pose(args: Array) -> void:
+	if args.size() < 2:
+		debug_tentacle_release()
+		return
+	var k := float(args[0])
+	var deg := float(args[1])
+	if k <= 0.001:
+		debug_tentacle_release()
+	else:
+		debug_tentacle_hold(k, deg)
+
+
+## 同上，但回傳目前狀態字串（給自動截圖腳本讀）。
+func _on_web_pose_show(args: Array) -> String:
+	_on_web_pose(args)
+	return "k=%.2f hold=%s visible=%s" % [_tentacle_k, str(_tent_hold),
+		str(tentacle_visible_now())]
 
 
 ## ===== 互動層：拖曳拋投 + 點擊空處餵食 =====
