@@ -223,21 +223,27 @@ var _draw_radius: float = 0.0
 ## main = 主體色、band = 內圈亮帶（同時是觸手色來源）、rim = 外描邊。
 ## 由 tools/slime_body_pipeline.py 產生貼圖時同步量測；換色時兩個檔案一起改。
 const BODY_PALETTE: Dictionary = {
-	"blue": {"main": "#77DDFF", "band": "#C9F7FF", "rim": "#00649B"},
-	"cyan": {"main": "#65E3EF", "band": "#C5FAFD", "rim": "#006C8F"},
-	"teal": {"main": "#76E5C8", "band": "#CBFAE9", "rim": "#00736B"},
-	"green": {"main": "#8CE78B", "band": "#D4FBCD", "rim": "#007830"},
-	"lime": {"main": "#BFE04D", "band": "#E9F7B8", "rim": "#187900"},
-	"yellow": {"main": "#F6CF5C", "band": "#FFEEBE", "rim": "#7F7100"},
-	"orange": {"main": "#FFB27E", "band": "#FFE2CB", "rim": "#983F00"},
-	"red": {"main": "#FFA6B1", "band": "#FFDDE3", "rim": "#A6241D"},
-	"pink": {"main": "#F7B7E3", "band": "#FFE4FA", "rim": "#8E4266"},
-	"magenta": {"main": "#F8A9FF", "band": "#FFDFFF", "rim": "#991798"},
-	"purple": {"main": "#CAC8FF", "band": "#EAECFF", "rim": "#6C5494"},
+	"blue": {"main": "#77DDFF", "band": "#C9F7FF", "rim": "#00649B", "tent": "#47CFF7", "core": "#00AAD9"},
+	"cyan": {"main": "#65E3EF", "band": "#C5FAFD", "rim": "#006C8F", "tent": "#0FD6E5", "core": "#00B2C4"},
+	"teal": {"main": "#76E5C8", "band": "#CBFAE9", "rim": "#00736B", "tent": "#43D8B7", "core": "#00B591"},
+	"green": {"main": "#8CE78B", "band": "#D4FBCD", "rim": "#007830", "tent": "#69DA6B", "core": "#19B72C"},
+	"lime": {"main": "#BFE04D", "band": "#E9F7B8", "rim": "#187900", "tent": "#ACD100", "core": "#86AC00"},
+	"yellow": {"main": "#F6CF5C", "band": "#FFEEBE", "rim": "#7F7100", "tent": "#ECBC00", "core": "#CA9300"},
+	"orange": {"main": "#FFB27E", "band": "#FFE2CB", "rim": "#983F00", "tent": "#F89D5D", "core": "#DA7317"},
+	"red": {"main": "#FFA6B1", "band": "#FFDDE3", "rim": "#A6241D", "tent": "#F8909E", "core": "#DA6478"},
+	"pink": {"main": "#F7B7E3", "band": "#FFE4FA", "rim": "#8E4266", "tent": "#EDA2D6", "core": "#CC77B4"},
+	"magenta": {"main": "#F8A9FF", "band": "#FFDFFF", "rim": "#991798", "tent": "#EF91F8", "core": "#CF62DA"},
+	"purple": {"main": "#CAC8FF", "band": "#EAECFF", "rim": "#6C5494", "tent": "#B9B6F7", "core": "#948FD8"},
 }
-## 觸手色：直接用內圈亮帶（= 高光邊框色），不混主色、不加亮芯。
-## owner 2026-12-29：觸手要貼合史萊姆高光邊框的顏色，交界才不會有第二種色階。
+## 觸手是三層管（owner 2026-12-29 手繪剖面實測）：
+##   深框 rim → 亮帶 tent → 深芯 core → 亮帶 tent → 深框 rim
+## blue 實測 #005590 / #5DCBF7 / #08ACEB。
+## tent = main 在 OKLCH 乘 L0.94/C1.20；core = 乘 L0.80/C1.40。
+## 11 色共用同一組位移，不逐色手調（見 art/slime_body/palette.json）。
 const TENTACLE_BAND_MIX: float = 0.0
+## 內芯寬度（膠囊半寬的倍數）：0.42 讓兩側亮帶各留約 29%。
+## 內芯半寬比例：owner 手繪剖面 亮帶24／芯17／亮帶24（%全寬）→ 芯半寬 0.35。
+const TENTACLE_CORE_K: float = 0.35
 ## 觸手外側描邊寬度（相對半徑）：貼圖描邊 10px / 759W = 0.0132W = 0.0264R。
 const TENTACLE_RIM_K: float = 0.026
 ## 描邊不再漸細：owner 2026-12-29 要求「把邊框延伸出去」。
@@ -1574,7 +1580,12 @@ func set_cosmetics(new_headwear: String, new_expression: String) -> void:
 
 func set_body_color(color: Color) -> void:
 	body_color = color
+	var prev_key := _body_key
 	_body_key = _nearest_body_key(color)
+	# 換色要重描剪影：_body_outline 以 key 快取，但貼圖若被替換
+	# （美術換版）同一 key 也會過期，這裡一併清掉。
+	if prev_key != _body_key:
+		_body_outline.erase(_body_key)
 	queue_redraw()
 
 
@@ -1900,7 +1911,9 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 
 
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
-func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
+## width_k < 1 時沿同一條中線做內縮版本 —— 內芯與外管共用中心線，
+## 才不會出現「芯偏心」的歪管。
+func _tentacle_capsule(origin: Vector2, radius: float, width_k: float = 1.0) -> PackedVector2Array:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
 	var w := radius * 2.0
 	var aim := _tentacle_aim - origin
@@ -1921,7 +1934,7 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	var root := origin + Vector2(edge_dir.x * radius * root_k, edge_dir.y * radius * root_k * 0.72)
 	var tip := root + dir * reach
 	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
-	var thick := radius * 0.085
+	var thick := radius * 0.115
 	var segs := 20
 	var left := PackedVector2Array()
 	var right := PackedVector2Array()
@@ -1934,8 +1947,9 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 			nx = Vector2(-dir.y, dir.x)
 		nx = nx.normalized()
 		# 根部加粗（1.55 → 1.0）：離開身體那一段自然鼓成 fillet，不是插上去的管子。
-		var base := lerpf(1.75, 1.0, clampf(u / 0.38, 0.0, 1.0))
-		var hw := thick * base * (1.0 - 0.22 * u)
+		var base := lerpf(1.95, 1.0, clampf(u / 0.42, 0.0, 1.0))
+		# width_k 一律當「相對全寬的半寬比例」：1.0 = 外管、0.35 = 內芯。
+		var hw := thick * base * (1.0 - 0.18 * u) * width_k
 		left.append(p + nx * hw)
 		right.append(p - nx * hw)
 		prev = p
@@ -1946,7 +1960,7 @@ func _tentacle_capsule(origin: Vector2, radius: float) -> PackedVector2Array:
 	if cap_dir.length() < 0.001:
 		cap_dir = dir
 	var ca := cap_dir.angle()
-	var tip_r := thick * 0.60
+	var tip_r := thick * 0.60 * width_k
 	for i in range(1, 9):
 		var aa := ca - PI * 0.5 + PI * float(i) / 9.0
 		poly.append(tip + Vector2(cos(aa), sin(aa)) * tip_r)
@@ -2092,6 +2106,11 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 				# 觸手本體另外填一次固定色：形狀是聯集後 fillet 過的，
 				# 用身體漸層填會在離開 1R 之後轉深，末端看起來是黑的。
 				_draw_tentacle_fill(cap)
+				# 內芯（深色管線）：同一條中線內縮，兩側留亮帶 → 讀成實心膠管，
+				# 不是一條平塗的吸管。
+				var core_cap := _tentacle_capsule(origin, radius, TENTACLE_CORE_K)
+				if core_cap.size() >= 3:
+					_draw_core_fill(core_cap)
 				# 觸手外側描邊：沿膠囊邊界畫，但**根部漸細到 0**。
 				# 硬切斷的描邊在身體邊緣會留一小段「管口」；
 				# 讓寬度在根部收到 0，交界處只剩貼圖自帶的框，視覺上就沒有接點。
@@ -2127,6 +2146,15 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 
 
 ## 觸手本體填色：單一固定色（亮帶往主色混 25%），不隨距離變化。
+## 取色：以色票 sampled 為準；缺 tent/core 時用 OKLCH 位移現算（舊色票相容）。
+func _tent_color() -> Color:
+	return Color(_body_pal(_body_key).get("tent", Color(_body_pal(_body_key)["band"])))
+
+
+func _core_color() -> Color:
+	return Color(_body_pal(_body_key).get("core", Color(_body_pal(_body_key)["main"]).darkened(0.22)))
+
+
 func _draw_tentacle_fill(cap: PackedVector2Array) -> void:
 	if cap.size() < 3:
 		return
@@ -2140,6 +2168,23 @@ func _draw_tentacle_fill(cap: PackedVector2Array) -> void:
 			return
 		cap = hull
 	var col := _tentacle_color()
+	for t in range(0, idx.size() - 2, 3):
+		var a := cap[idx[t]]
+		var b := cap[idx[t + 1]]
+		var c := cap[idx[t + 2]]
+		if absf((b - a).cross(c - a)) < 0.01:
+			continue
+		draw_polygon(PackedVector2Array([a, b, c]),
+			PackedColorArray([col, col, col]))
+
+
+func _draw_core_fill(cap: PackedVector2Array) -> void:
+	if cap.size() < 3:
+		return
+	var idx := Geometry2D.triangulate_polygon(cap)
+	if idx.size() < 3:
+		return
+	var col := _core_color()
 	for t in range(0, idx.size() - 2, 3):
 		var a := cap[idx[t]]
 		var b := cap[idx[t + 1]]
