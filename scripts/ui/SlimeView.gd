@@ -128,7 +128,7 @@ const WALL_REST: float = 0.87
 const FLOOR_REST: float = 0.59
 const MAX_STUN: float = 1.3
 const EARLY_DIZZY_SPEED: float = 220.0
-const LIGHT_THRESH: float = 600.0
+const LIGHT_THRESH: float = 610.0 # owner 圖五即時調校值
 const HEAVY_THRESH: float = 1200.0
 const LIGHT_STUN_ADD: float = 0.35
 const HEAVY_STUN_ADD: float = 0.60
@@ -136,7 +136,7 @@ const MAX_LAUNCH: float = 2400.0
 ## 落地偏折（owner 2026-12-29）：每次觸地反彈時，把平面速度整體旋轉這個固定角度。
 ## 刻意用「常數」而非隨機：方向永遠一致、大小永遠一樣 → 彈跳是可預測的單向漂移。
 ## 設 0.0 即回到完全純慣性（零偏折）。
-const FLOOR_DEFLECT_DEG: float = 3.0
+const FLOOR_DEFLECT_DEG: float = 0.0 # owner 圖五：完全保留慣性方向
 ## ===== 撞擊形變動畫（owner 2026-12-29）=====
 ## 【總開關】false = 完全關掉撞擊形變，回到單純呼吸/自主動作，
 ## 不必 revert：出問題先把這個改 false 再 push，畫面立刻回到安全狀態。
@@ -159,10 +159,9 @@ const ACCESSORY_LAG: float = 16.0
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
-## 手感可調（owner 2026-12-29）：丟出速度倍率、牆壁／地板彈性倍率。
-## bounce_mult = 2.0 表示「反彈損失減半」＝比原本彈一倍。滑桿範圍 0.6～3.0。
-var throw_speed_mult: float = 2.0
-var bounce_mult: float = 2.0
+## 手感可調：1.0 為亂丟原型基準；滑桿只在 owner 主動調整時改變倍率。
+var throw_speed_mult: float = 1.0
+var bounce_mult: float = 1.0
 ## 體型倍率：0.58 ≈ 對照圖紅色圓大小（owner 2026-12-29 指定）。
 var body_size_mult: float = 0.55
 
@@ -201,6 +200,24 @@ var _impact_rings: Array[Dictionary] = []
 var _drag_samples: Array = []
 var _dragging: bool = false
 var _drag_press_pos: Vector2 = Vector2.ZERO
+var _drag_ground_start: Vector2 = Vector2.ZERO
+var _drag_height_start: float = 0.0
+
+## 拋飛 HTML 視覺層：原型每幀一次，固定 60 Hz；與亂丟的 px/s 物理獨立。
+const THROW_FX_STEP: float = 1.0 / 60.0
+const THROW_PULL_MAX: float = 90.0
+const THROW_MAX_STRETCH: float = 0.45
+const THROW_LAND_SQUASH: float = 0.42
+const THROW_SPRING_K: float = 0.18
+const THROW_SPRING_DAMP: float = 0.78
+var _throw_scale_y: float = 1.0
+var _throw_scale_vel: float = 0.0
+var _throw_target_y: float = 1.0
+var _throw_land_hold: int = 0
+var _throw_fx_accum: float = 0.0
+var _throw_trail: Array[Dictionary] = []
+var _throw_drops: Array[Dictionary] = []
+var _throw_fx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## 只有「龍捲風吸食」才會進入消化鎖（含冷卻）。
 var _digest_lock: float = 0.0
 const STORM_DIGEST_TIME: float = 1.8
@@ -307,7 +324,7 @@ var _press_body: bool = false
 
 
 func _body_local_center() -> Vector2:
-	return Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset
+	return Vector2(size.x * center_ratio.x, _center_y()) + _deform_offset - Vector2(0.0, _height_z)
 
 
 func _input(event: InputEvent) -> void:
@@ -431,6 +448,7 @@ func _process(delta: float) -> void:
 	_advance_eat_sparks(delta)
 	_advance_storm_fx(delta)
 	_tick_physics(delta)
+	_tick_throw_fx(delta)
 	_tick_act(delta)
 	_tick_drops(delta)
 
@@ -735,12 +753,18 @@ func _tick_physics(delta: float) -> void:
 		var imp := absf(_vx)
 		_ground.x = minx
 		_vx = absf(_vx) * _wall_rest()
-		_on_wall_hit(imp, Vector2(minx, _ground.y - _height_z))
+		_vy *= 0.96
+		_vz *= 0.96
+		if _stun_left <= 0.0:
+			_on_wall_hit(imp, Vector2(minx, _ground.y - _height_z))
 	elif _ground.x >= maxx:
 		var imp2 := absf(_vx)
 		_ground.x = maxx
 		_vx = -absf(_vx) * _wall_rest()
-		_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
+		_vy *= 0.96
+		_vz *= 0.96
+		if _stun_left <= 0.0:
+			_on_wall_hit(imp2, Vector2(maxx, _ground.y - _height_z))
 
 	# 後牆（舞台遠端）＝真牆面，鏡像反射。
 	if _ground.y <= miny:
@@ -758,7 +782,11 @@ func _tick_physics(delta: float) -> void:
 	if _height_z <= 0.0:
 		_height_z = 0.0
 		if _vz < -120.0:
+			var fall_speed: float = absf(_vz)
 			_vz = -_vz * _floor_rest()
+			# 亂丟OK：零偏折仍保留 0.92 的平面速度衰減。
+			_vx *= 0.92
+			_vy *= 0.92
 			# 落地偏折：只旋轉固定角度（FLOOR_DEFLECT_DEG），不看隨機、不看速度大小，
 			# 所以每次彈起的轉向都一樣，路線可預測；速度長度不變（只轉向）。
 			if FLOOR_DEFLECT_DEG != 0.0:
@@ -767,10 +795,8 @@ func _tick_physics(delta: float) -> void:
 					planar_v = planar_v.rotated(deg_to_rad(FLOOR_DEFLECT_DEG))
 					_vx = planar_v.x
 					_vy = planar_v.y
-			# 落地形變只交給彈簧，不再另外寫 _deform_scale ——
-			# 兩套疊乘會變成「扁兩層」，動畫就不流暢了。
-			# 落地也走同一支彈簧：先壓扁再回彈，強度吃落下速度。
-			_kick_impact(0.0, Vector2(0.0, -1.0), clampf(absf(_vz) / 900.0, 0.15, 1.0))
+			# 落地使用拋飛原型的單一垂直彈簧；取消舊撞擊縮放，避免疊乘。
+			_throw_land(fall_speed)
 			# 落地撞擊環（claw.js 落地 spawnImpactRing，色票改藍）。
 			_spawn_impact_ring(Vector2(_ground.x, _ground.y), Color("#288DCD"), 52.0)
 		else:
@@ -1150,8 +1176,8 @@ func _end_air() -> void:
 	_vx = 0.0
 	_vy = 0.0
 	_pending_stun = 0.0
-	_ground = Vector2.ZERO
-	_deform_offset = Vector2.ZERO
+	# 停穩在碰撞後的位置，不瞬移回舞台中心（亂丟原型）。
+	_deform_offset = _ground
 	_deform_scale = Vector2.ONE
 	_impact_t = -1.0
 	_impact_amp = 0.0
@@ -1181,6 +1207,19 @@ func drag_begin(local_pos: Vector2) -> void:
 		return
 	_dragging = true
 	_air_mode = false
+	_ground = _deform_offset
+	_drag_ground_start = _ground
+	_drag_height_start = maxf(0.0, _height_z)
+	_vx = 0.0
+	_vy = 0.0
+	_vz = 0.0
+	_wall_count = 0
+	_pending_stun = 0.0
+	_impact_t = -1.0
+	_impact_amp = 0.0
+	_deform_scale = Vector2.ONE
+	_throw_trail.clear()
+	_throw_target_y = 1.0
 	_drag_press_pos = local_pos
 	_drag_samples.clear()
 	_drag_samples.append({"t": Time.get_ticks_msec(), "x": local_pos.x, "y": local_pos.y})
@@ -1192,10 +1231,15 @@ func drag_move(local_pos: Vector2) -> void:
 	_drag_samples.append({"t": Time.get_ticks_msec(), "x": local_pos.x, "y": local_pos.y})
 	if _drag_samples.size() > 24:
 		_drag_samples.pop_front()
-	# 拖曳期間身體跟著手指（只動平面，不離地）。
-	_deform_offset = local_pos - _drag_press_pos
-	_clamp_offset()
-	_ground = _deform_offset
+	# 拋飛原型的預抬與橡皮筋拉長：向上拖時影子留在地面，
+	# 下拉或水平拖仍沿現有遊戲平面移動；拋投速度採樣保留亂丟的 110ms。
+	var displacement: Vector2 = local_pos - _drag_press_pos
+	var pull: float = clampf(-displacement.y * 0.65, 0.0, THROW_PULL_MAX)
+	_height_z = _drag_height_start + pull
+	_throw_target_y = 1.0 + pull / THROW_PULL_MAX * THROW_MAX_STRETCH
+	_ground.x = _drag_ground_start.x + displacement.x
+	_ground.y = _drag_ground_start.y + maxf(0.0, displacement.y)
+	_clamp_ground()
 
 
 func drag_end() -> void:
@@ -1225,11 +1269,11 @@ func _launch_from_drag() -> void:
 		var osp := Vector2(ovx, ovy).length()
 		_vx = clampf(ovx * spd, -cap, cap)
 		_vy = clampf(ovy * spd, -cap, cap)
-		var sp := Vector2(_vx, _vy).length()
 		_vz = minf(980.0 * spd, (260.0 + osp * 0.36) * spd)
 		_air_mode = true
-		if sp > 90.0:
-			_deform_scale = Vector2(1.24, 0.78)
+		# 視覺拉伸使用拋飛的每幀速度單位，與物理 px/s 分離。
+		_throw_scale_y = 1.0 + minf(THROW_MAX_STRETCH, absf(_vz) / 60.0 * 0.018)
+		_throw_scale_vel = 0.0
 	else:
 		_vz = 120.0
 		_air_mode = true
@@ -1239,6 +1283,90 @@ func _launch_from_drag() -> void:
 		_tentacle_k = 0.0
 		_reset_act()
 
+
+
+## 拋飛視覺：以 60 Hz 模擬原型彈簧、殘影與水滴，不回寫物理速度。
+func _throw_land(fall_speed: float) -> void:
+	var impact: float = clampf(fall_speed / (22.0 * 60.0), 0.0, 1.0)
+	_impact_t = -1.0
+	_impact_amp = 0.0
+	_throw_scale_y = 1.0 - THROW_LAND_SQUASH * (0.45 + impact * 0.55)
+	_throw_scale_vel = 0.0
+	_throw_target_y = 1.0
+	_throw_land_hold = 1
+	var at: Vector2 = _ground + Vector2(0.0, _body_radius() * 0.92 - 6.0)
+	for i in range(int(floor(6.0 + impact * 10.0))):
+		if _throw_drops.size() >= 64:
+			_throw_drops.pop_front()
+		var angle: float = -PI * (0.15 + _throw_fx_rng.randf() * 0.7)
+		var speed: float = 2.5 + _throw_fx_rng.randf() * 5.5
+		_throw_drops.append({
+			"at": at, "v": Vector2(cos(angle) * speed, sin(angle) * speed - 1.5),
+			"r": 3.0 + _throw_fx_rng.randf() * 4.5, "alpha": 1.0
+		})
+
+
+func _tick_throw_fx(delta: float) -> void:
+	if not _dragging:
+		if _air_mode and _height_z > 0.0:
+			var frame_v: float = _vz / 60.0
+			if absf(frame_v) < 3.2:
+				_throw_target_y = 1.0 + sin(_bounce_t * 40.0) * 0.08
+			elif frame_v < 0.0:
+				_throw_target_y = 1.0 + minf(0.28, absf(frame_v) * 0.012)
+			else:
+				_throw_target_y = 1.0 + minf(THROW_MAX_STRETCH, frame_v * 0.016)
+		else:
+			_throw_target_y = 1.0
+	# 限制補幀，避免切回背景頁時瞬間新增大量特效。
+	_throw_fx_accum = minf(_throw_fx_accum + delta, THROW_FX_STEP * 4.0)
+	while _throw_fx_accum >= THROW_FX_STEP:
+		_throw_fx_accum -= THROW_FX_STEP
+		if _throw_land_hold > 0:
+			_throw_land_hold -= 1
+		else:
+			var force: float = (_throw_target_y - _throw_scale_y) * THROW_SPRING_K
+			_throw_scale_vel = (_throw_scale_vel + force) * THROW_SPRING_DAMP
+			_throw_scale_y = clampf(_throw_scale_y + _throw_scale_vel, 0.58, 1.55)
+			if absf(_throw_scale_y - 1.0) < 0.001 and absf(_throw_scale_vel) < 0.001 and _throw_target_y == 1.0:
+				_throw_scale_y = 1.0
+				_throw_scale_vel = 0.0
+		if _air_mode and not _dragging and _height_z > 0.0 and absf(_vz) > 6.0 * 60.0:
+			if _throw_trail.size() >= 12:
+				_throw_trail.pop_front()
+			_throw_trail.append({
+				"at": _ground - Vector2(0.0, _height_z), "r": _body_radius() * 0.88,
+				"sy": _throw_scale_y, "alpha": 0.45
+			})
+		for i in range(_throw_trail.size() - 1, -1, -1):
+			var t: Dictionary = _throw_trail[i]
+			t["alpha"] = float(t["alpha"]) - 0.045
+			if float(t["alpha"]) <= 0.0:
+				_throw_trail.remove_at(i)
+		for i in range(_throw_drops.size() - 1, -1, -1):
+			var d: Dictionary = _throw_drops[i]
+			var velocity: Vector2 = d["v"]
+			velocity.y += 0.35
+			d["v"] = velocity
+			d["at"] = (d["at"] as Vector2) + velocity
+			d["alpha"] = float(d["alpha"]) - 0.03
+			if float(d["alpha"]) <= 0.0:
+				_throw_drops.remove_at(i)
+
+
+func _draw_throw_trail() -> void:
+	var base: Vector2 = _phys_base() - global_position
+	for t in _throw_trail:
+		var sy: float = float(t["sy"])
+		draw_set_transform(base + (t["at"] as Vector2), 0.0, Vector2(1.0 / maxf(0.65, sy), sy))
+		draw_circle(Vector2.ZERO, float(t["r"]), Color(1.0, 1.0, 1.0, float(t["alpha"])))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_throw_drops() -> void:
+	var base: Vector2 = _phys_base() - global_position
+	for d in _throw_drops:
+		draw_circle(base + (d["at"] as Vector2), float(d["r"]), Color(0.498, 0.878, 1.0, float(d["alpha"])))
 
 
 ## ===== 緩動輔助（_tick_act 使用；依 git 歷史原樣還原）=====
@@ -1786,8 +1914,17 @@ func _draw() -> void:
 	# 五官跟隨撞擊變形（owner：眼睛要一起被壓扁/拉長，不能只有身體在動）。
 	# 刻意只吃「撞擊」那一段（imp_w/imp_h），不含呼吸與自主動作 ——
 	# 否則平常待機時臉也會被放大 1.7 倍形變跟著扭，偏離已定案的畫面。
-	_face_sx = lerpf(1.0, imp_w, IMPACT_EYE_K)
-	_face_sy = lerpf(1.0, imp_h, IMPACT_EYE_K)
+	# 飛行/拖曳形變以原型體積守恆比例直接套用，避免 DEFORM_GAIN 再放大。
+	var throw_sy: float = _throw_scale_y if _act == Act.NONE else 1.0
+	if _impact_t >= 0.0 and _impact_flat > 0.5:
+		throw_sy = 1.0 # 撞牆只使用既有的水平壓縮，不疊兩種彈簧。
+	var throw_sx: float = 1.0 / maxf(0.65, throw_sy)
+	var contact_stretch: float = stretch
+	squash *= throw_sx
+	stretch *= throw_sy
+	impact_drop += radius * contact_stretch * (1.0 - throw_sy) * 0.92
+	_face_sx = lerpf(1.0, imp_w, IMPACT_EYE_K) * throw_sx
+	_face_sy = lerpf(1.0, imp_h, IMPACT_EYE_K) * throw_sy
 	# 帽子等配件要知道「頭頂現在在哪」：用身體真正的 stretch，不是五官的折扣值。
 	_body_sy = stretch
 
@@ -1809,7 +1946,7 @@ func _draw() -> void:
 	# 陰影留在「地面平面」，不可跟著 heightZ / air_lift 飛起來。
 	# 原版畫在 0.96R，身體底緣 0.92R → 只看得到影子最下緣一小條，
 	# 加上貼圖底部那圈淡白焦散，讀起來就是「身體浮在影子上面」。
-	var contact_y := center.y + radius * 0.92 * stretch + _deform_offset.y
+	var contact_y := center.y + radius * 0.92 * contact_stretch + _deform_offset.y
 	var shadow_y := contact_y + radius * 0.01
 	draw_set_transform(Vector2(origin.x, shadow_y), 0.0, Vector2(1.0, 0.26))
 	# 深藍陰影（定案色票配套）：不用原本偏綠的 (0.06,0.18,0.13)。
@@ -1822,6 +1959,7 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, radius * 0.80 * squash, Color(0.02, 0.09, 0.19, contact_a))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	_draw_throw_trail()
 	# 身體：底部圓潤、上方略尖的果凍形
 	var pts := PackedVector2Array()
 	var segments := 56
@@ -1863,6 +2001,7 @@ func _draw() -> void:
 	_draw_looks(origin, radius)
 	_draw_face(origin, radius)
 	_draw_headwear(origin, radius)
+	_draw_throw_drops()
 
 
 ## ===== 方案 A-1：幾何聯集 + fillet，先合併填色、不加任何描邊 =====
@@ -1879,9 +2018,8 @@ const TENTACLE_ROOT_K: float = 0.9
 const TENTACLE_ROOT_REF_R: float = 96.0
 const TENTACLE_ROOT_MIN_RATIO: float = 0.26
 const TENTACLE_ROOT_MAX_RATIO: float = 0.58
-## 貼地滑行摩擦基數（claw.js pow(0.08, dt)）。0.08 一秒就幾乎停死，
-## 手感偏短；0.115 讓落地滑行多出約 40% 距離（調校台定案值）。
-const SLIDE_FRICTION: float = 0.115
+## 貼地滑行摩擦：亂丟OK.html 原型 pow(0.08, dt)，不再使用舊調校倍率。
+const SLIDE_FRICTION: float = 0.08 # 亂丟OK.html 的定案摩擦
 
 ## 取聯集／偏移後面積最大的一塊（觸手可能讓結果變成多個 poly）。
 func _largest_poly(polys: Array) -> PackedVector2Array:

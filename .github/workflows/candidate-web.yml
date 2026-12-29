@@ -2,13 +2,13 @@ name: Validate recovery Web candidate (no deployment)
 
 on:
   push:
-    branches: [recovery/ceac7c7-candidate]
+    branches: [candidate/slime-throw-integration]
 
 permissions:
   contents: read
 
 concurrency:
-  group: recovery-web-candidate
+  group: slime-throw-integration
   cancel-in-progress: true
 
 env:

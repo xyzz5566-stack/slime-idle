@@ -236,8 +236,8 @@ func _build_left_bubbles(stage: Control) -> void:
 ## ===== 手感調整（owner 2026-12-29）：右側一顆鈕開一張面板，三條滑桿 =====
 ## 丟出速度／牆壁反彈／體型都直接改 SlimeView 的倍率，存到 ui_prefs.cfg，
 ## 不進 GameManager 存檔（SAVE_VERSION 不用升版）。
-const TUNE_SPEED_DEF: float = 2.0
-const TUNE_BOUNCE_DEF: float = 2.0
+const TUNE_SPEED_DEF: float = 1.0
+const TUNE_BOUNCE_DEF: float = 1.0
 const TUNE_SIZE_DEF: float = 0.55
 
 
@@ -345,8 +345,8 @@ func _load_tune_prefs() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(UI_PREFS_PATH) != OK or _slime == null:
 		return
-	_slime.throw_speed_mult = float(cfg.get_value("tune", "throw_speed", TUNE_SPEED_DEF))
-	_slime.bounce_mult = float(cfg.get_value("tune", "bounce", TUNE_BOUNCE_DEF))
+	_slime.throw_speed_mult = float(cfg.get_value("tune", "throw_speed_v2", TUNE_SPEED_DEF))
+	_slime.bounce_mult = float(cfg.get_value("tune", "bounce_v2", TUNE_BOUNCE_DEF))
 	_slime.body_size_mult = float(cfg.get_value("tune", "body_size", TUNE_SIZE_DEF))
 
 
@@ -355,8 +355,8 @@ func _save_tune_prefs() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.load(UI_PREFS_PATH)
-	cfg.set_value("tune", "throw_speed", _slime.throw_speed_mult)
-	cfg.set_value("tune", "bounce", _slime.bounce_mult)
+	cfg.set_value("tune", "throw_speed_v2", _slime.throw_speed_mult)
+	cfg.set_value("tune", "bounce_v2", _slime.bounce_mult)
 	cfg.set_value("tune", "body_size", _slime.body_size_mult)
 	cfg.save(UI_PREFS_PATH)
 
