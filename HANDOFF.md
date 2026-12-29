@@ -9,13 +9,14 @@
 ## 最近已知狀態
 | 項目 | SHA／位置 | 狀態 |
 |---|---|---|
-| 正式原始碼 main | ed6118ace791d6eecab746fedc415cab34c0e8cc | 未更新 |
-| 正式 Web gh-pages | 3d4e056dd36a531e5b67b2a610adebaec896cd66 | 未更新 |
+| 正式原始碼 main | 796614ea594785bb9c38e31082120c7fc8534e34 | 2026-12-29 13:25 UTC Owner 授權後以 ff-only 推進（ed6118a→796614e） |
+| 正式 Web gh-pages | 1e2e95b10145981f953aa2e58416aacfbdcc4898 | 已部署 796614e 已驗收成品，未重新匯出 |
 | 最新已驗收候選原始碼 | 796614ea594785bb9c38e31082120c7fc8534e34 | Owner 實際試玩，無新問題回報 |
 | 候選分支 | candidate/slime-throw-integration | 同上 SHA |
 | 不可移動的備份 | backup/accepted-zigzag-796614e | 同上 SHA |
 | 對應 Web 成品 | Actions run 52522306839 / artifact 18145995073 | 原始 ZIP 已保留 |
-| 狀態 | 待正式部署授權 | 尚未正式上線 |
+| 狀態 | 2026-12-29 已上線 | Owner 明確授權；Pages build＝built（1e2e95b）；實測站台 index.html／index.pck 與成品一致 |
+| 部署前正式版備份 | backup/web-deployed-3d4e056-20261229（3d4e056）、backup/source-deployed-ed6118a-20261229（ed6118a） | 新增，不動舊備份 |
 | CLAW 本機 | 已核對（2026-12-29, handoff/slimeidle 6f47d90） | 工作樹乾淨、無 stash；origin 各基準 SHA 與本文件相符；`AGENTS.md` 與 796614e 版本 sha256 相同（764c499e…）。未改任何程式。 |
 
 正式網址：https://xyzz5566-stack.github.io/slime-idle/
@@ -56,10 +57,10 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 結論：796614e 是已驗收的手感候選基準，並非已完成全面驗收或已發布正式版。
 
 ## 當前待辦
-1. CLAW 唯讀核對本機狀態及上述分支，回覆同步結果。
-2. 等 Owner 明確授權後，確認正式 Web/原始碼回退點及既有存檔保護，再以完全相同、已校驗的成品部署；不重新匯出，不以 CI 成功當成實玩驗收。文件更新不等於發布授權。
+1. ✅（2026-12-29）CLAW 已唯讀核對本機狀態及上述分支並回報。
+2. ✅（2026-12-29）Owner 已授權；已保全回退點（backup/web-deployed-3d4e056-20261229、backup/source-deployed-ed6118a-20261229），以 796614e 原始成品部署，實測站台與成品一致。
 3. 地面深度拖曳暫緩：不干擾已驗收捏取/拋飛。只有未來有必要且 Owner 確認方案才啟動新候選。
-4. 其他功能等待 Owner 指派，禁止自行擴充。
+4. 等待 Owner 於正式站確認；需要更新 DESIGN_LOCK.md 時須 Owner 另行核准。
 
 ## 每次交接必寫（更新上方現況欄位；保留重要歷史）
 - 日期 / 本輪負責 AI / Owner 已授權範圍 / 目前任務（無任務則填「等待 Owner」）。
@@ -71,6 +72,19 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 同一問題連續兩次修復失敗，停止盲試，提交證據及替代方向給 Owner 決策。
 
 本輪：ChatGPT 建立交接文件；最新驗收手感已記錄；等待 CLAW 核對與 Owner 上線授權。沒有新的功能任務。
+
+## 正式部署紀錄（2026-12-29 13:15–13:30 UTC，CLAW）
+- 授權範圍：Owner 明確授權部署已驗收 796614e，使用原已驗收且 SHA-256 一致的 Web 成品，禁止重新匯出；完成後更新 HANDOFF.md。
+- 成品取得與校驗：GitHub Actions run 52522306839（artifact 18145995073，25,904,079 bytes）下載為 SlimeIdle_796614e_Accepted_Web.zip，SHA-256＝ab3c1eb381bb91fcc690e106ea5511c6472223653d7048e570d4b84318125c75（與 DESIGN_LOCK／HANDOFF 記載一致，未過期）。解壓 11 檔；本機另存 /home/node/.openclaw/workspace/projects/backups/ 同檔同 SHA-256。
+- 差異盤點：成品與部署前 gh-pages（3d4e056）僅 index.html（fileSizes.index.pck 16713820→16739772）與 index.pck 不同；其餘 9 檔位元組相同。index.html／index.js／index.wasm 未改即不缺檔案，故 gh-pages 只更新這 2 檔。
+- 部署前保全：新增不可移動備份 ref backup/web-deployed-3d4e056-20261229（3d4e056）與 backup/source-deployed-ed6118a-20261229（ed6118a）；舊有 6 個備份／4 個事故／accepted-throw／accepted-grip 分支未動。
+- 正式提交：gh-pages 3d4e056→1e2e95b（commit「deploy: promote exact accepted Web artifact 796614e (source 796614e, no re-export)」，僅 index.html、index.pck）；main ed6118a→796614e（ff-only 推進，無新 commit）。無強推、無 reset --hard、無 clean -fd、無 git add -A。
+- 未重新匯出、未跑 Godot／測試，未觸發任何建置。
+- 上線後實測（公開站，未使用玩家存檔）：Pages build status＝built（commit 1e2e95b）；https://xyzz5566-stack.github.io/slime-idle/index.html 下載 5,604 bytes，sha256 7f016f67…＝成品 index.html，GODOT_CONFIG index.pck＝16739772；index.pck 下載 16,739,772 bytes，sha256 26f39bce…＝成品 index.pck；index.wasm content-length 38,057,390、index.js 305,185 與成品同。
+- 玩家存檔保護：本次僅替換靜態 Web 檔；未更動任何存檔格式／偏好 key，未清除或改寫正式站 Local Storage／IndexedDB；存檔仍由 IndexedDB 以同 origin 延續。
+- 未驗：未做實機瀏覽器實玩、未驗舊存檔實際升級情境、未驗不同手機／長時間待機 Console（依規範不於容器執行 Godot；且 Owner 已實玩驗收 796614e 手感本身）。
+- 待辦：等待 Owner 於正式站確認；DESIGN_LOCK.md 未更新（更新需 Owner 另行核准）；下一步若 Owner 要求更新鎖定文件再處理。
+- 備註：推送憑證 helper 失效（~/.config/openclaw-git/github-token 不存在），本次以 env GITHUB_PUSH_TOKEN 經 GIT_ASKPASS 推送；未把憑證寫入 repo 或日誌。
 
 ## CLAW 核對紀錄（2026-12-29, 第一輪）
 - 本輪負責 AI：CLAW。Owner 已授權範圍：只同步 GitHub、唯讀讀取 HANDOFF.md／DESIGN_LOCK.md／AGENTS.md、回報同步結果；不含任何程式或部署改動。
