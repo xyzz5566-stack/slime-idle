@@ -85,11 +85,14 @@ var _to_pos: Vector2 = Vector2.ZERO
 var _air_lift: float = 0.0
 var _lean_dir: float = 1.0
 var _deform_scale: Vector2 = Vector2.ONE
-## 撞擊形變彈簧（owner 2026-12-29 參考圖）：參考影片是「先扁一下 → 回彈 → 微微過衝」，
-## 不是單幀定格。_impact_s 從 1 以阻尼彈簧衰減到 0，_impact_dir 記錄這次是撞到哪一側
-## （牆面水平壓、地面垂直壓），繪圖時把同一組量套到 squash/stretch。
-var _impact_s: float = 0.0
-var _impact_v: float = 0.0
+## 撞擊形變（owner 2026-12-29「撞擊要有流暢動畫」）：
+## 不用「碰撞當下直接設最大值」，那看起來是抽格。改成一段有腳本的動畫：
+##   t < IMPACT_IN ：二次緩出 0 → 1（慢慢壓進去，形變量對時間連續）
+##   t >= IMPACT_IN：exp 衰減 × cos 振盪（回彈、過衝、再收回）
+## 兩段在 t = IMPACT_IN 時值都等於 1，且速度都趨近 0，所以接縫看不出來。
+var _impact_t: float = -1.0
+## 這一下撞多兇（0..1），決定整段最大壓扁幅度。
+var _impact_amp: float = 0.0
 ## 1 = 水平撞擊（左右牆，壓扁寬度）；0 = 垂直撞擊（地面/後牆，壓扁高度）。
 var _impact_flat: float = 0.0
 ## 撞擊形變的目標平面方向（水平撞擊時用來判斷從哪邊被壓）。
@@ -115,11 +118,16 @@ const MAX_LAUNCH: float = 2400.0
 ## 設 0.0 即回到完全純慣性（零偏折）。
 const FLOOR_DEFLECT_DEG: float = 3.0
 ## 撞擊形變彈簧（owner 2026-12-29）：先扁 → 回彈 → 小過衝，彈兩下內收乾。
-## ω=26 / ζ≈0.28 → 約 0.35 秒完成，肉眼讀成「Q」而不是「抖」。
-const IMPACT_SPRING: float = 26.0 * 26.0
-const IMPACT_DAMP: float = 2.0 * 0.28 * 26.0
-## 最大壓扁幅度（乘在 1.0 上）：牆面撞擊壓 26%（參考圖「撞扁」很誇張）。
-const IMPACT_SQUASH_MAX: float = 0.26
+## 壓進去花多久（秒）。太短＝抽格，太長＝軟腳；0.075 讀起來剛好。
+const IMPACT_IN: float = 0.075
+## 回彈衰減率：越大收得越快。
+const IMPACT_DECAY: float = 9.0
+## 回彈角頻率（rad/s）：24 ≈ 每 0.26 秒一個來回（回彈 + 一次過衝）。
+const IMPACT_FREQ: float = 24.0
+## 動畫總長；超過就歸零。
+const IMPACT_DUR: float = 0.46
+## 最大壓扁幅度（乘在 1.0 上）。
+const IMPACT_SQUASH_MAX: float = 0.34
 const DRAG_SAMPLE_AGE_MS: int = 110
 const SHADOW_H_REF: float = 360.0
 
@@ -335,14 +343,13 @@ func _process(delta: float) -> void:
 	_bounce_t += delta
 	_bounce_strength = lerpf(_bounce_strength, 0.0, delta * 6.0)
 
-	# 撞擊形變：阻尼彈簧（彈一下、回彈、過衝一點點再停）。
-	# 這一段刻意獨立於物理，物理算碰撞、這裡只負責「看起來軟」。
-	if _impact_s > 0.0005 or absf(_impact_v) > 0.0005:
-		_impact_v += (-IMPACT_SPRING * _impact_s - IMPACT_DAMP * _impact_v) * delta
-		_impact_s += _impact_v * delta
-		if _impact_s <= 0.0 and absf(_impact_v) < 0.02:
-			_impact_s = 0.0
-			_impact_v = 0.0
+	# 撞擊形變：只推進「動畫時鐘」，形變量由 _impact_amt() 依時間算，
+	# 物理算碰撞、這裡只負責「看起來軟」。
+	if _impact_t >= 0.0:
+		_impact_t += delta
+		if _impact_t >= IMPACT_DUR:
+			_impact_t = -1.0
+			_impact_amp = 0.0
 
 	_next_blink -= delta
 	if _next_blink <= 0.0:
@@ -762,7 +769,7 @@ func _on_wall_hit(impact: float, at: Vector2) -> void:
 	_wall_count += 1
 	_hit_flash = 1.0
 	# 撞牆形變：以「水平被壓」發動彈簧，強度吃撞擊速度。
-	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_s 疊加，才會有回彈過衝。
+	# 這裡只丟強度，實際胖瘦由 _draw 依 _impact_amt() 疊加，才會有回彈過衝。
 	_kick_impact(1.0, Vector2(signf(_vx), 0.0), clampf(impact / 2200.0 + 0.16, 0.0, 1.0))
 	# 舊的定格壓扁一併取消，全部交給彈簧，否則一次撞擊會被扁兩次。
 	_deform_scale = Vector2.ONE
@@ -787,11 +794,31 @@ func _kick_impact(flat: float, push_dir: Vector2, strength: float = -1.0) -> voi
 	if s < 0.0:
 		## 未指定就用這次碰撞的速度量：慢碰只扁一點點，快撞整顆扁掉。
 		s = clampf(Vector2(_vx, _vy).length() / 1400.0 + 0.18, 0.18, 1.0)
-	_impact_s = maxf(_impact_s, clampf(s, 0.0, 1.0))
-	_impact_v = 0.0
+	s = clampf(s, 0.0, 1.0)
+	## 還在「壓進去」階段、且這次沒更兇 → 不重啟，避免連撞把動畫切碎。
+	if _impact_t >= 0.0 and _impact_t < IMPACT_IN and s <= _impact_amt():
+		return
+	_impact_amp = s
+	_impact_t = 0.0
 	_impact_flat = clampf(flat, 0.0, 1.0)
 	if absf(push_dir.x) > 0.01:
 		_impact_axis = Vector2(signf(push_dir.x), 0.0)
+
+
+## 撞擊動畫的形變量（-0.4 .. 1.0 乘上強度）：
+## 前 IMPACT_IN 秒平滑壓進去（smoothstep，頭尾速度都 0 → 不會「啪」一聲跳格），
+## 之後用 exp 衰減的 cos 回彈，會過衝到負值（＝反過來拉長）再收乾。
+func _impact_amt() -> float:
+	if _impact_t < 0.0 or _impact_amp <= 0.0:
+		return 0.0
+	var amt: float
+	if _impact_t < IMPACT_IN:
+		var u := clampf(_impact_t / IMPACT_IN, 0.0, 1.0)
+		amt = u * u * (3.0 - 2.0 * u)
+	else:
+		var v := _impact_t - IMPACT_IN
+		amt = exp(-IMPACT_DECAY * v) * cos(IMPACT_FREQ * v)
+	return amt * _impact_amp
 
 
 func _spawn_impact_ring(at: Vector2, col: Color, ring_r: float) -> void:
@@ -1064,8 +1091,8 @@ func _end_air() -> void:
 	_ground = Vector2.ZERO
 	_deform_offset = Vector2.ZERO
 	_deform_scale = Vector2.ONE
-	_impact_s = 0.0
-	_impact_v = 0.0
+	_impact_t = -1.0
+	_impact_amp = 0.0
 
 
 ## ===== 甩出投擲 API（page 呼叫）=====
@@ -1650,11 +1677,12 @@ func _draw() -> void:
 		# 依比例放大形變幅度（不動位移，只放大胖瘦），自主動作才讀得出來。
 		squash *= 1.0 + (_deform_scale.x - 1.0) * DEFORM_GAIN
 		stretch *= 1.0 + (_deform_scale.y - 1.0) * DEFORM_GAIN
-	# 撞擊形變（彈簧）：flat=1 水平被壓 → 變胖變矮；flat=0 垂直被壓 → 變扁變寬。
-	# 用同一支 _impact_s，所以「先扁→回彈→微過衝」是同一段動畫，不會兩套打架。
+	# 撞擊形變：flat=1 水平被壓 → 變圓變矮；flat=0 垂直被壓 → 變扁變寬。
+	# 形變量來自 _impact_amt()（一段有腳本的壓進→回彈→過衝），不是單幀定格。
 	var impact_vscale := 1.0
-	if _impact_s > 0.0:
-		var k := clampf(_impact_s, -0.35, 1.0) * IMPACT_SQUASH_MAX
+	var imp := _impact_amt()
+	if absf(imp) > 0.0005:
+		var k := clampf(imp, -0.4, 1.0) * IMPACT_SQUASH_MAX
 		var hk := k * _impact_flat
 		var vk := k * (1.0 - _impact_flat)
 		# 體積守恆（owner 2026-12-29 參考圖）：壓哪邊、另一邊就等量鼓出來。
@@ -1670,9 +1698,9 @@ func _draw() -> void:
 	# 被推離撞擊面：整個身體沿法向往內彈一小段（參考圖撞到牆會「插進去再彈出」）。
 	var impact_nudge := Vector2.ZERO
 	var impact_drop := 0.0
-	if _impact_s > 0.0:
+	if absf(imp) > 0.0005:
 		if _impact_flat > 0.5:
-			impact_nudge = _impact_axis * _impact_s * radius * 0.10
+			impact_nudge = _impact_axis * imp * radius * 0.10
 		else:
 			# 垂直壓扁時把身體往下補回，底線貼住地面，不會「浮空再落下」。
 			impact_drop = radius * (1.0 - impact_vscale) * 0.92
