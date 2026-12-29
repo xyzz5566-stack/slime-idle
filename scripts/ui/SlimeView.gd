@@ -1710,6 +1710,8 @@ func set_looks(ids: Array) -> void:
 
 func _draw() -> void:
 	var size := get_size()
+	# 每幀重算觸手幾何（一張圖內 mesh 與接合橋接共用同一份）。
+	_tent_geom_key = ""
 
 	# ===== 2.5D 淺暖色舞台（對齊《史萊姆測試完成1》）=====
 	# 只畫在 SlimeView 自己的矩形內：淡暖底 + 細點陣 + 上下導引線，
@@ -2001,6 +2003,8 @@ func _fill_gradient(poly: PackedVector2Array, origin: Vector2, radius: float) ->
 ## 觸手膠囊（沿二次貝茲取樣、寬度線性收細），回傳單一封閉多邊形。
 ## width_k < 1 時沿同一條中線做內縮版本 —— 內芯與外管共用中心線，
 ## 才不會出現「芯偏心」的歪管。
+## ⚠️ 這是舊的「多邊形 → 三角化」路線，僅在 TENT_MESH_RENDER = false 時作為回退。
+## 正式路線見 _draw_tentacle_mesh()：固定拓撲 ArrayMesh，不再逐幀三角化輪廓。
 func _tentacle_capsule(origin: Vector2, radius: float, width_k: float = 1.0) -> PackedVector2Array:
 	var k := clampf(_tentacle_k, 0.0, 1.0)
 	var w := radius * 2.0
@@ -2175,12 +2179,32 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 		body_pts: PackedVector2Array) -> bool:
 	_ensure_body_tex()
 	var tex: Texture2D = _body_tex.get(_body_key, null) as Texture2D
-	# 0.01 的殘值會生出「厚度固定、長度趨近 0」的退化膠囊（左右兩排點幾乎重疊），
-	# 聯集／內縮外擴後容易得到自交多邊形，正是 triangulation failed 的來源。
-	# 動畫頭尾低於 0.06 一律當作沒有觸手，直接畫本體，避免底部殘留與誤連。
-	var has_tent := _tentacle_k > 0.06 and body_pts.size() >= 3
+	# 動畫頭尾低於 0.06 一律當作沒有觸手，避免底部殘留與誤連。
+	# 舊路線裡「厚度固定、長度趨近 0」的退化膠囊會在 merge/offset 後自交，
+	# 就是 "Invalid polygon data, triangulation failed" 的來源；
+	# 新路線（TENT_MESH_RENDER）完全不碰多邊形布林，該錯誤不可能再出現。
+	var has_tent := _tentacle_k > 0.06
 
 	if tex != null:
+		if TENT_MESH_RENDER:
+			# 新路線（第一／二階段）：本體貼圖照舊，觸手改固定拓撲 ArrayMesh。
+			# 完全不呼叫 merge_polygons / offset_polygon / triangulate_polygon，
+			# 因此不可能再產生 "Invalid polygon data, triangulation failed"。
+			# 身體底層漸層照舊只填「貼圖剪影」：它必須與貼圖同形，
+			# 否則會從半透明邊緣透出一圈多出來的影子。
+			var body_cover := _tex_cover_poly(origin, radius, squash, stretch)
+			_fill_gradient(body_cover, origin, radius)
+			if has_tent:
+				_draw_tentacle_mesh(origin, radius)
+			var mx_w := radius * 2.0 * squash * (1024.0 / 759.0)
+			var mx_h := mx_w * (stretch / squash)
+			var mx_ground := origin.y + radius * 0.92 * stretch
+			var mx_dest := Rect2(Vector2(origin.x - mx_w * 0.5, mx_ground - mx_h * BODY_BOTTOM_FRAC),
+				Vector2(mx_w, mx_h))
+			draw_texture_rect(tex, mx_dest, false, Color(1, 1, 1, 1))
+			if has_tent:
+				_draw_tentacle_root_blend(origin, radius, squash, stretch)
+			return true
 		var cover := _tex_cover_poly(origin, radius, squash, stretch)
 		if has_tent:
 			var cap := _tentacle_capsule(origin, radius)
@@ -2222,8 +2246,11 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 		return true
 
 	# 多邊形路線（沒有貼圖時）：整塊 union 做 fillet 後填一次，無描邊。
+	# 觸手仍走固定拓撲網格，只是沒有本體貼圖可以蓋住根部。
+	if TENT_MESH_RENDER and has_tent:
+		_draw_tentacle_mesh(origin, radius)
 	var shape2 := body_pts
-	if has_tent:
+	if has_tent and not TENT_MESH_RENDER:
 		var cap2 := _tentacle_capsule(origin, radius)
 		if cap2.size() >= 3:
 			var merged2 := _largest_poly(Geometry2D.merge_polygons(body_pts, cap2))
@@ -2316,6 +2343,429 @@ func _draw_tentacle_rim(outline: PackedVector2Array, radius: float) -> void:
 ## 保留簽名為空實作，避免外部／除錯流程呼叫時出錯。
 func _draw_tentacle(_origin: Vector2, _radius: float) -> void:
 	pass
+
+
+## ============================================================================
+## Hybrid Textured Tentacle（第一／二階段）
+## 固定拓撲 ArrayMesh + 貼圖條 → 不做任何逐幀輪廓三角化。
+## 幾何只有一條「左右兩排頂點」的帶狀網格，索引表在啟動時建一次、之後重用。
+## 末端圓潤由寬度剖面（半圓收尾）產生，不另外畫圈狀描邊。
+## ============================================================================
+## 總開關：false = 完全回到舊的多邊形路線（保留為可回退版本）。
+const TENT_MESH_RENDER: bool = true
+## 沿 Bézier 的取樣區段數（固定拓撲：每段 2 個三角形）。
+const TENT_SEGS: int = 24
+## 末端封口佔用的圈數（固定，屬於拓撲的一部分）。
+const TENT_CAP_SEGS: int = 6
+## 末端最小半寬（px）：不設 0，避免零面積三角形與退化法線。
+const TENT_TIP_MIN_HW: float = 0.45
+
+var _tent_mesh: ArrayMesh = null
+var _tent_index: PackedInt32Array = PackedInt32Array()
+## 上一幀的頂點／UV／材質：接合橋接要在本體貼圖之後重畫同一段。
+var _last_verts: PackedVector2Array = PackedVector2Array()
+var _last_uvs: PackedVector2Array = PackedVector2Array()
+var _last_tint: Color = Color(1, 1, 1, 1)
+var _last_tex: Texture2D = null
+var _tent_bridge_mesh: ArrayMesh = null
+## 同一幀內共用幾何（_draw_tentacle_mesh 與根部融合各要一次，只算一次）。
+var _tent_geom_cache: Dictionary = {}
+var _tent_geom_key: String = ""
+var _tent_strip_tex: Dictionary = {}
+## 第二階段驗證用：true 時改用「明確標示的測試材質」（UV 條帶），
+## 並把中線與每一圈取樣點畫出來，方便在瀏覽器上肉眼確認 UV 方向、
+## 伸縮、彎曲與末端封口。正式素材到位後保持 false。
+var tentacle_debug: bool = false
+## 同上，但只換測試材質、不畫除錯線：可切換比較「測試材質 / 正式素材」。
+var tentacle_test_material: bool = false
+
+
+## 第二階段驗證入口：在瀏覽器 console 或除錯面板呼叫即可切換
+## （測試材質、除錯線），不用改程式重編。
+func set_tentacle_debug(strip_marks: bool, test_material: bool = false) -> void:
+	tentacle_debug = strip_marks
+	tentacle_test_material = test_material or strip_marks
+	_tent_strip_tex.clear()
+	queue_redraw()
+
+
+## 觸手目前是否在畫（供除錯／驗收檢查）。
+func tentacle_visible_now() -> bool:
+	return TENT_MESH_RENDER and _tentacle_k > 0.06
+
+
+## 幾何：回傳 {ok, root, tip, mid, center:Array[Vector2], tan:Array[Vector2],
+## hw:Array[float]}。全部數值都先過 is_finite 檢查，任何一個壞掉就整條不畫。
+func _tent_geom(origin: Vector2, radius: float) -> Dictionary:
+	var cache_key := "%s|%s|%s|%s|%s|%s|%s|%s" % [origin.x, origin.y, radius,
+		_tentacle_k, _tentacle_aim, _tentacle_side, _tent_sx, _tent_sy]
+	if cache_key == _tent_geom_key:
+		return _tent_geom_cache
+	_tent_geom_key = cache_key
+	_tent_geom_cache = _tent_geom_uncached(origin, radius)
+	return _tent_geom_cache
+
+
+func _tent_geom_uncached(origin: Vector2, radius: float) -> Dictionary:
+	var k := clampf(_tentacle_k, 0.0, 1.0)
+	if k <= 0.06 or radius <= 1.0:
+		return {}
+	var w := radius * 2.0
+	var aim := _tentacle_aim - origin
+	if aim.length() < 1.0:
+		var s := 1.0 if _tentacle_side >= 0.0 else -1.0
+		aim = Vector2(s, 0.0) * w
+	var dir := aim.normalized()
+	var reach := clampf(aim.length(), 0.0, w * ARM_REACH) * k
+	if reach < 2.0:
+		return {}
+	var edge_dir := dir
+	var size_k := clampf(radius / TENTACLE_ROOT_REF_R, 0.0, 1.0)
+	var safe_k := lerpf(TENTACLE_ROOT_MIN_RATIO, TENTACLE_ROOT_MAX_RATIO, size_k)
+	var root_k := minf(minf(safe_k, TENTACLE_ROOT_K), TENTACLE_ROOT_MAX_RATIO)
+	var root := origin + Vector2(edge_dir.x * radius * root_k, edge_dir.y * radius * root_k * 0.72)
+	var tip := root + dir * reach
+	var mid := root.lerp(tip, 0.5) + Vector2(-dir.y, dir.x) * radius * 0.16 * k
+	var thick := radius * 0.115
+
+	var center: Array[Vector2] = []
+	var tans: Array[Vector2] = []
+	var hw: Array[float] = []
+	# --- 弧長表（128 段參數取樣，只算一次，不進網格）---
+	var probe := 128
+	var acc := PackedFloat32Array()
+	acc.append(0.0)
+	for i in range(1, probe + 1):
+		var u1 := float(i) / float(probe)
+		var u0 := float(i - 1) / float(probe)
+		acc.append(acc[i - 1] + _quad_bezier(root, mid, tip, u1).distance_to(_quad_bezier(root, mid, tip, u0)))
+	var arc_total: float = acc[probe]
+	if arc_total < 0.5:
+		return {}
+	# 末端封口保留固定圈數，封口是一個真正的半圓（半徑 = 末端半寬），
+	# 不再用「最後一段把寬度壓成 0」的做法 —— 那會變成尖針而不是圓頭。
+	var cap_r: float = thick
+	if cap_r > arc_total * 0.45:
+		cap_r = arc_total * 0.45
+	var body_len: float = maxf(arc_total - cap_r, arc_total * 0.35)
+	var body_segs: int = TENT_SEGS - TENT_CAP_SEGS
+	var body_end_u: float = 1.0
+	for i in range(probe + 1):
+		if acc[i] >= body_len:
+			# 線性內插回參數 u，避免階梯感。
+			var a0: float = acc[maxi(0, i - 1)]
+			var seg: float = maxf(0.0001, acc[i] - a0)
+			body_end_u = (float(i - 1) + (body_len - a0) / seg) / float(probe)
+			body_end_u = clampf(body_end_u, 0.0, 1.0)
+			break
+	var body_end := _quad_bezier(root, mid, tip, body_end_u)
+	var body_tan := ((mid - root) * (2.0 * (1.0 - body_end_u)) + (tip - mid) * (2.0 * body_end_u))
+	if body_tan.length() < 0.0001:
+		body_tan = dir
+	body_tan = body_tan.normalized()
+	for i in range(body_segs + 1):
+		var t := float(i) / float(body_segs)
+		var u := body_end_u * t
+		var p := _quad_bezier(root, mid, tip, u)
+		var d := (mid - root) * (2.0 * (1.0 - u)) + (tip - mid) * (2.0 * u)
+		if d.length() < 0.0001:
+			d = dir
+		d = d.normalized()
+		var base := lerpf(1.95, 1.0, clampf(u / 0.42, 0.0, 1.0))
+		# 可見段（離開身體後）維持等寬，否則 UV.y 被拉伸 → 描邊與高光比例失真。
+		var half := thick * base
+		if not (is_finite(p.x) and is_finite(p.y) and is_finite(half)):
+			return {}
+		center.append(p)
+		tans.append(d)
+		hw.append(half)
+	# 封口：theta 0 → 84°，位置沿切線前進 r·sin，半寬 r·cos（真正的半圓）。
+	for i in range(1, TENT_CAP_SEGS + 1):
+		var th := (PI * 0.5 * 0.94) * (float(i) / float(TENT_CAP_SEGS))
+		var p2 := body_end + body_tan * (cap_r * sin(th))
+		var half2: float = maxf(TENT_TIP_MIN_HW, cap_r * cos(th))
+		if not (is_finite(p2.x) and is_finite(p2.y) and is_finite(half2)):
+			return {}
+		center.append(p2)
+		tans.append(body_tan)
+		hw.append(half2)
+	# UV.x 用「弧長比例 0..1」：彎曲時貼圖不會被擠壓，封口段的 UV 也自然收束。
+	# 長度改變時貼圖密度會變，但幾何半寬固定（等寬），
+	# 所以描邊厚度與亮帶比例不會隨伸縮失真（規格 §09）。
+	var total := 0.0
+	var dist := PackedFloat32Array()
+	dist.append(0.0)
+	for i in range(1, center.size()):
+		total += center[i].distance_to(center[i - 1])
+		dist.append(total)
+	if total < 0.5:
+		return {}
+	var arc := PackedFloat32Array()
+	for d2 in dist:
+		arc.append(d2 / total)
+	return {"ok": true, "root": root, "tip": tip,
+		"center": center, "tan": tans, "hw": hw, "arc": arc}
+
+
+## 固定索引表：只在第一次建立，動畫期間重用（拓撲永不改變）。
+func _tent_mesh_index() -> PackedInt32Array:
+	if _tent_index.size() > 0:
+		return _tent_index
+	var idx := PackedInt32Array()
+	for i in range(TENT_SEGS):
+		var a := i * 2
+		# 左(i) 右(i) / 左(i+1) 右(i+1) → 兩個三角形，繞序一致不翻面。
+		idx.append(a)
+		idx.append(a + 1)
+		idx.append(a + 2)
+		idx.append(a + 1)
+		idx.append(a + 3)
+		idx.append(a + 2)
+	_tent_index = idx
+	return _tent_index
+
+
+## 根部融合（階段四）。正式融合素材存在時整張覆蓋本體（含根部）；
+## 尚未交付前，用「本體貼圖在接合口附近再疊一小片、沿圓弧淡出」的方式
+## 蓋掉根部被身體剪影切出來的硬邊與殘留描邊。
+## 兩種情況都不會旋轉本體、不會在接合處畫橫向描邊。
+func _draw_tentacle_root_blend(origin: Vector2, radius: float,
+		squash: float, stretch: float) -> void:
+	var key := _body_key
+	var root_path := "res://assets/body/body_tentacle_root_%s.png" % key
+	if not _tent_strip_tex.has("__root__" + key):
+		var t: Texture2D = null
+		if ResourceLoader.exists(root_path):
+			t = load(root_path) as Texture2D
+		_tent_strip_tex["__root__" + key] = t
+	var root_tex := _tent_strip_tex["__root__" + key] as Texture2D
+	var tex := _body_tex.get(key, null) as Texture2D
+	var src: Texture2D = root_tex if root_tex != null else tex
+	if src == null:
+		return
+	var canvas_w := radius * 2.0 * squash * (1024.0 / 759.0)
+	var canvas_h := canvas_w * (stretch / squash)
+	var ground_y := origin.y + radius * 0.92 * stretch
+	var dest := Rect2(Vector2(origin.x - canvas_w * 0.5, ground_y - canvas_h * BODY_BOTTOM_FRAC),
+		Vector2(canvas_w, canvas_h))
+	if root_tex != null:
+		# 正式素材本身就含整顆本體（不含五官），直接覆蓋即可完成融合。
+		draw_texture_rect(root_tex, dest, false, Color(1, 1, 1, 1))
+		return
+	# 佔位做法（無正式融合素材時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
+	# 在本體貼圖之後再畫一次。效果＝本體外描邊在觸手寬度內被中斷，
+	# 讀成一顆史萊姆長出觸手，而不是一根管子插在描邊外面。
+	# 正式融合素材到位後，上一段的 root_tex 分支會直接返回，這段不會執行。
+	_draw_tentacle_rim_bridge(origin, radius)
+
+
+## 接合橋接：找出中線穿出本體輪廓的一圈，把那一圈前後 3 段網格
+## （同一張觸手貼圖、同一組頂點）在本體貼圖之後再畫一次。
+## 只重畫極短一段，因此不會在身體上留下管狀陰影。
+func _draw_tentacle_rim_bridge(origin: Vector2, radius: float) -> void:
+	if _last_verts.is_empty() or _last_tex == null:
+		return
+	var n := int(_last_verts.size() / 2)
+	if n < 4:
+		return
+	var cross := -1
+	for i in range(n):
+		var mid := (_last_verts[i * 2] + _last_verts[i * 2 + 1]) * 0.5
+		if mid.distance_to(origin) > radius * 0.985:
+			cross = i
+			break
+	if cross < 1:
+		return
+	var from := maxi(0, cross - 1)
+	var to := mini(n - 1, cross + 3)
+	if to - from < 2:
+		return
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for i in range(from, to + 1):
+		verts.append(_last_verts[i * 2])
+		verts.append(_last_verts[i * 2 + 1])
+		uvs.append(_last_uvs[i * 2])
+		uvs.append(_last_uvs[i * 2 + 1])
+	for i in range(to - from):
+		var a := i * 2
+		idx.append(a)
+		idx.append(a + 1)
+		idx.append(a + 2)
+		idx.append(a + 1)
+		idx.append(a + 3)
+		idx.append(a + 2)
+	if idx.size() < 3:
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	if _tent_bridge_mesh == null:
+		_tent_bridge_mesh = ArrayMesh.new()
+	_tent_bridge_mesh.clear_surfaces()
+	_tent_bridge_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	draw_mesh(_tent_bridge_mesh, _last_tex, Transform2D.IDENTITY, _last_tint)
+
+
+## 觸手材質：正式素材存在就用它（依顏色 key 命名），否則用程序化佔位條帶。
+## 回傳 {tex: Texture2D, tint: Color}。tint = 白 → 貼圖本身已是該色。
+func _tent_material() -> Dictionary:
+	if tentacle_debug or tentacle_test_material:
+		return {"tex": _tent_test_texture(), "tint": Color(1, 1, 1, 1)}
+	var key := _body_key
+	var path := "res://assets/body/tentacle_strip_%s.png" % key
+	if not _tent_strip_tex.has(key):
+		var t: Texture2D = null
+		if ResourceLoader.exists(path):
+			t = load(path) as Texture2D
+		_tent_strip_tex[key] = t
+	var real := _tent_strip_tex[key] as Texture2D
+	var pal := _body_pal(_body_key)
+	if real != null:
+		# 單一 blue 素材 → 其他色用乘算調變（乘法保留高光／陰影／alpha）。
+		var base: Dictionary = BODY_PALETTE.get("blue", {})
+		var tint := Color(1, 1, 1, 1)
+		if not base.is_empty():
+			var cur := Color(pal["tent"])
+			var ref := Color(base["tent"])
+			tint = Color(
+				clampf(cur.r / maxf(0.02, ref.r), 0.0, 2.0),
+				clampf(cur.g / maxf(0.02, ref.g), 0.0, 2.0),
+				clampf(cur.b / maxf(0.02, ref.b), 0.0, 2.0), 1.0)
+		return {"tex": real, "tint": tint}
+	return {"tex": _tent_palette_strip(), "tint": Color(1, 1, 1, 1)}
+
+
+## 程序化佔位條帶（正式 PNG 到貨前）：依 V（橫向）做
+## 深框 → 亮帶 → 漸層主色 → 深芯 → 對稱回來的剖面，
+## 再沿 U 疊一條極淡的高光斜帶（果凍感）。無文字、無背景、無地面陰影。
+func _tent_palette_strip() -> Texture2D:
+	var key := _body_key
+	var cache_key := "__pal__" + key
+	if _tent_strip_tex.has(cache_key):
+		return _tent_strip_tex[cache_key] as Texture2D
+	var pal := _body_pal(key)
+	var c_rim := Color(pal["rim"])
+	var c_band := Color(pal["band"])
+	var c_main := Color(pal["main"])
+	var c_core := Color(pal["core"])
+	var w := 64
+	var h := 48
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var v := float(y) / float(h - 1)
+		var e := absf(v - 0.5) * 2.0     # 0 = 中線、1 = 左右邊緣
+		var col: Color
+		if e > 0.94:
+			col = c_rim
+		elif e > 0.78:
+			col = c_band.lerp(c_rim, clampf((e - 0.78) / 0.16, 0.0, 1.0) * 0.55)
+		elif e > 0.44:
+			col = c_main.lerp(c_band, clampf((0.78 - e) / 0.34, 0.0, 1.0) * 0.55)
+		else:
+			col = c_core.lerp(c_main, clampf(e / 0.44, 0.0, 1.0))
+		for x in range(w):
+			var u := float(x) / float(w - 1)
+			var c := col
+			# 果凍高光：貼著亮帶的那一圈，沿長度微微斜走，末端收掉。
+			var hl_v := 0.20 + 0.05 * sin(u * 5.0)
+			var dv := absf(v - hl_v)
+			if dv < 0.055:
+				c = c.lerp(Color(1, 1, 1, 1), (1.0 - dv / 0.055) * 0.45)
+			img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_tent_strip_tex[cache_key] = tex
+	return tex
+
+
+## 第二階段測試材質：白底 + 沿 U 的彩色刻度 + 沿 V 的深核心/亮邊，
+## 讓「UV.x = 長度、UV.y = 橫向」可以用肉眼驗證。
+func _tent_test_texture() -> Texture2D:
+	if _tent_strip_tex.has("__test__"):
+		return _tent_strip_tex["__test__"] as Texture2D
+	var w := 64
+	var h := 32
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var v := float(y) / float(h - 1)
+		for x in range(w):
+			var u := float(x) / float(w - 1)
+			# 橫向剖面：中央深芯 → 兩側亮帶 → 最外緣深框（測試用純色，不代表正式配色）。
+			var edge := absf(v - 0.5) * 2.0
+			var col := Color(0.30, 0.85, 1.00)
+			if edge > 0.86:
+				col = Color(0.05, 0.20, 0.42)
+			elif edge < 0.34:
+				col = Color(0.05, 0.55, 0.85)
+			# 沿 U 的 8 段刻度：顏色交錯 + 每段末端白線，拉伸時肉眼可量測變形。
+			var band := int(u * 8.0)
+			if band % 2 == 1:
+				col = col.lerp(Color(1, 1, 1), 0.25)
+			if fmod(u * 8.0, 1.0) < 0.06:
+				col = Color(1, 1, 1)
+			img.set_pixel(x, y, col)
+	var tex := ImageTexture.create_from_image(img)
+	_tent_strip_tex["__test__"] = tex
+	return tex
+
+
+## 主繪製：更新頂點 → 固定索引 → draw_mesh（在 body 貼圖之前呼叫，
+## 所以根部會自然被本體貼圖蓋住，接合處不會出現第二層描邊）。
+func _draw_tentacle_mesh(origin: Vector2, radius: float) -> void:
+	var g := _tent_geom(origin, radius)
+	if g.is_empty():
+		# 完全收回：不提交任何幾何，也不留上一幀的接合橋接資料。
+		_last_verts = PackedVector2Array()
+		_last_uvs = PackedVector2Array()
+		return
+	var center: Array[Vector2] = g["center"]
+	var tans: Array[Vector2] = g["tan"]
+	var hw: Array[float] = g["hw"]
+	var arc: PackedFloat32Array = g["arc"]
+	var n := center.size()
+	if n < 2:
+		return
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var mat := _tent_material()
+	var tint: Color = mat["tint"]
+	for i in range(n):
+		var u := arc[i]
+		var p := center[i]
+		var d := tans[i]
+		var nx := Vector2(-d.y, d.x)
+		var half := hw[i]
+		verts.append(p + nx * half)
+		verts.append(p - nx * half)
+		# UV.x = 長度方向、UV.y = 橫向（0 = 左緣、1 = 右緣）。
+		uvs.append(Vector2(u, 0.0))
+		uvs.append(Vector2(u, 1.0))
+	_last_verts = verts
+	_last_uvs = uvs
+	_last_tint = tint
+	_last_tex = mat["tex"] as Texture2D
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = _tent_mesh_index()
+	if _tent_mesh == null:
+		_tent_mesh = ArrayMesh.new()
+	_tent_mesh.clear_surfaces()
+	_tent_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# 變色走 draw_mesh 的 modulate：乘算只改變色相，貼圖烤好的高光／陰影／alpha 全部保留。
+	draw_mesh(_tent_mesh, _last_tex, Transform2D.IDENTITY, tint)
+	if tentacle_debug:
+		for i in range(n - 1):
+			draw_line(center[i], center[i + 1], Color(1.0, 0.2, 0.4, 0.9), 1.0, true)
+		for i in range(n):
+			var d := tans[i]
+			var nx := Vector2(-d.y, d.x)
+			draw_line(center[i] - nx * hw[i], center[i] + nx * hw[i],
+				Color(1.0, 1.0, 0.2, 0.35), 1.0, true)
 
 
 ## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
