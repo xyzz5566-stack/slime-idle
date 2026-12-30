@@ -47,6 +47,10 @@ var spawn_interval: float = 0.65
 # --- 次數池（唯一節流）------------------------------------------------------
 var spear_max: int = 20
 var net_max: int = 8
+## 每升 1 級增加的上限（Lv1 就是 spear_max / net_max 本身）。
+## 只加上限、不改回充速率：每支／每張的回復間隔維持改動前的水準。
+var spear_max_per_level: int = 2
+var net_max_per_level: int = 1
 var spear_refill_hours: float = 1.5
 var net_refill_hours: float = 8.0
 
@@ -247,6 +251,8 @@ func _load_config() -> void:
 	spawn_interval = maxf(0.05, _num(p, "spawn_interval", spawn_interval))
 	spear_max = maxi(1, int(_num(p, "spear_max", float(spear_max))))
 	net_max = maxi(1, int(_num(p, "net_max", float(net_max))))
+	spear_max_per_level = maxi(0, int(_num(p, "spear_max_per_level", float(spear_max_per_level))))
+	net_max_per_level = maxi(0, int(_num(p, "net_max_per_level", float(net_max_per_level))))
 	spear_refill_hours = maxf(0.1, _num(p, "spear_refill_hours", spear_refill_hours))
 	net_refill_hours = maxf(0.1, _num(p, "net_refill_hours", net_refill_hours))
 
@@ -599,6 +605,11 @@ func buy_item(id: String) -> Dictionary:
 	elif kind == "net_max":
 		net_count = minf(float(get_net_max()), net_count + float(get_item_def(id).get("value", 0.0)))
 		nets_changed.emit(int(floor(net_count)), get_net_max())
+	elif kind == "spear_radius" or kind == "spear_speed":
+		# 半徑／速度類道具買完要重畫瞄準圈與更新訊號，否則 UI 還顯示舊數值。
+		spear_changed.emit(spear_level, get_spear_radius(), get_spear_speed())
+	elif kind == "net_radius":
+		net_changed.emit(net_level, get_net_radius())
 	if _gm != null:
 		_gm.call("mark_dirty")
 	item_changed.emit(id, int(item_owned[id]))
@@ -610,7 +621,8 @@ func buy_item(id: String) -> Dictionary:
 # ============================================================================
 
 func get_spear_max() -> int:
-	return spear_max + int(round(get_item_bonus("spear_max")))
+	return spear_max + spear_max_per_level * maxi(0, spear_level - 1) \
+		+ int(round(get_item_bonus("spear_max")))
 
 
 # ---------------------------------------------------------------------------
@@ -689,7 +701,8 @@ func buy_refill() -> Dictionary:
 
 
 func get_net_max() -> int:
-	return net_max + int(round(get_item_bonus("net_max")))
+	return net_max + net_max_per_level * maxi(0, net_level - 1) \
+		+ int(round(get_item_bonus("net_max")))
 
 
 # ---------------------------------------------------------------------------
@@ -775,11 +788,16 @@ func get_net_ratio() -> float:
 
 
 func _spear_per_second() -> float:
-	return float(get_spear_max()) / (spear_refill_hours * 3600.0)
+	# 回充速率沿用改動前的算法：只算「Lv1 基準上限 + 永久道具加成」，不計等級上限成長。
+	# 這樣舊存檔（含已買備用魚叉的玩家）每支間隔與改動前完全一致，
+	# 新增的「每級 +2 支」只是多存幾支，不會順便加快回充（那等於偷改回復間隔）。
+	# 註：規格寫 5 分/支、20 分/張；現行 Lv1 是 4.5 分/支、40 分/張，已回報待 owner 確認，本次不改數值。
+	return float(spear_max + int(round(get_item_bonus("spear_max")))) / (spear_refill_hours * 3600.0)
 
 
 func _net_per_second() -> float:
-	return float(get_net_max()) / (net_refill_hours * 3600.0)
+	# 同上：12 張 / 8 小時 = 40 分/張，不隨等級或道具變動回充速度。
+	return float(net_max + int(round(get_item_bonus("net_max")))) / (net_refill_hours * 3600.0)
 
 
 func seconds_to_spear_full() -> int:
@@ -1594,6 +1612,12 @@ func get_spear_radius() -> float:
 		+ get_item_bonus("spear_radius")
 
 
+## 魚叉實際飛行速度：只作用在 fire_spear 的投射物 speed。
+## 不影響 FIRE_COOLDOWN、回收間隔或其他速度參數。
+func get_spear_speed() -> float:
+	return spear_travel_speed * (1.0 + get_item_bonus("spear_speed"))
+
+
 ## 魚叉本體長度（像素）：碰撞與繪圖共用同一條線段。
 func get_spear_length() -> float:
 	return 46.0 + 2.5 * float(maxi(0, spear_level - 1))
@@ -1671,7 +1695,7 @@ func fire_spear(from_pos: Vector2, target_pos: Vector2) -> Dictionary:
 		"id": _next_id,
 		"pos": from_pos,
 		"dir": dir,
-		"speed": spear_travel_speed,
+		"speed": get_spear_speed(),
 		"traveled": 0.0,
 		"max_dist": max_dist,
 		"radius": get_spear_radius(),
@@ -2086,7 +2110,7 @@ func upgrade_spear() -> Dictionary:
 			return {"ok": false, "reason": "資源不足"}
 	spear_level += 1
 	_gm.call("mark_dirty")
-	spear_changed.emit(spear_level, get_spear_radius(), spear_travel_speed)
+	spear_changed.emit(spear_level, get_spear_radius(), get_spear_speed())
 	return {"ok": true, "level": spear_level}
 
 
@@ -2345,7 +2369,7 @@ func _restore_from_save() -> void:
 
 	spears_changed.emit(get_spear_count(), get_spear_max())
 	nets_changed.emit(get_net_count(), get_net_max())
-	spear_changed.emit(spear_level, get_spear_radius(), spear_travel_speed)
+	spear_changed.emit(spear_level, get_spear_radius(), get_spear_speed())
 	net_changed.emit(net_level, get_net_radius())
 
 

@@ -1,10 +1,12 @@
 {
   "_comment": "漁港 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是次數池上限；refill_hours 是從 0 回滿所需小時。魚叉 20 支、1.5 小時回滿（每 4.5 分 1 支）；魚網 12 張、8 小時回滿。",
+    "_comment": "spear_max/net_max 是 Lv1 的次數池上限；spear_max_per_level / net_max_per_level 是每升 1 級增加的上限（魚叉 +2/級 → Lv12 42 支；漁網 +1/級 → Lv8 19 張）。refill_hours 是從 0 回滿所需小時（Lv1 基準）：魚叉 20 支、1.5 小時回滿（每 4.5 分 1 支）；魚網 12 張、8 小時回滿。",
     "spear_max": 20,
+    "spear_max_per_level": 2,
     "spear_refill_hours": 1.5,
     "net_max": 12,
+    "net_max_per_level": 1,
     "net_refill_hours": 8,
     "max_alive": 9,
     "spawn_interval": 0.65,
@@ -444,12 +446,12 @@
     }
   },
   "spear": {
-    "_comment": "魚叉：從槍口飛出去，碰到第一隻魚就結算。升級只改子彈大小（命中半徑），不改速度 —— 這是 v2 的指定玩法。",
+    "_comment": "魚叉：從槍口飛出去，碰到第一隻魚就結算。升級只改子彈大小（命中半徑），不改速度 —— 這是 v2 的指定玩法。命中半徑 Lv1 26 → Lv12 60（每級 +34/11 px，線性），寬鉤再 +22 → 滿配 82。",
     "base_level": 1,
     "max_level": 12,
     "travel_speed": 620.0,
     "base_hit_radius": 26.0,
-    "radius_per_level": 7.0,
+    "radius_per_level": 3.090909090909091,
     "base_upgrade_cost": {
       "ore": 40
     },
@@ -465,7 +467,7 @@
     "_names_comment": "依等級區間給名字（每 2 級換一把）。純顯示用，不影響數值。"
   },
   "net": {
-    "_comment": "撒網：網子（小碰撞圈）飛出去，碰到魚就以牠為圓心炸開、半徑內全抓。沒碰到就在落點張網。升級只改張網半徑。",
+    "_comment": "撒網：網子（小碰撞圈）飛出去，碰到魚就以牠為圓心炸開、半徑內全抓。沒碰到就在落點張網。升級只改張網半徑。張網半徑 Lv1 130 → Lv8 256（每級 +18），廣口網再 +120 → 滿配 376。",
     "base_level": 1,
     "max_level": 8,
     "travel_speed": 420.0,
@@ -528,37 +530,48 @@
     ]
   },
   "items": {
-    "_comment": "一次性永久升級：買一次就永久生效，不再疊層。改用金幣購買。",
-    "currency": "gold",
+    "_comment": "一次性永久升級：買一次就永久生效，不再疊層。統一用愛心幣購買（總價 1600）。",
+    "currency": "heart_coins",
     "one_time": true,
     "list": [
       {
         "id": "wide_hook",
         "name": "寬鉤",
-        "desc": "魚叉命中半徑永久 +40 px",
-        "price": 3000,
+        "desc": "魚叉命中半徑永久 +22 px",
+        "price": 150,
         "max_stack": 1,
         "effect": {
           "kind": "spear_radius",
-          "value": 40
+          "value": 22
         }
       },
       {
         "id": "wide_net",
         "name": "廣口網",
-        "desc": "撒網半徑永久 +100 px",
-        "price": 5000,
+        "desc": "撒網半徑永久 +120 px",
+        "price": 250,
         "max_stack": 1,
         "effect": {
           "kind": "net_radius",
-          "value": 100
+          "value": 120
+        }
+      },
+      {
+        "id": "spear_speed",
+        "name": "魚叉加速",
+        "desc": "魚叉飛行速度永久 +15%",
+        "price": 300,
+        "max_stack": 1,
+        "effect": {
+          "kind": "spear_speed",
+          "value": 0.15
         }
       },
       {
         "id": "spare_spear",
         "name": "備用魚叉",
         "desc": "魚叉上限永久 +32 支",
-        "price": 8000,
+        "price": 400,
         "max_stack": 1,
         "effect": {
           "kind": "spear_max",
@@ -569,7 +582,7 @@
         "id": "spare_net",
         "name": "備用漁網",
         "desc": "漁網上限永久 +4 張",
-        "price": 12000,
+        "price": 500,
         "max_stack": 1,
         "effect": {
           "kind": "net_max",

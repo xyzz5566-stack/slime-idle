@@ -199,7 +199,7 @@ func _build_item_card() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	card.add_child(box)
-	box.add_child(UIStyle.title("道具（金幣・買一次永久生效）", 30, UIStyle.GOLD))
+	box.add_child(UIStyle.title("道具（愛心幣・買一次永久生效）", 30, UIStyle.GOLD))
 
 	_item_box = VBoxContainer.new()
 	_item_box.add_theme_constant_override("separation", 10)

@@ -921,12 +921,49 @@ func _test_fishing() -> void:
 		str(RefillShop.net_price_for(7)))
 	check("漁網金幣剩 3 次", RefillShop.net_gold_left(0) == 3, str(RefillShop.net_gold_left(0)))
 
-	# 道具改一次性永久升級 + 金幣價。
-	check("道具貨幣是金幣", str(fish.get("item_currency")) == "gold", str(fish.get("item_currency")))
-	for pair in [["wide_hook", 3000], ["wide_net", 5000], ["spare_spear", 8000], ["spare_net", 12000]]:
+	# 道具改一次性永久升級 + 愛心幣價（總價 1600）。
+	check("道具貨幣是愛心幣", str(fish.get("item_currency")) == "heart_coins", str(fish.get("item_currency")))
+	for pair in [["wide_hook", 150], ["wide_net", 250], ["spear_speed", 300],
+			["spare_spear", 400], ["spare_net", 500]]:
 		var def: Dictionary = fish.call("get_item_def", str(pair[0])) as Dictionary
-		check("%s 是金幣 %d" % [str(pair[0]), int(pair[1])],
+		check("%s 是愛心幣 %d" % [str(pair[0]), int(pair[1])],
 			int(def.get("price", 0)) == int(pair[1]) and int(def.get("max_stack", 0)) == 1, str(def))
+	# 數值方案 B：命中半徑 Lv1 26 / Lv12 60（+寬鉤 22 → 82）、張網 Lv1 130 / Lv8 256（+120 → 376）。
+	var keep_spear := int(fish.get("spear_level"))
+	var keep_net := int(fish.get("net_level"))
+	var keep_items: Dictionary = (fish.get("item_owned") as Dictionary).duplicate(true)
+	fish.set("spear_level", 1)
+	fish.set("net_level", 1)
+	check("魚叉命中半徑 Lv1 26", absf(float(fish.call("get_spear_radius")) - 26.0) < 0.01,
+		str(fish.call("get_spear_radius")))
+	check("張網半徑 Lv1 130", absf(float(fish.call("get_net_radius")) - 130.0) < 0.01,
+		str(fish.call("get_net_radius")))
+	check("魚叉上限 Lv1 20", int(fish.call("get_spear_max")) == 20, str(fish.call("get_spear_max")))
+	check("漁網上限 Lv1 12", int(fish.call("get_net_max")) == 12, str(fish.call("get_net_max")))
+	fish.set("spear_level", 12)
+	fish.set("net_level", 8)
+	check("魚叉命中半徑 Lv12 60", absf(float(fish.call("get_spear_radius")) - 60.0) < 0.01,
+		str(fish.call("get_spear_radius")))
+	check("張網半徑 Lv8 256", absf(float(fish.call("get_net_radius")) - 256.0) < 0.01,
+		str(fish.call("get_net_radius")))
+	check("魚叉上限 Lv12 42", int(fish.call("get_spear_max")) == 42, str(fish.call("get_spear_max")))
+	check("漁網上限 Lv8 19", int(fish.call("get_net_max")) == 19, str(fish.call("get_net_max")))
+	check("魚叉速度 620", absf(float(fish.call("get_spear_speed")) - 620.0) < 0.01,
+		str(fish.call("get_spear_speed")))
+	# 永久道具：買齊後 +22 / +120 / +15% / +32 / +4，且只算一次。
+	fish.set("item_owned", {"wide_hook": 1, "wide_net": 1, "spear_speed": 1,
+		"spare_spear": 1, "spare_net": 1})
+	check("滿配命中半徑 82", absf(float(fish.call("get_spear_radius")) - 82.0) < 0.01,
+		str(fish.call("get_spear_radius")))
+	check("滿配張網 376", absf(float(fish.call("get_net_radius")) - 376.0) < 0.01,
+		str(fish.call("get_net_radius")))
+	check("滿配魚叉速度 713", absf(float(fish.call("get_spear_speed")) - 713.0) < 0.01,
+		str(fish.call("get_spear_speed")))
+	check("滿配魚叉上限 74", int(fish.call("get_spear_max")) == 74, str(fish.call("get_spear_max")))
+	check("滿配漁網上限 23", int(fish.call("get_net_max")) == 23, str(fish.call("get_net_max")))
+	fish.set("item_owned", keep_items)
+	fish.set("spear_level", keep_spear)
+	fish.set("net_level", keep_net)
 	check("1.5 小時回滿魚叉",
 		absf(float(fish.call("_spear_per_second")) * 3600.0 * 1.5 - 20.0) < 0.01,
 		"%.4f/s" % float(fish.call("_spear_per_second")))
