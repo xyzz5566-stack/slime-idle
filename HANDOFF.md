@@ -9,8 +9,9 @@
 ## 最近已知狀態
 | 項目 | SHA／位置 | 狀態 |
 |---|---|---|
-| handoff/slimeidle HEAD | 02-D 為 d9ac580；02-D.1 為本輪文件 commit（見 git log） | TASK 02-D 購買浮窗＋02-D.1 文件；本輪僅文件，未建置 |
-| 功能索引 | handoff/slimeidle:PROJECT_MAP.md | 2026-12-30 建立，往後只增量更新 |
+| handoff/slimeidle HEAD | 程式 d9ac580（02-D）；文件 02-D.1 `93add75`、02-D.2 本輪（見 git log） | 02 系列暫停，未建置、未上線 |
+| 功能索引 | handoff/slimeidle:PROJECT_MAP.md | 2026-12-30 建立；往後只增量更新 |
+| 開發狀態 | **暫停後續功能開發**（Owner 2026-12-30） | 只做文件／Token 效率改善，等 Owner 重新指派 |
 | 正式原始碼 main | 796614ea594785bb9c38e31082120c7fc8534e34 | 2026-12-29 13:25 UTC Owner 授權後以 ff-only 推進（ed6118a→796614e） |
 | 正式 Web gh-pages | 1e2e95b10145981f953aa2e58416aacfbdcc4898 | 已部署 796614e 已驗收成品，未重新匯出 |
 | 最新已驗收候選原始碼 | 796614ea594785bb9c38e31082120c7fc8534e34 | Owner 實際試玩，無新問題回報 |
@@ -98,6 +99,15 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 ### 下一步
 - TASK 02-E：升級列與永久道具卡搬移至船塢（`scripts/ui/modules/fish/FishingPanel.gd`），
   捕魚頁只留池塘＋工具列＋浮窗；搬移後捕魚場景高度問題一併解決。需 Owner 指派後開工。
+- **目前狀態：功能開發暫停**（Owner 2026-12-30）。02-E 與待驗收三項（跨幣別扣款、部分購買成功、
+  觸控）皆不動，等 Owner 重新指派或安排實機驗收。
+
+### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善
+- `PROJECT_MAP.md`：新增 §0 文件索引（AGENTS／HANDOFF／PROJECT_MAP／PROGRESS／DESIGN_LOCK 各何時讀），
+  並標註開發暫停現況。
+- `AGENTS.md` §0C：第 2 條擴充為「先讀專案索引**及交接紀錄**」；新增第 5 條「範圍失控先回報、
+  不自行擴張」與第 6 條「不得為省 Token 省略必要正確性驗證」；條號順延為 1～12。
+- 本輪未修改遊戲程式、未建置、未推送正式分支。
 
 
 ## 每次交接必寫（更新上方現況欄位；保留重要歷史）
