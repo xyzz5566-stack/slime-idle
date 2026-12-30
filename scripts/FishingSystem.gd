@@ -83,6 +83,10 @@ var net_refill_bought: int = 0
 var net_refill_amount: int = 6
 const REFILL_AMOUNT: int = 10
 
+## 捕魚場底部無魚操作區（TASK 07-B）：佔場地高度 15%，留給發射台與工具列。
+## 用比例而不是固定像素：場地高度隨版面變動，邊界要跟著走。
+const FISH_BOTTOM_RATIO: float = 0.15
+
 # --- 特殊魚（閃光／幽靈魚）--------------------------------------------------
 # 行為差異：游得快、會週期性半透明隱身、不會游出畫面消失（要打到才會走）。
 var special_chance: float = 0.07
@@ -1259,6 +1263,8 @@ func _spawn_special() -> bool:
 	var from_left := _rng.randf() < 0.5
 	var y_norm := _rng.randf_range(0.10, 0.90)
 	var spawn_x := -40.0 if from_left else field_size.x + 40.0
+	# 底部無魚區（TASK 07-B）：特殊魚體型較大，出生點同樣不得越界。
+	y_norm = minf(y_norm, fish_y_norm_limit(float(base["size"]) * 1.15))
 	var name := str(special_names[_rng.randi_range(0, special_names.size() - 1)]) \
 		if not special_names.is_empty() else "閃光魚"
 	var fish := {
@@ -1442,6 +1448,9 @@ func _spawn_one() -> void:
 	var speed_scale := clampf(28.0 / maxf(size, 12.0), 0.9, 1.25)
 
 	var ability: Dictionary = (t.get("ability", {}) as Dictionary).duplicate(true)
+	# 底部無魚區（TASK 07-B）：出生點就要在界內，之後才不會一出生就踩線。
+	var bob_amp := clampf(_num(ability, "bob", 8.0), 0.0, 40.0)
+	y_norm = minf(y_norm, fish_y_norm_limit(size, bob_amp))
 	var fish := {
 		"id": _next_id,
 		"type_id": str(t["id"]),
@@ -1474,6 +1483,9 @@ func _move_fish(delta: float) -> void:
 	for fish: Dictionary in alive:
 		fish["x"] = float(fish["x"]) + float(fish["dir"]) * float(fish["speed"]) * delta
 		fish["phase"] = float(fish["phase"]) + delta * 1.6
+		# 底部無魚區（TASK 07-B）：每幀把超出界線的魚拉回界內，
+		# 場地尺寸改變或擺動造成越界時也一併修正。
+		_clamp_fish_y(fish)
 
 		var is_special := bool(fish.get("special", false))
 		if is_special:
@@ -1525,6 +1537,19 @@ func _move_fish(delta: float) -> void:
 	alive = out
 
 
+## 把魚的 y_norm 夾在「底部無魚區上緣」之內（含魚身與擺動）。
+## 只動 y，不改速度、方向、數量或稀有度。
+func _clamp_fish_y(fish: Dictionary) -> void:
+	var ab: Dictionary = fish.get("ability", {}) as Dictionary
+	var amp := clampf(_num(ab, "bob", 8.0), 0.0, 40.0)
+	var limit := fish_y_norm_limit(float(fish.get("size", 24.0)), amp)
+	var y := float(fish.get("y_norm", 0.5))
+	if y > limit:
+		fish["y_norm"] = limit
+	elif y < 0.02:
+		fish["y_norm"] = 0.02
+
+
 ## 特殊魚目前是否處於隱身（UI 畫半透明用）。
 func fish_is_ghost(fish: Dictionary) -> bool:
 	if bool(fish.get("special", false)):
@@ -1546,6 +1571,23 @@ func fish_position(fish: Dictionary) -> Vector2:
 	var amp := clampf(_num(ab, "bob", 8.0), 0.0, 40.0)
 	var bob := sin(float(fish["phase"])) * amp
 	return Vector2(float(fish["x"]), base_y + bob)
+
+
+## 底部無魚區上緣（像素）。發射台與工具列都在這條線以下。
+func fish_bottom_limit() -> float:
+	return field_size.y * (1.0 - FISH_BOTTOM_RATIO)
+
+
+## 某條魚允許的最大 y_norm：魚身（含上下擺動）不得越過底部無魚區。
+## 魚身垂直半徑取 size * 0.85（與 FishingField 的橢圓繪製一致），
+## 再加上擺動振幅，確保「魚身與尾巴」整條都在界內。
+func fish_y_norm_limit(size: float, amp: float = 8.0) -> float:
+	if field_size.y <= 1.0:
+		return 1.0 - FISH_BOTTOM_RATIO
+	var half_h := maxf(0.0, size) * 0.85
+	var bob := clampf(amp, 0.0, 40.0)
+	var limit_px := fish_bottom_limit() - half_h - bob
+	return clampf(limit_px / field_size.y, 0.02, 1.0 - FISH_BOTTOM_RATIO)
 
 
 ## 一條魚實際會拿幾分（體型 × 速度倍率）。
