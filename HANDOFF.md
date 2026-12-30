@@ -78,7 +78,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-E | ba4d923／b82dd73 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
 | 02-F | 043268c | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
 | 03-A | 5611960 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
-| 03-B | 本輪 | 黃金時間：第 7 次成功啟動 10 秒、成功重設、3 次失敗終止、素材 ×2、三顆事件訊號 | 已提交，未實機驗收 |
+| 03-B | d0be76f | 黃金時間：第 7 次成功啟動 10 秒、成功重設、3 次失敗終止、素材 ×2、三顆事件訊號 | 已提交，未實機驗收 |
+| 04-A | 本輪 | 連擊視覺：捕獲點水花＋短暫連擊數字，段位加強、上限封頂、不攔觸控 | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -160,6 +161,25 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
   失敗 1／2 次仍在窗口內且不重設；第 3 次立即結束並清空；自然逾時後需再累積 7 次才重新啟動；
   同 op_id 重複呼叫只結算一次。
 
+### TASK 04-A（2026-12-30）：捕魚連擊視覺回饋
+- `scripts/FishingSystem.gd`
+  - `combo_changed(combo, failures, pos)` 多帶一個位置：成功時是本發第一個捕獲點，失敗／歸零／閒置逾時一律 `Vector2.ZERO`。
+  - `_resolve_catch()` 只記錄**本發第一個**捕獲位置（`_combo_hit_pos`／`_combo_hit_valid`），在 `_resolve_combo_op` 開頭取出並清掉，因此一網多魚仍只有一個位置。
+  - 核心規則（連擊數、黃金時間、倍率）完全沒動，只是多帶參數。
+- `scripts/ui/modules/fish/FishingField.gd`
+  - 新增 `_splashes`／`_combo_pops` 兩個自繪陣列與 `add_combo_splash()`／`add_combo_pop()` 入口，
+    在 `_process()` 推進生命週期、`_draw()` 以 `_draw_splashes()`／`_draw_combo_pops()` 繪製。
+  - **不用粒子節點**：池塘本身是單一自繪 Control（`MOUSE_FILTER_STOP`），新增節點會多一層佈局與觸控風險；
+    自繪的水花只畫圓弧與水滴，沒有隨機數、沒有位移、不會攔截點擊。
+  - 段位 `_combo_tier()`：1～2 連只有一圈水花；3～4、5～6、7＋ 依序增加外擴半徑、線寬、亮度與水滴數。
+  - 上限：`SPLASH_MAX=10`、`COMBO_POP_MAX=4`，超過就 `remove_at(0)` 丟最舊的，不會累積。
+  - 連擊數字只活 0.7 秒上浮淡出，2 連以下不跳數字（避免每發都閃「連擊 1」）。
+- `scripts/ui/modules/fish/page.gd`：連接 `combo_changed`，`combo > 0` 且位置非零才播；
+  失敗、連擊歸零、閒置逾時都不播任何特效（沒有懲罰動畫）。
+- 靜態驗證（Python 複刻發射與上限規則）：單魚＝1 次、撒網 5 條＝仍 1 次且位置取第一條、
+  失敗不帶位置、40 連後 splash/pop 停在 10／4、三連敗歸零且不帶位置、同 op_id 重複訊號只結算一次、
+  段位映射 [0,0,1,2,3,3]。三檔括號平衡 0、無混用空白縮排、無亂碼。
+
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
   從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
@@ -169,7 +189,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 
 ### 下一步
 - TASK 04 起：黃金時間的視覺／音效／計時顯示（本輪只留 `golden_started`／`golden_refreshed`／`golden_ended`）。
-- 將 02-C／02-D／02-E／02-F／03-A／03-B 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- TASK 04-B 起：黃金時間的視覺／音效／計時顯示（本輪只做連擊視覺）。
+- 將 02-C／02-D／02-E／02-F／03-A／03-B／04-A 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
 - 02-D 三項待驗收事項、02-E 船塢版面、02-F 設定內「捕魚教學」串接與捕魚頁滿版高度一起確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善

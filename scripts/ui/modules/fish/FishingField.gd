@@ -26,6 +26,17 @@ var _pops: Array[Dictionary] = []
 var _ripples: Array[Dictionary] = []
 ## 最近的網子張開動畫：{pos, radius, life}
 var _nets: Array[Dictionary] = []
+## 連擊水花（TASK 04-A）：{pos, life, strength}
+## 用自繪陣列而不是粒子節點——粒子上限、生命週期、不攔截觸控都由這裡控制。
+var _splashes: Array[Dictionary] = []
+## 連擊數字：{pos, combo, life, strength}，只活 COMBO_POP_LEN 秒後自動消失。
+var _combo_pops: Array[Dictionary] = []
+
+## 硬上限：畫面再亂也不會累積（超過就丟最舊的）。
+const SPLASH_MAX: int = 10
+const COMBO_POP_MAX: int = 4
+const SPLASH_LEN: float = 0.45
+const COMBO_POP_LEN: float = 0.7
 ## 槍口位置（底部中央）
 var _muzzle: Vector2 = Vector2.ZERO
 var _aim: Vector2 = Vector2(-999, -999)
@@ -100,6 +111,20 @@ func _process(delta: float) -> void:
 		if float(n["life"]) < 0.55:
 			nets.append(n)
 	_nets = nets
+
+	var splashes: Array[Dictionary] = []
+	for sp: Dictionary in _splashes:
+		sp["life"] = float(sp["life"]) + delta
+		if float(sp["life"]) < SPLASH_LEN:
+			splashes.append(sp)
+	_splashes = splashes
+
+	var cpops: Array[Dictionary] = []
+	for cp: Dictionary in _combo_pops:
+		cp["life"] = float(cp["life"]) + delta
+		if float(cp["life"]) < COMBO_POP_LEN:
+			cpops.append(cp)
+	_combo_pops = cpops
 
 	queue_redraw()
 
@@ -210,6 +235,32 @@ func add_ripple(pos: Vector2) -> void:
 	_ripples.append({"pos": pos, "life": 0.0})
 
 
+## 連擊回饋（TASK 04-A）：捕獲位置打一圈水花，連擊越高水花越大越多。
+## 由頁面在 combo_changed 時呼叫，一次有效操作只會呼叫一次（多魚也只一次）。
+func add_combo_splash(pos: Vector2, combo: int) -> void:
+	_splashes.append({"pos": pos, "life": 0.0, "strength": combo})
+	while _splashes.size() > SPLASH_MAX:
+		_splashes.remove_at(0)
+
+
+## 連擊數字：短暫出現、上浮淡出，結束就從陣列移除（不設常駐計數器）。
+func add_combo_pop(pos: Vector2, combo: int) -> void:
+	_combo_pops.append({"pos": pos, "combo": combo, "life": 0.0, "strength": combo})
+	while _combo_pops.size() > COMBO_POP_MAX:
+		_combo_pops.remove_at(0)
+
+
+## 連擊段位：0=1～2 連（只有水花）、1=3～4、2=5～6、3=7 以上（黃金時間門檻）。
+func _combo_tier(combo: int) -> int:
+	if combo >= 7:
+		return 3
+	if combo >= 5:
+		return 2
+	if combo >= 3:
+		return 1
+	return 0
+
+
 ## 外部（拖曳撒網）指定目前瞄準點：直接畫準心與張網半徑。
 ## local 用池塘本地座標；超出池塘就清掉，避免預覽框黏在畫面邊界。
 func preview_aim(local: Vector2) -> bool:
@@ -261,7 +312,9 @@ func _draw() -> void:
 	_draw_projectiles()
 	_draw_nets()
 	_draw_ripples()
+	_draw_splashes()
 	_draw_pops()
+	_draw_combo_pops()
 	_draw_aim()
 	_draw_gun()
 	_draw_mercy_cutscene()
@@ -427,6 +480,54 @@ func _draw_ripples() -> void:
 	for r: Dictionary in _ripples:
 		var t := float(r["life"]) / 0.9
 		draw_arc(r["pos"], 8.0 + t * 34.0, 0.0, TAU, 24, Color(1, 1, 1, (1.0 - t) * 0.22), 2.0)
+
+
+## 水花：一圈外擴的圓弧＋（3 連以上）幾道向外濺的水滴。
+## 全部用 draw_arc／draw_circle 現場畫，沒有粒子節點也沒有隨機數，畫面不會漂移。
+func _draw_splashes() -> void:
+	for sp: Dictionary in _splashes:
+		var t := float(sp["life"]) / SPLASH_LEN
+		var tier := _combo_tier(int(sp["strength"]))
+		var pos: Vector2 = sp["pos"]
+		var fade := 1.0 - t
+		var radius := 10.0 + t * (20.0 + float(tier) * 6.0)
+		draw_arc(pos, radius, 0.0, TAU, 20,
+			Color(0.85, 0.97, 1.0, fade * (0.22 + float(tier) * 0.1)), 1.5 + float(tier) * 0.6)
+		# 第二圈內縮的水波，讓「有打到東西」的體感更明確。
+		draw_arc(pos, radius * 0.55, 0.0, TAU, 16,
+			Color(1, 1, 1, fade * (0.16 + float(tier) * 0.08)), 1.2)
+		if tier <= 0:
+			continue
+		var drips := 4 if tier == 1 else 8
+		var spread := 16.0 + t * (14.0 + float(tier) * 5.0)
+		for i in drips:
+			var ang := TAU * float(i) / float(drips) - PI * 0.5
+			var p := pos + Vector2(cos(ang), sin(ang)) * spread
+			draw_circle(p, 1.6 + float(tier) * 0.5,
+				Color(0.9, 0.99, 1.0, fade * (0.35 + float(tier) * 0.12)))
+
+
+## 連擊數字：上浮＋淡出。2 連以下不跳數字（只留水花），避免每發都閃一個 1。
+func _draw_combo_pops() -> void:
+	var font := UIStyle.get_bold_font()
+	for cp: Dictionary in _combo_pops:
+		var combo := int(cp["combo"])
+		if combo < 2:
+			continue
+		var tier := _combo_tier(combo)
+		var t := float(cp["life"]) / COMBO_POP_LEN
+		var fade := 1.0 - t
+		var pos: Vector2 = cp["pos"]
+		var base := Color(1.0, 0.93, 0.62) if tier < 3 else Color(1.0, 0.82, 0.35)
+		var text := "連擊 %d" % combo
+		var fs := 26 + tier * 4
+		var rise := 34.0 + t * 40.0
+		var at := pos + Vector2(-float(text.length()) * float(fs) * 0.18, -rise)
+		# 描邊：池塘底色偏暗，純色字會糊掉。
+		draw_string(font, at + Vector2(1.5, 1.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+			Color(0, 0, 0, fade * 0.45))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+			Color(base.r, base.g, base.b, fade * (0.75 + float(tier) * 0.08)))
 
 
 func _draw_pops() -> void:

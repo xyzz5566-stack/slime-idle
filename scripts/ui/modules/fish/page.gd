@@ -322,6 +322,8 @@ func _connect_signals() -> void:
 		_fishing.connect("score_changed", _on_score_changed)
 	if _fishing.has_signal("net_resolved"):
 		_fishing.connect("net_resolved", _on_net_resolved)
+	if _fishing.has_signal("combo_changed"):
+		_fishing.connect("combo_changed", _on_combo_changed)
 
 
 func _process(_delta: float) -> void:
@@ -415,6 +417,19 @@ func _on_fish_shot(fish: Dictionary, _gained: Dictionary) -> void:
 			int(bonus.get("spears", 0)),
 		], UIStyle.GOLD)
 	_refresh_status()
+
+
+## 連擊視覺（TASK 04-A）：成功才有位置，失敗／歸零的位置是 Zero，直接不打特效。
+## 同一次操作（含一網多魚）FishingSystem 只發一次，因此這裡也只播一次。
+func _on_combo_changed(combo: int, _failures: int, pos: Vector2) -> void:
+	if _field == null or combo <= 0:
+		return
+	if pos == Vector2.ZERO:
+		return
+	if _field.has_method("add_combo_splash"):
+		_field.call("add_combo_splash", pos, combo)
+	if _field.has_method("add_combo_pop"):
+		_field.call("add_combo_pop", pos, combo)
 
 
 ## 撒網結算：畫網花 + 在網心飄「撈到 N 條  +合計」。

@@ -35,7 +35,8 @@ signal fish_king_caught(report: Dictionary, gained: Dictionary)
 ## 「魚王的憐憫」保底條變動（目前值, 滿條值）。
 signal king_mercy_changed(pity: int, cap: int)
 ## 連擊（TASK 03-A）：每次有效操作結算後發一次。
-signal combo_changed(combo: int, failures: int)
+## 連擊變化（TASK 04-A 起多帶命中位置，UI 直接打在魚身上；失敗時 pos 為 Zero）。
+signal combo_changed(combo: int, failures: int, pos: Vector2)
 ## 連擊達成 golden_at 時發一次（TASK 03-A 預留；實際啟動請看 golden_started）。
 signal golden_ready(combo: int)
 ## 黃金時間事件入口（TASK 03-B）：視覺／音效之後接這三個訊號。
@@ -235,6 +236,10 @@ var golden_yield_mult: float = 2.0
 var _combo_last_ts: float = 0.0
 ## 是否已經有過一次有效操作（時間戳 0 不能拿來當「沒有」）。
 var _combo_has_op: bool = false
+## 本次有效操作最近一次的捕獲位置（TASK 04-A：連擊特效要打在魚身上）。
+## 只記「這一發」的位置，不累加、不做歷史。
+var _combo_hit_pos: Vector2 = Vector2.ZERO
+var _combo_hit_valid: bool = false
 ## 黃金時間結束時間（真實秒，與連擊時鐘同一把尺；與閒置計時分開管理）。
 var _golden_until: float = 0.0
 ## 本次黃金時間達到的最高連擊（結束時回報用）。
@@ -1736,7 +1741,9 @@ func _tick_combo_idle() -> void:
 		return
 	combo_chain = 0
 	combo_failures = 0
-	combo_changed.emit(combo_chain, combo_failures)
+	_combo_hit_valid = false
+	# 閒置逾時＝安靜收掉，不給位置（UI 不會噴任何特效）。
+	combo_changed.emit(combo_chain, combo_failures, Vector2.ZERO)
 
 
 # ---------------------------------------------------------------------------
@@ -1806,7 +1813,7 @@ func _end_golden(clear_combo: bool = true) -> void:
 	if clear_combo:
 		combo_chain = 0
 		combo_failures = 0
-		combo_changed.emit(combo_chain, combo_failures)
+		combo_changed.emit(combo_chain, combo_failures, Vector2.ZERO)
 	golden_ended.emit(peak)
 
 
@@ -1831,11 +1838,13 @@ func _resolve_combo_op(op_id: int, caught: int, force_fail: bool = false) -> voi
 	_combo_last_op_id = op_id
 	_combo_last_ts = _combo_clock()
 	_combo_has_op = true
+	var hit_pos := _combo_hit_pos if _combo_hit_valid else Vector2.ZERO
+	_combo_hit_valid = false
 
 	if not force_fail and caught > 0:
 		combo_chain += 1
 		combo_failures = 0
-		combo_changed.emit(combo_chain, combo_failures)
+		combo_changed.emit(combo_chain, combo_failures, hit_pos)
 		if is_golden_active():
 			# 成功刷新：剩餘時間重設回滿，次數不限、倍率固定不疊乘。
 			_refresh_golden()
@@ -1853,7 +1862,8 @@ func _resolve_combo_op(op_id: int, caught: int, force_fail: bool = false) -> voi
 			return
 		combo_chain = 0
 		combo_failures = 0
-	combo_changed.emit(combo_chain, combo_failures)
+	# 失敗／歸零一律不帶位置：UI 只會安靜收掉，不播誇張懲罰動畫。
+	combo_changed.emit(combo_chain, combo_failures, Vector2.ZERO)
 
 
 ## 舊「累計 12 次 → 45 秒狂熱」的入口。
@@ -2077,6 +2087,10 @@ func _track_net_achievement(caught_count: int) -> void:
 
 ## 結算一條魚：加分、圖鑑、掉落、移除。
 func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dictionary:
+	# 連擊特效的落點：這一發第一個被打到的位置（多魚時就只用第一個）。
+	if not _combo_hit_valid:
+		_combo_hit_pos = at
+		_combo_hit_valid = true
 	hits += 1
 	var gained_score := int(round(float(fish_score(fish)) * score_factor))
 	score += gained_score

@@ -96,6 +96,8 @@
 | 倍率取用點 | `_resolve_catch()` → `_apply_gain()` | `_next_success_yield_mult()` 在 `_apply_gain` 內取值，因此每條魚只結算一次；`_resolve_catch` 不得再乘一次 |
 | 每幀更新 | `_process()` | 依序 `_tick_pools()` → `_tick_combo_idle()` → `_tick_golden()`；黃金中 `_tick_combo_idle` 直接 return，兩套計時互不覆寫 |
 | FeverSystem 視窗 API | `scripts/FeverSystem.gd` | `open_window(domain,secs)`／`refresh_window(domain,secs)`／`close_window(domain)`；漁港以 `open_window` 開啟，`is_active("fishing")` 的魚群刷新／稀有度加成照舊生效 |
+| 連擊視覺（TASK 04-A） | `scripts/ui/modules/fish/FishingField.gd` | `add_combo_splash(pos,combo)`／`add_combo_pop(pos,combo)`；自繪陣列 `_splashes`／`_combo_pops`，上限 `SPLASH_MAX=10`／`COMBO_POP_MAX=4`，壽命 `SPLASH_LEN=0.45`／`COMBO_POP_LEN=0.7`；段位 `_combo_tier()`（1～2＝0、3～4＝1、5～6＝2、7＋＝3）；全部在 `_draw()` 內畫，不建節點、不佔觸控 |
+| 連擊視覺接線 | `scripts/ui/modules/fish/page.gd` | `_on_combo_changed(combo, failures, pos)`：`combo>0` 且 `pos != Vector2.ZERO` 才播；`combo_changed` 由 `_connect_signals()` 連接 |
 | 連擊觸發點 | `FishingSystem._move_projectiles()` | 魚叉命中 → `_resolve_combo_op(id,1)`；魚叉飛完未中 → `(id,0)`（不提前判定）；撒網 → `_explode_net(..., op_id)` 內以捕獲數結算一次 |
 | 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
 | 價格階梯 | `scripts/RefillShop.gd`（`class_name RefillShop`，純函式） | 魚叉：金幣 500/800/1200/1800/2500 → 愛心 20/40/70/110/160 之後 +60；漁網：金幣 1500/3000/5000 → 愛心 30/60/100/150 之後 +60 |
