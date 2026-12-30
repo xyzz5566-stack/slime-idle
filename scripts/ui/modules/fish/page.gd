@@ -6,9 +6,13 @@ const RefillShopPopupScript = preload("res://scripts/ui/modals/RefillShopPopup.g
 
 ## 未選中工具：低亮度灰藍。選中：圖示／數字轉亮並在底部畫細線（方案 A）。
 const TOOL_IDLE := Color("#54708a")
-const TOOL_BAR_H: float = 60.0
 const TOOL_TOUCH_H: float = 52.0
-const TOOL_ICON_SIZE: float = 42.0
+const TOOL_ICON_SIZE: float = 30.0
+## 小型長矩形按鈕（TASK 07-A）：寬 168、高 60，緊靠中央發射台左右。
+const TOOL_BTN_W: float = 168.0
+const TOOL_BTN_H: float = 60.0
+## 中央發射台預留寬度：兩顆按鈕之間留給槍座，整組才會置中對齊槍口。
+const TOOL_GAP_W: float = 150.0
 
 ## ============================================================================
 ## fish/page.gd — 漁港頁（無限池塘，v2）
@@ -53,6 +57,13 @@ func _build_field_card() -> void:
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card.add_child(box)
 
+	# 池塘與工具按鈕疊在同一層：按鈕浮在池塘底部，不佔版面高度。
+	# 用 Control 疊層而不是直接塞進 VBox，避免按鈕把池塘高度吃掉。
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(stack)
+
 	_field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
 	_field.set("system", _fishing)
 	# 池塘自己處理點擊射魚與拖曳捲頁，不能被空白拖曳搶走。
@@ -61,59 +72,82 @@ func _build_field_card() -> void:
 	_field.custom_minimum_size = Vector2(0, 320)
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_field.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(_field)
+	_field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.add_child(_field)
 
-	_build_tool_bar(box)
+	# TASK 07-A：工具列改成浮在池塘底部的兩顆小按鈕（不再佔用版面高度），
+	# 池塘因此吃滿整張卡片，按鈕緊貼底部導覽。
+	_build_tool_overlay(stack)
 
 
 
 # ---------------------------------------------------------------------------
-# 極簡橫向工具列（方案 A）
-#   [魚叉圖示 數量/上限 ＋] ｜ [漁網圖示 數量/上限 ＋]
-#   - 融合在池塘卡片底部，不用大卡片／厚外框
-#   - 點圖示或數字＝切換工具；＋＝購買浮窗入口（TASK 02-D）
-#   - 漁網那半仍保留「按住拖到水面」的既有手勢
+# 底部工具按鈕（TASK 07-A）
+#   [魚叉 圖示 數量 ＋]  ← 中央發射台 →  [漁網 圖示 數量 ＋]
+#   - 小型長矩形、整組置中並貼近底部導覽；不佔版面高度（浮在池塘上）
+#   - 只保留圖示、數量、＋號；選中＝底部細線（未選中＝透明，不位移）
+#   - 回充倒數獨立浮在按鈕上方，無底框，滿額自動隱藏
+#   - 點圖示／數字＝切換工具；＋＝購買浮窗（TASK 02-D，功能不變）
+#   - 漁網仍保留「按住拖到水面」的既有手勢
 # ---------------------------------------------------------------------------
 
-func _build_tool_bar(parent: VBoxContainer) -> void:
-	var style := UIStyle.panel(UIStyle.BG_PANEL, 0)
-	style.set_content_margin_all(6.0)
-	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", style)
-	# 工具列自己吃點擊，避免穿透到池塘變成誤射魚叉。
-	bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	bar.custom_minimum_size = Vector2(0, TOOL_BAR_H)
-	bar.set_meta("no_drag_scroll", true)
-	parent.add_child(bar)
+func _build_tool_overlay(parent: Control) -> void:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# 只有按鈕本體吃點擊，其餘一律穿透回池塘（不影響射魚）。
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(overlay)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	bar.add_child(row)
+	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	row.offset_left = 12.0
+	row.offset_right = -12.0
+	# 高度要容得下「倒數（約 22）＋間距＋按鈕 60＋選中線 3」，否則倒數會被裁掉。
+	row.offset_top = -(TOOL_BTN_H + 60.0)
+	row.offset_bottom = -8.0
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 0)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(row)
 
-	row.add_child(_tool_half("spear"))
+	row.add_child(_tool_button("spear"))
 
-	var divider := ColorRect.new()
-	divider.color = Color(1, 1, 1, 0.10)
-	divider.custom_minimum_size = Vector2(2, 30)
-	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(divider)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(TOOL_GAP_W, 0)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(gap)
 
-	row.add_child(_tool_half("net"))
+	row.add_child(_tool_button("net"))
 
 
-## 半邊工具：[圖示 數量/上限] ＋ [＋]；底部細線代表選中。
-func _tool_half(kind: String) -> Control:
+## 單顆工具按鈕：上方倒數（無底框）＋長矩形按鈕（圖示／數量／＋）＋底部選中線。
+func _tool_button(kind: String) -> Control:
 	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 0)
+	col.add_theme_constant_override("separation", 3)
+	# 貼齊底部：倒數往上長，按鈕本體固定在最下方。
+	col.size_flags_vertical = Control.SIZE_SHRINK_END
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var countdown := UIStyle.label("", 16, UIStyle.TEXT_MUTED)
+	countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	countdown.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	countdown.visible = false
+	col.add_child(countdown)
+
+	var body := PanelContainer.new()
+	var style := UIStyle.panel(UIStyle.BG_PANEL_HI, 10)
+	style.set_content_margin_all(4.0)
+	body.add_theme_stylebox_override("panel", style)
+	body.custom_minimum_size = Vector2(TOOL_BTN_W, TOOL_BTN_H)
+	# 按鈕自己吃點擊，避免穿透到池塘變成誤射魚叉。
+	body.mouse_filter = Control.MOUSE_FILTER_STOP
+	body.set_meta("no_drag_scroll", true)
+	col.add_child(body)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	row.custom_minimum_size = Vector2(0, TOOL_TOUCH_H)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(row)
+	row.add_theme_constant_override("separation", 4)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	body.add_child(row)
 
 	# 切換區：只包住「圖示＋數字」，不與右側＋號重疊。
 	var touch := Control.new()
@@ -124,7 +158,8 @@ func _tool_half(kind: String) -> Control:
 
 	var inner := HBoxContainer.new()
 	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	inner.add_theme_constant_override("separation", 8)
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_theme_constant_override("separation", 6)
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch.add_child(inner)
 
@@ -136,7 +171,7 @@ func _tool_half(kind: String) -> Control:
 		icon.call("set_icon_key", kind)
 	inner.add_child(icon)
 
-	var label := UIStyle.label("0/0", 22, UIStyle.TEXT_LIGHT)
+	var label := UIStyle.label("0/0", 20, UIStyle.TEXT_LIGHT)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	inner.add_child(label)
 
@@ -163,7 +198,7 @@ func _tool_half(kind: String) -> Control:
 
 	# ＋：視覺小、觸控範圍撐到 52 高，且獨立於切換區之外。
 	var plus := UIStyle.button("＋", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
-	plus.custom_minimum_size = Vector2(52, TOOL_TOUCH_H)
+	plus.custom_minimum_size = Vector2(44, TOOL_TOUCH_H)
 	plus.focus_mode = Control.FOCUS_NONE
 	var plus_style := UIStyle.panel(UIStyle.BG_PANEL_HI, 12)
 	plus_style.set_content_margin_all(4.0)
@@ -172,11 +207,11 @@ func _tool_half(kind: String) -> Control:
 	plus.pressed.connect(_on_plus_pressed.bind(kind))
 	row.add_child(plus)
 
+	# 選中線：固定佔 3px、只換顏色，切換時不會讓按鈕上下跳動。
 	var line := ColorRect.new()
-	line.color = UIStyle.GOLD
+	line.color = Color(0, 0, 0, 0)
 	line.custom_minimum_size = Vector2(0, 3)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.visible = false
 	col.add_child(line)
 
 	_tools[str(kind)] = {
@@ -185,6 +220,7 @@ func _tool_half(kind: String) -> Control:
 		"line": line,
 		"plus": plus,
 		"chip": chip,
+		"countdown": countdown,
 	}
 	if kind == "spear":
 		_spear_label = label
@@ -399,6 +435,32 @@ func _refresh_status() -> void:
 		int(_fishing.call("get_spear_count")), int(_fishing.call("get_spear_max")))
 	_refresh_tool_half("net",
 		int(_fishing.call("get_net_count")), int(_fishing.call("get_net_max")))
+	_refresh_countdown("spear", int(_fishing.call("seconds_to_next_spear")))
+	_refresh_countdown("net", int(_fishing.call("seconds_to_next_net")))
+
+
+## 回充倒數（TASK 07-A）：獨立浮在按鈕上方、無底框；滿額時整行隱藏。
+## 顯示的是「下一支／下一張」還要多久——玩家真正在等的是這個，不是整池回滿。
+func _refresh_countdown(kind: String, seconds_left: int) -> void:
+	var entry: Dictionary = _tools.get(kind, {})
+	if entry.is_empty():
+		return
+	var node: Label = entry.get("countdown") as Label
+	if node == null:
+		return
+	if seconds_left <= 0:
+		if node.visible:
+			node.visible = false
+		return
+	var text := ""
+	if seconds_left >= 60:
+		text = "%d:%02d" % [seconds_left / 60, seconds_left % 60]
+	else:
+		text = "%d 秒" % seconds_left
+	if node.text != text:
+		node.text = text
+	if not node.visible:
+		node.visible = true
 
 
 func _refresh_tool_half(kind: String, cur: int, cap: int) -> void:
@@ -409,7 +471,8 @@ func _refresh_tool_half(kind: String, cur: int, cap: int) -> void:
 	var on := kind == _active_tool()
 	var line: ColorRect = entry.get("line") as ColorRect
 	if line != null:
-		line.visible = on
+		# 固定佔位、只換顏色：選中＝金色細線，未選中＝透明。
+		line.color = UIStyle.GOLD if on else Color(0, 0, 0, 0)
 	var icon: Control = entry.get("icon") as Control
 	if icon != null and icon.has_method("set_tint"):
 		icon.call("set_tint", UIStyle.TEXT_LIGHT if on else TOOL_IDLE)
@@ -438,7 +501,7 @@ func _refresh_tool_styles() -> void:
 			icon.call("set_tint", UIStyle.TEXT_LIGHT if on else TOOL_IDLE)
 		var line: ColorRect = entry.get("line") as ColorRect
 		if line != null:
-			line.visible = on
+			line.color = UIStyle.GOLD if on else Color(0, 0, 0, 0)
 	_refresh_status()
 
 
