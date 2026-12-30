@@ -1,11 +1,18 @@
 extends UIPage
 
 const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
+const ToolIconScript = preload("res://scripts/ui/shared/ToolIcon.gd")
+
+## 未選中工具：低亮度灰藍。選中：圖示／數字轉亮並在底部畫細線（方案 A）。
+const TOOL_IDLE := Color("#54708a")
+const TOOL_BAR_H: float = 60.0
+const TOOL_TOUCH_H: float = 52.0
+const TOOL_ICON_SIZE: float = 42.0
 
 ## ============================================================================
 ## fish/page.gd — 漁港頁（無限池塘，v2）
 ##
-## 版面：標題 → 資源列 → 池塘（點水面就射）→ 魚叉／魚網次數 → 升級 → 道具 → 圖鑑
+## 版面：池塘（點水面就射）＋底部極簡工具列 → 升級 → 道具
 ## 沒有「開始／結束」：點水面就射魚叉，按「撒網」再點水面就是丟網。
 ## ============================================================================
 
@@ -14,17 +21,12 @@ var _field: Control = null
 
 var _spear_label: Label = null
 var _net_label: Label = null
-var _score_label: Label = null
-var _net_btn: Control = null
-var _spear_count_big: Label = null
-var _spear_cd_hint: Label = null
-var _refill_btn: Button = null
-var _refill_hint: Label = null
-var _net_refill_btn: Button = null
-var _net_refill_hint: Label = null
 var _upgrade_box: VBoxContainer = null
 var _item_box: VBoxContainer = null
 var _help_btn: Button = null
+
+## 工具列（方案 A）：kind -> {icon, label, line, plus, chip}
+var _tools: Dictionary = {}
 
 ## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
 const UPGRADE_BTN_WIDTH: float = 148.0
@@ -39,27 +41,10 @@ func _build_body() -> void:
 	if not embedded:
 		build_header()
 
-	# 版面（owner 2026-12-02 定案）：
-	#   標題＋? → 池塘 → 次數列（魚叉／魚網／撒網）→ 升級 → 道具
-	# 說明文字全部收進 ? 彈窗，主畫面只留能操作的東西。
+	# 版面（TASK 02-C）：池塘吃滿剩餘高度、工具列融合在池塘底部；
+	# 升級／道具卡收進下方的獨立小捲動區（TASK 02-D 會搬到船塢）。
 	_build_field_card()
-	_build_fever_bar()
-	_build_action_row()
-	_build_upgrade_card()
-	_build_item_card()
-	enable_scroll()
-	# 手機式操作：右邊不畫捲動條，空白處按住就能上下拖。
-	hide_scroll_bar()
-	enable_blank_drag_scroll()
-
-
-## 黃金時間能量條：池塘正下方，玩家撒網時視線就在這裡。
-func _build_fever_bar() -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
-	content().add_child(card)
-	var bar: Control = load("res://scripts/ui/shared/FeverBar.gd").new()
-	bar.call("setup", "fishing")
-	card.add_child(bar)
+	_build_side_cards()
 
 
 ## ? 緊貼「漁港」標題右側（同一行對齊）。
@@ -72,131 +57,209 @@ func make_header_action() -> Control:
 
 func _build_field_card() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_DEEP, 8)
+	# 吃掉上下導覽之間剩下的高度；頁面本身不再整頁捲動（主操作不必滑）。
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content().add_child(card)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_child(box)
 
 	_field = load("res://scripts/ui/modules/fish/FishingField.gd").new()
 	_field.set("system", _fishing)
 	# 池塘自己處理點擊射魚與拖曳捲頁，不能被空白拖曳搶走。
 	_field.set_meta("no_drag_scroll", true)
-	# 說明卡拿掉後池塘可以放大：直屏上「水面」才是這一頁的主角。
-	_field.custom_minimum_size = Vector2(0, 700)
+	# 下限只作防呆（小螢幕不塌成 0），實際高度由版面剩餘空間決定。
+	_field.custom_minimum_size = Vector2(0, 320)
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_child(_field)
+	_field.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_field)
+
+	_build_tool_bar(box)
 
 
-func _build_action_row() -> void:
-	# 魚叉是這一頁最需要「一眼看到」的數字：射乾了就沒得玩。
-	# 原本 26px 擠在兩行文字裡，玩家常常射到 0 才發現（實測回報）。
-	# 改成獨立高對比卡：深底、金色粗體大字，右上角才是倒數。
-	var card := UIStyle.card_container(UIStyle.BG_DEEP, 16)
-	content().add_child(card)
+
+# ---------------------------------------------------------------------------
+# 極簡橫向工具列（方案 A）
+#   [魚叉圖示 數量/上限 ＋] ｜ [漁網圖示 數量/上限 ＋]
+#   - 融合在池塘卡片底部，不用大卡片／厚外框
+#   - 點圖示或數字＝切換工具；＋＝購買浮窗入口（TASK 02-D）
+#   - 漁網那半仍保留「按住拖到水面」的既有手勢
+# ---------------------------------------------------------------------------
+
+func _build_tool_bar(parent: VBoxContainer) -> void:
+	var style := UIStyle.panel(UIStyle.BG_PANEL, 0)
+	style.set_content_margin_all(6.0)
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", style)
+	# 工具列自己吃點擊，避免穿透到池塘變成誤射魚叉。
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.custom_minimum_size = Vector2(0, TOOL_BAR_H)
+	bar.set_meta("no_drag_scroll", true)
+	parent.add_child(bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	bar.add_child(row)
+
+	row.add_child(_tool_half("spear"))
+
+	var divider := ColorRect.new()
+	divider.color = Color(1, 1, 1, 0.10)
+	divider.custom_minimum_size = Vector2(2, 30)
+	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(divider)
+
+	row.add_child(_tool_half("net"))
+
+
+## 半邊工具：[圖示 數量/上限] ＋ [＋]；底部細線代表選中。
+func _tool_half(kind: String) -> Control:
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 0)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.custom_minimum_size = Vector2(0, TOOL_TOUCH_H)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(row)
+
+	# 切換區：只包住「圖示＋數字」，不與右側＋號重疊。
+	var touch := Control.new()
+	touch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	touch.custom_minimum_size = Vector2(0, TOOL_TOUCH_H)
+	touch.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.add_child(touch)
+
+	var inner := HBoxContainer.new()
+	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inner.add_theme_constant_override("separation", 8)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	touch.add_child(inner)
+
+	var icon: Control = ToolIconScript.new()
+	icon.custom_minimum_size = Vector2(TOOL_ICON_SIZE, TOOL_ICON_SIZE)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# 走 set_icon_key() 才會嘗試載入 assets/ui/tools/<key>.png|svg，缺檔才畫線稿。
+	if icon.has_method("set_icon_key"):
+		icon.call("set_icon_key", kind)
+	inner.add_child(icon)
+
+	var label := UIStyle.label("0/0", 22, UIStyle.TEXT_LIGHT)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	inner.add_child(label)
+
+	var chip: Control = null
+	if kind == "net":
+		# 保留既有「按住拖到水面撒網」：晶片只蓋住切換區，不含＋號。
+		var c: PanelContainer = DragToolChipScript.new()
+		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		c.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		c.connect("tapped", Callable(self, "_on_net_chip_tapped"))
+		c.connect("drag_started", Callable(self, "_on_net_drag_started"))
+		c.connect("drag_released", Callable(self, "_on_net_drag_released"))
+		touch.add_child(c)
+		chip = c
+	else:
+		var tap := Button.new()
+		tap.flat = true
+		tap.focus_mode = Control.FOCUS_NONE
+		tap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		for key: String in ["normal", "hover", "pressed"]:
+			tap.add_theme_stylebox_override(key, StyleBoxEmpty.new())
+		tap.pressed.connect(_select_tool.bind(kind))
+		touch.add_child(tap)
+
+	# ＋：視覺小、觸控範圍撐到 52 高，且獨立於切換區之外。
+	var plus := UIStyle.button("＋", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 20)
+	plus.custom_minimum_size = Vector2(52, TOOL_TOUCH_H)
+	plus.focus_mode = Control.FOCUS_NONE
+	var plus_style := UIStyle.panel(UIStyle.BG_PANEL_HI, 12)
+	plus_style.set_content_margin_all(4.0)
+	for key: String in ["normal", "hover", "pressed", "disabled"]:
+		plus.add_theme_stylebox_override(key, plus_style)
+	plus.pressed.connect(_on_plus_pressed.bind(kind))
+	row.add_child(plus)
+
+	var line := ColorRect.new()
+	line.color = UIStyle.GOLD
+	line.custom_minimum_size = Vector2(0, 3)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.visible = false
+	col.add_child(line)
+
+	_tools[str(kind)] = {
+		"icon": icon,
+		"label": label,
+		"line": line,
+		"plus": plus,
+		"chip": chip,
+	}
+	if kind == "spear":
+		_spear_label = label
+	else:
+		_net_label = label
+	return col
+
+
+## 切換工具：魚叉＝一般模式；漁網＝下一次點水面丟網（沿用既有 net_mode）。
+func _select_tool(kind: String) -> void:
+	if _fishing == null or _field == null:
+		return
+	if kind == "net":
+		var check: Dictionary = _fishing.call("can_throw_net") as Dictionary
+		if not bool(check.get("ok", false)):
+			toast(str(check.get("reason", "現在不能撒網")))
+			return
+		_field.set("net_mode", true)
+	else:
+		_field.set("net_mode", false)
+		_field.call("clear_aim")
+	_refresh_tool_styles()
+
+
+## ＋號：購買浮窗入口（TASK 02-D 實作），先明確提示而不是靜默無反應。
+func _on_plus_pressed(kind: String) -> void:
+	var name_text := "魚叉"
+	if _fishing != null:
+		name_text = str(_fishing.call("get_spear_name" if kind == "spear" else "get_net_name"))
+	toast("%s購買視窗將在下一階段開放" % name_text)
+
+
+## 下方的升級／道具卡：獨立小捲動區，不影響池塘吃滿高度。
+func _build_side_cards() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	content().add_child(scroll)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	card.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", UIStyle.GAP)
+	scroll.add_child(box)
 
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-
-	var cap := UIStyle.label("魚叉", 24, UIStyle.TEXT_MUTED)
-	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(cap)
-
-	_spear_cd_hint = UIStyle.label("", 22, UIStyle.MINT)
-	_spear_cd_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_spear_cd_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_spear_cd_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(_spear_cd_hint)
-
-	var big_row := HBoxContainer.new()
-	big_row.add_theme_constant_override("separation", 12)
-	box.add_child(big_row)
-
-	_spear_count_big = UIStyle.label("0", 72, UIStyle.GOLD)
-	_spear_count_big.add_theme_constant_override("outline_size", 8)
-	_spear_count_big.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
-	# 大字要自己佔住左邊的寬度，否則右欄文字會貼上來黏成一團。
-	_spear_count_big.custom_minimum_size = Vector2(140, 0)
-	_spear_count_big.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	big_row.add_child(_spear_count_big)
-
-	var big_sub := VBoxContainer.new()
-	big_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	big_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	big_sub.add_theme_constant_override("separation", 2)
-	big_row.add_child(big_sub)
-
-	_spear_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
-	big_sub.add_child(_spear_label)
-
-	_net_label = UIStyle.label("", 24, UIStyle.TEXT_LIGHT)
-	big_sub.add_child(_net_label)
-
-	_score_label = UIStyle.label("", 22, UIStyle.TEXT_MUTED)
-	big_sub.add_child(_score_label)
-
-	# 撒網：可點（切換撒網模式）也可按住拖到水面直接指定落點。
-	var chip: PanelContainer = DragToolChipScript.new()
-	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chip.custom_minimum_size = Vector2(0, 76)
-	chip.add_theme_stylebox_override("panel", UIStyle.panel(Color("#7ee0b0"), 16))
-	# 綠底切換鈕文字：純白粗體，綠底上比深字更醒目。
-	var chip_label := UIStyle.title("撒網　按住拖到水面", 26, Color(1, 1, 1, 1))
-	chip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	chip_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip.add_child(chip_label)
-	chip.set_meta("caption", chip_label)
-	chip.connect("tapped", Callable(self, "_on_net_chip_tapped"))
-	chip.connect("drag_started", Callable(self, "_on_net_drag_started"))
-	chip.connect("drag_released", Callable(self, "_on_net_drag_released"))
-	_net_btn = chip
-	box.add_child(chip)
-
-	# 魚叉補充購買：跟礦山共用同一套階梯定價（RefillShop）。
-	var refill_row := HBoxContainer.new()
-	refill_row.add_theme_constant_override("separation", 10)
-	box.add_child(refill_row)
-
-	_refill_hint = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
-	_refill_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_refill_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_refill_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	refill_row.add_child(_refill_hint)
-
-	_refill_btn = UIStyle.button("補充", UIStyle.GOLD, UIStyle.TEXT_DARK, 24)
-	_refill_btn.custom_minimum_size = Vector2(200, 72)
-	_refill_btn.pressed.connect(_on_refill_pressed)
-	refill_row.add_child(_refill_btn)
-
-	# 漁網補充：獨立一列，因為金幣每日只限 3 次、之後改愛心幣。
-	var net_row := HBoxContainer.new()
-	net_row.add_theme_constant_override("separation", 10)
-	box.add_child(net_row)
-
-	_net_refill_hint = UIStyle.label("", 20, UIStyle.TEXT_MUTED)
-	_net_refill_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_net_refill_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_net_refill_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	net_row.add_child(_net_refill_hint)
-
-	_net_refill_btn = UIStyle.button("補充漁網", Color("#7ee0b0"), UIStyle.TEXT_DARK, 24)
-	_net_refill_btn.custom_minimum_size = Vector2(200, 72)
-	_net_refill_btn.pressed.connect(_on_net_refill_pressed)
-	net_row.add_child(_net_refill_btn)
+	_build_upgrade_card(box)
+	_build_item_card(box)
 
 
-func _build_upgrade_card() -> void:
+
+func _build_upgrade_card(parent: VBoxContainer) -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
-	content().add_child(card)
+	parent.add_child(card)
 	_upgrade_box = VBoxContainer.new()
 	_upgrade_box.add_theme_constant_override("separation", 10)
 	card.add_child(_upgrade_box)
 
 
-func _build_item_card() -> void:
+func _build_item_card(parent: VBoxContainer) -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 20)
-	content().add_child(card)
+	parent.add_child(card)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -258,92 +321,66 @@ func _process(_delta: float) -> void:
 
 func _refresh() -> void:
 	_refresh_status()
-	_refresh_net_button()
+	_refresh_tool_styles()
 	_refresh_upgrades()
 	_refresh_items()
 
 
+## 目前選中的工具：漁網模式＝net，其餘＝spear。
+func _active_tool() -> String:
+	return "net" if (_field != null and bool(_field.get("net_mode"))) else "spear"
+
+
+## 工具列數字：魚叉／漁網一律「目前 / 上限」；
+## 未選中＝灰藍低亮，選中＝亮白，魚叉不到 1/3 轉紅（選中時才紅）。
 func _refresh_status() -> void:
 	if _fishing == null:
 		return
-	if _spear_label != null:
-		var spear_full := int(_fishing.call("seconds_to_spear_full"))
-		var next_spear := int(_fishing.call("seconds_to_next_spear"))
-		var cur := int(_fishing.call("get_spear_count"))
-		var cap := int(_fishing.call("get_spear_max"))
-		# 只留一個時間：滿了就「已滿」，否則「下支 03:20」。
-		# 原本同時印「下支 已滿　·　回滿 已滿」，同一件事寫兩次。
-		_spear_label.text = "%s　%s" % [
-			str(_fishing.call("get_spear_name")),
-			"已滿" if spear_full <= 0 else UIStyle.fmt_clock(float(next_spear)),
-		]
-		if _spear_count_big != null:
-			# 大字直接顯示「目前 / 上限」，玩家一眼看到額度。
-			_spear_count_big.text = "%d / %d" % [cur, cap]
-			# 剩不到 1/3 就轉紅，玩家不用讀數字也知道快沒了。
-			var low := cap > 0 and float(cur) <= float(cap) * 0.34
-			_spear_count_big.add_theme_color_override(
-				"font_color", UIStyle.CORAL if low else UIStyle.GOLD
-			)
-		if _spear_cd_hint != null:
-			# 上限已併入左側大字，右上角不再重複顯示分離的暗色上限小字。
-			var cd := float(_fishing.call("cooldown_left"))
-			if cur < 1:
-				_spear_cd_hint.text = "用完了"
-				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.CORAL)
-			elif cd > 0.0:
-				_spear_cd_hint.text = "冷卻 %.2fs" % cd
-				_spear_cd_hint.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			else:
-				_spear_cd_hint.text = ""
-	_refresh_refill()
-	if _net_label != null:
-		var net_full := int(_fishing.call("seconds_to_net_full"))
-		var next_net := int(_fishing.call("seconds_to_next_net"))
-		_net_label.text = "%s %d/%d　%s" % [
-			str(_fishing.call("get_net_name")),
-			int(_fishing.call("get_net_count")),
-			int(_fishing.call("get_net_max")),
-			"已滿" if net_full <= 0 else "下張 %s" % UIStyle.fmt_clock(float(next_net)),
-		]
-	_refresh_net_refill()
-	_update_net_toggle_text()
-	if _score_label != null:
-		_score_label.text = "得分 %d　·　累計魚獲 %d 條" % [
-			int(_fishing.get("score")),
-			int(_fishing.call("get_total_fish_caught")),
-		]
+	_refresh_tool_half("spear",
+		int(_fishing.call("get_spear_count")), int(_fishing.call("get_spear_max")))
+	_refresh_tool_half("net",
+		int(_fishing.call("get_net_count")), int(_fishing.call("get_net_max")))
 
 
-func _refresh_net_button() -> void:
-	if _net_btn == null or _fishing == null:
+func _refresh_tool_half(kind: String, cur: int, cap: int) -> void:
+	var entry: Dictionary = _tools.get(kind, {})
+	if entry.is_empty():
 		return
-	var ok := int(_fishing.call("get_net_count")) >= 1
-	_update_net_toggle_text()
-	if _field != null and _field.get("net_mode") == true:
-		_net_btn.add_theme_stylebox_override("panel", UIStyle.panel(UIStyle.GOLD, 16))
+	# 選中態的底色／底線放這裡一起更新：選中瞬間就亮，不等下一次訊號。
+	var on := kind == _active_tool()
+	var line: ColorRect = entry.get("line") as ColorRect
+	if line != null:
+		line.visible = on
+	var icon: Control = entry.get("icon") as Control
+	if icon != null and icon.has_method("set_tint"):
+		icon.call("set_tint", UIStyle.TEXT_LIGHT if on else TOOL_IDLE)
+	var label: Label = entry.get("label") as Label
+	if label == null:
 		return
-	var caption: Label = _net_btn.get_meta("caption", null) as Label
-	if caption != null:
-		caption.add_theme_color_override(
-			"font_color", Color(1, 1, 1, 1) if ok else UIStyle.TEXT_MUTED
-		)
-	_net_btn.add_theme_stylebox_override(
-		"panel", UIStyle.panel(Color("#7ee0b0") if ok else UIStyle.LOCKED, 16)
-	)
+	label.text = "%d/%d" % [cur, cap]
+	var low := kind == "spear" and cap > 0 and float(cur) <= float(cap) * 0.34
+	var color := UIStyle.TEXT_LIGHT
+	if low:
+		color = UIStyle.CORAL
+	elif not on:
+		color = TOOL_IDLE
+	label.add_theme_color_override("font_color", color)
 
 
-## 切換鈕文字：魚叉模式→「切換為漁網（剩 X 張）」；漁網模式→「切換為魚叉（剩 X 支）」。
-func _update_net_toggle_text() -> void:
-	if _net_btn == null or _fishing == null:
-		return
-	var caption: Label = _net_btn.get_meta("caption", null) as Label
-	if caption == null:
-		return
-	if _field != null and _field.get("net_mode") == true:
-		caption.text = "切換為魚叉（剩 %d 支）" % int(_fishing.call("get_spear_count"))
-	else:
-		caption.text = "切換為漁網（剩 %d 張）" % int(_fishing.call("get_net_count"))
+## 選中狀態：選中＝亮白圖示＋底部金線；未選中＝灰藍低亮、無底線。
+## 數字顏色交給 _refresh_status（每幀更新，避免選中後被下一幀蓋掉）。
+func _refresh_tool_styles() -> void:
+	var active := _active_tool()
+	for kind: Variant in _tools.keys():
+		var entry: Dictionary = _tools[kind]
+		var on := str(kind) == active
+		var icon: Control = entry.get("icon") as Control
+		if icon != null and icon.has_method("set_tint"):
+			icon.call("set_tint", UIStyle.TEXT_LIGHT if on else TOOL_IDLE)
+		var line: ColorRect = entry.get("line") as ColorRect
+		if line != null:
+			line.visible = on
+	_refresh_status()
 
 
 func _refresh_upgrades() -> void:
@@ -498,7 +535,7 @@ func _on_net_resolved(center: Vector2, radius: float, caught: int, score: int) -
 
 func _on_pool_changed(_cur: int, _max: int) -> void:
 	_refresh_status()
-	_refresh_net_button()
+	_refresh_tool_styles()
 
 
 func _on_score_changed(_score: int) -> void:
@@ -538,7 +575,7 @@ func _on_net_pressed() -> void:
 		return
 	if _field != null:
 		_field.set("net_mode", not bool(_field.get("net_mode")))
-		_refresh_net_button()
+		_refresh_tool_styles()
 
 
 # ---------------------------------------------------------------------------
@@ -550,64 +587,6 @@ var _net_drag_local: Vector2 = Vector2.ZERO
 var _net_drag_valid: bool = false
 var _lock_scroll: ScrollContainer = null
 var _lock_scroll_y: int = 0
-
-
-## 補充購買：固定 +10 支，價格階梯與礦山共用。
-func _refresh_refill() -> void:
-	if _refill_btn == null or _fishing == null or _refill_hint == null:
-		return
-	var price: Dictionary = _fishing.call("get_refill_price") as Dictionary
-	var currency := str(price.get("currency", "gold"))
-	var amount := int(price.get("amount", 0))
-	var cur := int(_fishing.call("get_spear_count"))
-	var cap := int(_fishing.call("get_spear_max"))
-
-	# 不設「已滿」禁用：滿了甚至超買（52/32）只要錢夠就照樣能買，
-	# 只有「自動回復」受上限約束（FishingSystem 內以 minf 截住）。
-	# 不受上限影響：只要買得起就保持可點擊並顯示價格（滿了或超買也能繼續買）。
-	_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), amount]
-	_refill_btn.disabled = _gm == null or not bool(_gm.call("has_resources", {currency: amount}))
-	UIStyle.apply_button_style(
-		_refill_btn,
-		UIStyle.GOLD if currency == "gold" else UIStyle.CORAL,
-		UIStyle.TEXT_DARK,
-		_refill_btn.disabled)
-
-	# 講清楚今日還剩幾次金幣價，否則玩家不知道為什麼突然變愛心幣。
-	var left := int(_fishing.call("get_refill_gold_left"))
-	var tail := "今日金幣價還剩 %d 次" % left if left > 0 else "金幣次數用完，改用愛心幣"
-	if cur >= cap:
-		_refill_hint.text = "魚叉 %d / %d（已滿仍可購買）　·　%s" % [cur, cap, tail]
-	else:
-		_refill_hint.text = "補充 10 支　·　%s" % tail
-
-
-## 漁網補充按鈕：金幣 3 次用完自動轉愛心幣階梯。
-func _refresh_net_refill() -> void:
-	if _net_refill_btn == null or _net_refill_hint == null or _fishing == null:
-		return
-	var amount := int(_fishing.get("net_refill_amount"))
-	var cur := int(_fishing.call("get_net_count"))
-	var cap := int(_fishing.call("get_net_max"))
-
-	# 同樣不設「已滿」禁用：14/12 超買仍可繼續買，只有自動回復受上限約束。
-	var price: Dictionary = _fishing.call("get_net_refill_price") as Dictionary
-	var currency := str(price.get("currency", "gold"))
-	var cost := int(price.get("amount", 0))
-	# 比照魚叉：不看魚網上限，買得起就能點、價格照顯示。
-	_net_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), cost]
-	_net_refill_btn.disabled = _gm == null or not bool(_gm.call("has_resources", {currency: cost}))
-	UIStyle.apply_button_style(
-		_net_refill_btn,
-		Color("#7ee0b0") if currency == "gold" else UIStyle.CORAL,
-		UIStyle.TEXT_DARK,
-		_net_refill_btn.disabled)
-	var left := int(_fishing.call("get_net_refill_gold_left"))
-	var tail := "今日金幣價還剩 %d 次" % left if left > 0 else "金幣次數用完，改用愛心幣"
-	if cur >= cap:
-		_net_refill_hint.text = "漁網 %d / %d（已滿仍可購買）　·　%s" % [cur, cap, tail]
-	else:
-		_net_refill_hint.text = "補充 %d 張　·　%s" % [amount, tail]
 
 
 func _on_net_refill_pressed() -> void:
@@ -706,7 +685,7 @@ func _finish_net_drag() -> void:
 	else:
 		toast(str(r.get("reason", "無法撒網")))
 	_refresh_status()
-	_refresh_net_button()
+	_refresh_tool_styles()
 
 
 func _set_scroll_locked(locked: bool) -> void:
