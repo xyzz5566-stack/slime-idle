@@ -9,9 +9,9 @@
 ## 最近已知狀態
 | 項目 | SHA／位置 | 狀態 |
 |---|---|---|
-| handoff/slimeidle HEAD | 程式 d9ac580（02-D）；文件 02-D.1 `93add75`、02-D.2 本輪（見 git log） | 02 系列暫停，未建置、未上線 |
+| handoff/slimeidle HEAD | 程式 02-E 本輪（見 git log）；02-D `d9ac580`、文件 `93add75`／`c2ab52a` | 功能開發已恢復（Owner 2026-12-30）；02 系列未建置、未上線 |
 | 功能索引 | handoff/slimeidle:PROJECT_MAP.md | 2026-12-30 建立；往後只增量更新 |
-| 開發狀態 | **暫停後續功能開發**（Owner 2026-12-30） | 只做文件／Token 效率改善，等 Owner 重新指派 |
+| 開發狀態 | 已恢復功能開發（Owner 2026-12-30 批准） | 現做 TASK 02 系列；仍未建置、未上線 |
 | 正式原始碼 main | 796614ea594785bb9c38e31082120c7fc8534e34 | 2026-12-29 13:25 UTC Owner 授權後以 ff-only 推進（ed6118a→796614e） |
 | 正式 Web gh-pages | 1e2e95b10145981f953aa2e58416aacfbdcc4898 | 已部署 796614e 已驗收成品，未重新匯出 |
 | 最新已驗收候選原始碼 | 796614ea594785bb9c38e31082120c7fc8534e34 | Owner 實際試玩，無新問題回報 |
@@ -75,7 +75,7 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-C | 0556964 | 捕魚場景吃滿高度＋極簡橫向工具列（魚叉｜漁網） | 已提交，未實機驗收 |
 | 02-D | d9ac580 | 魚叉／漁網＋號開啟購買浮窗（`RefillShopPopup.gd`） | 已提交，未實機驗收 |
 | 02-D.1 | 本輪 | 建立 `PROJECT_MAP.md`、更新本文件、AGENTS.md §0C 補索引規則 | 純文件，無需建置 |
-| 02-E | 未開始 | 升級列＋永久道具卡搬移至船塢（`FishingPanel.gd`），解決升級區佔用捕魚場景高度 | 待 Owner 指派 |
+| 02-E | 本輪 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -96,11 +96,30 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 3. **觸控行為**：開窗 200ms 內吞掉殘留放開事件、單次關閉保護、攔截層阻擋穿透，
    尚需真機（Android／Web 觸控）確認沒有「一開就關」或誤觸工具列。
 
+### TASK 02-E（2026-12-30）：升級與永久道具移至船塢
+- 新增 `scripts/ui/modules/fish/FishingUpgradeCards.gd`（`VBoxContainer`，preload 使用）：
+  原本捕魚頁的升級卡＋道具卡整段搬進來，升級走 `upgrade_spear`／`upgrade_net`，
+  道具走 `buy_item`、愛心幣確認走 `UIBridge.confirm_hearts`；價格／幣別／上限全由系統與資料檔決定。
+  進樹後才取 `GameManager`（`setup()` → `_setup_now()`），重複呼叫安全。
+- `scripts/ui/modules/fish/FishingPanel.gd`（船塢）：`_build_cards()` 在魚簍升級卡之後掛上新元件，
+  `_refresh_all()` 末尾刷新；船塢原有卡片（自動捕魚、魚簍升級、歷史累計、魚王鱗片）未動。
+- `scripts/ui/modules/fish/page.gd`（捕魚頁）：移除 `_build_side_cards()` 及其 400px 捲動區、
+  `_build_upgrade_card()`／`_build_item_card()`／`_refresh_upgrades()`／`_upgrade_row()`／
+  `_refresh_items()`／`_cost_text()`／`_on_upgrade_*`／`_on_buy_item()`／`_do_buy_item()`／
+  `_item_def()` 與 `spear_changed`／`net_changed`／`item_changed` 訂閱（共 −236 行）。
+  池塘因此吃滿剩餘高度；極簡工具列、購買浮窗、上下導覽皆保留。
+- 未改任何數值、價格、幣別、每日限制；未動音訊／教學／連擊／黃金時間，未處理 02-D 待驗收事項。
+
+### 未驗項目（02-E）
+- 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
+  從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
+
+### 待驗收事項（暫不修改，等 Owner 決定）
+- 02-D 三項維持原狀：跨幣別扣款、中途部分購買成功、觸控行為（見上節）。
+
 ### 下一步
-- TASK 02-E：升級列與永久道具卡搬移至船塢（`scripts/ui/modules/fish/FishingPanel.gd`），
-  捕魚頁只留池塘＋工具列＋浮窗；搬移後捕魚場景高度問題一併解決。需 Owner 指派後開工。
-- **目前狀態：功能開發暫停**（Owner 2026-12-30）。02-E 與待驗收三項（跨幣別扣款、部分購買成功、
-  觸控）皆不動，等 Owner 重新指派或安排實機驗收。
+- 將 02-C／02-D／02-E 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- 02-D 三項待驗收事項與 02-E 版面實測一起在該次驗收中確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善
 - `PROJECT_MAP.md`：新增 §0 文件索引（AGENTS／HANDOFF／PROJECT_MAP／PROGRESS／DESIGN_LOCK 各何時讀），

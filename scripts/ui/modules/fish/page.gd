@@ -22,8 +22,6 @@ var _field: Control = null
 
 var _spear_label: Label = null
 var _net_label: Label = null
-var _upgrade_box: VBoxContainer = null
-var _item_box: VBoxContainer = null
 var _help_btn: Button = null
 
 ## 工具列（方案 A）：kind -> {icon, label, line, plus, chip}
@@ -31,10 +29,6 @@ var _tools: Dictionary = {}
 
 ## 目前開著的購買浮窗（同時只允許一個）。
 var _refill_popup: Control = null
-
-## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
-const UPGRADE_BTN_WIDTH: float = 148.0
-const UPGRADE_BTN_HEIGHT: float = 52.0
 
 
 func _build_body() -> void:
@@ -45,10 +39,10 @@ func _build_body() -> void:
 	if not embedded:
 		build_header()
 
-	# 版面（TASK 02-C）：池塘吃滿剩餘高度、工具列融合在池塘底部；
-	# 升級／道具卡收進下方的獨立小捲動區（TASK 02-D 會搬到船塢）。
+	# 版面：池塘吃滿剩餘高度、工具列融合在池塘底部。
+	# TASK 02-E 起，升級／永久道具卡移到船塢（FishingUpgradeCards.gd），
+	# 捕魚頁不再有下方捲動區，池塘直接吃滿。
 	_build_field_card()
-	_build_side_cards()
 
 
 ## ? 緊貼「漁港」標題右側（同一行對齊）。
@@ -309,47 +303,6 @@ func _on_refill_buy_requested(kind: String, groups: int) -> void:
 		_close_refill_popup()
 
 
-## 下方的升級／道具卡：獨立小捲動區，不影響池塘吃滿高度。
-func _build_side_cards() -> void:
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 400)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	content().add_child(scroll)
-
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", UIStyle.GAP)
-	scroll.add_child(box)
-
-	_build_upgrade_card(box)
-	_build_item_card(box)
-
-
-
-func _build_upgrade_card(parent: VBoxContainer) -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
-	parent.add_child(card)
-	_upgrade_box = VBoxContainer.new()
-	_upgrade_box.add_theme_constant_override("separation", 10)
-	card.add_child(_upgrade_box)
-
-
-func _build_item_card(parent: VBoxContainer) -> void:
-	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 20)
-	parent.add_child(card)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	card.add_child(box)
-	box.add_child(UIStyle.title("道具（愛心幣・買一次永久生效）", 30, UIStyle.GOLD))
-
-	_item_box = VBoxContainer.new()
-	_item_box.add_theme_constant_override("separation", 10)
-	box.add_child(_item_box)
-
-
 # ---------------------------------------------------------------------------
 # 生命週期
 # ---------------------------------------------------------------------------
@@ -379,12 +332,6 @@ func _connect_signals() -> void:
 		_fishing.connect("nets_changed", _on_pool_changed)
 	if _fishing.has_signal("score_changed"):
 		_fishing.connect("score_changed", _on_score_changed)
-	if _fishing.has_signal("spear_changed"):
-		_fishing.connect("spear_changed", _on_upgrade_changed)
-	if _fishing.has_signal("net_changed"):
-		_fishing.connect("net_changed", _on_upgrade_changed)
-	if _fishing.has_signal("item_changed"):
-		_fishing.connect("item_changed", _on_item_changed)
 	if _fishing.has_signal("net_resolved"):
 		_fishing.connect("net_resolved", _on_net_resolved)
 
@@ -402,8 +349,6 @@ func _process(_delta: float) -> void:
 func _refresh() -> void:
 	_refresh_status()
 	_refresh_tool_styles()
-	_refresh_upgrades()
-	_refresh_items()
 
 
 ## 目前選中的工具：漁網模式＝net，其餘＝spear。
@@ -463,125 +408,6 @@ func _refresh_tool_styles() -> void:
 	_refresh_status()
 
 
-func _refresh_upgrades() -> void:
-	if _upgrade_box == null or _fishing == null:
-		return
-	for child in _upgrade_box.get_children():
-		_upgrade_box.remove_child(child)
-		child.queue_free()
-
-	var spear_level := int(_fishing.get("spear_level"))
-	var spear_max := int(_fishing.get("spear_max_level"))
-	_upgrade_box.add_child(_upgrade_row(
-		"%s Lv.%d / %d" % [str(_fishing.call("get_spear_name")), spear_level, spear_max],
-		"命中半徑 %d px（升級只加大小）" % int(round(float(_fishing.call("get_spear_radius")))),
-		_fishing.call("get_spear_upgrade_cost") as Dictionary,
-		spear_level >= spear_max, _on_upgrade_spear
-	))
-
-	var net_level := int(_fishing.get("net_level"))
-	var net_max := int(_fishing.get("net_max_level"))
-	_upgrade_box.add_child(_upgrade_row(
-		"%s Lv.%d / %d" % [str(_fishing.call("get_net_name")), net_level, net_max],
-		"張網半徑 %d px（升級只加大小）" % int(round(float(_fishing.call("get_net_radius")))),
-		_fishing.call("get_net_upgrade_cost") as Dictionary,
-		net_level >= net_max, _on_upgrade_net
-	))
-
-
-func _upgrade_row(title_text: String, stat_text: String, cost: Dictionary, maxed: bool, on_press: Callable) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 2)
-	info.add_child(UIStyle.label(title_text, 26, UIStyle.TEXT_LIGHT))
-	info.add_child(UIStyle.label(stat_text, 20, UIStyle.TEXT_MUTED))
-	if not maxed:
-		info.add_child(UIStyle.label("升級需　" + _cost_text(cost), 20, UIStyle.GOLD))
-	row.add_child(info)
-
-	var btn := UIStyle.button("已滿級" if maxed else "升級", UIStyle.MINT, UIStyle.TEXT_DARK, 26)
-	# 兩列按鈕寬高完全一致：不管文字是「升級」還是「已滿級」，右緣都切齊。
-	btn.custom_minimum_size = Vector2(UPGRADE_BTN_WIDTH, UPGRADE_BTN_HEIGHT)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	btn.clip_text = false
-	# 垂直不隨列高拉伸：升級列有 3 行說明、已滿列只有 2 行，
-	# 按鈕若跟著列撐高就會「一高一扁」。固定尺寸＋垂直置中，兩列完全同寬同高。
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if maxed:
-		UIStyle.apply_button_style(btn, UIStyle.LOCKED, UIStyle.TEXT_MUTED, true)
-	else:
-		var affordable := _gm != null and bool(_gm.call("has_resources", cost))
-		UIStyle.apply_button_style(
-			btn,
-			UIStyle.MINT if affordable else UIStyle.LOCKED,
-			UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
-			true
-		)
-		btn.pressed.connect(on_press)
-	row.add_child(btn)
-	return row
-
-
-func _refresh_items() -> void:
-	if _item_box == null or _fishing == null:
-		return
-	for child in _item_box.get_children():
-		_item_box.remove_child(child)
-		child.queue_free()
-
-	for item: Variant in (_fishing.get("item_defs") as Array):
-		if typeof(item) != TYPE_DICTIONARY:
-			continue
-		var def: Dictionary = item as Dictionary
-		var id := str(def.get("id", ""))
-		if id.is_empty():
-			continue
-		var owned := int(_fishing.call("get_item_owned", id))
-		var cap := int(def.get("max_stack", 1))
-		var price := int(def.get("price", 0))
-
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation", 2)
-		row.add_child(info)
-		info.add_child(UIStyle.label("%s　%d / %d" % [str(def.get("name", id)), owned, cap], 26, UIStyle.TEXT_LIGHT))
-		var desc := UIStyle.label(str(def.get("desc", "")), 20, UIStyle.TEXT_MUTED)
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.add_child(desc)
-
-		var btn := UIStyle.button("", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
-		btn.custom_minimum_size = Vector2(150, 72)
-		if owned >= cap:
-			btn.text = "已擁有"
-			UIStyle.apply_button_style(btn, UIStyle.BG_PANEL_HI, UIStyle.TEXT_MUTED, false)
-		else:
-			var cur := str(_fishing.get("item_currency"))
-			var affordable := _gm != null and bool(_gm.call("has_resources", {cur: price}))
-			btn.text = "%d %s" % [price, "金" if cur == "gold" else "心"]
-			UIStyle.apply_button_style(
-				btn,
-				UIStyle.GOLD if affordable else UIStyle.BG_PANEL_HI,
-				UIStyle.TEXT_DARK if affordable else UIStyle.TEXT_MUTED,
-				false
-			)
-			btn.pressed.connect(_on_buy_item.bind(id))
-		row.add_child(btn)
-		_item_box.add_child(row)
-
-
-func _cost_text(cost: Dictionary) -> String:
-	var parts: Array[String] = []
-	for key: Variant in cost.keys():
-		parts.append("%d%s" % [int(cost[key]), resource_name(str(key))])
-	return "／".join(parts)
-
-
 # ---------------------------------------------------------------------------
 # 訊號
 # ---------------------------------------------------------------------------
@@ -620,14 +446,6 @@ func _on_pool_changed(_cur: int, _max: int) -> void:
 
 func _on_score_changed(_score: int) -> void:
 	_refresh_status()
-
-
-func _on_upgrade_changed(_a: Variant = null, _b: Variant = null) -> void:
-	_refresh_upgrades()
-
-
-func _on_item_changed(_id: String, _owned: int) -> void:
-	_refresh_items()
 
 
 # ---------------------------------------------------------------------------
@@ -779,54 +597,3 @@ func _set_scroll_locked(locked: bool) -> void:
 			_lock_scroll_y = _lock_scroll.scroll_vertical
 			return
 		node = node.get_parent()
-
-
-func _on_upgrade_spear() -> void:
-	var result: Dictionary = _fishing.call("upgrade_spear") as Dictionary
-	toast("%s Lv.%d" % [str(_fishing.call("get_spear_name")), int(result.get("level", 0))] if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
-	_refresh()
-
-
-func _on_upgrade_net() -> void:
-	var result: Dictionary = _fishing.call("upgrade_net") as Dictionary
-	toast("%s Lv.%d" % [str(_fishing.call("get_net_name")), int(result.get("level", 0))] if bool(result.get("ok", false)) else str(result.get("reason", "無法升級")))
-	_refresh()
-
-
-func _on_buy_item(item_id: String) -> void:
-	if _fishing == null:
-		return
-	var def := _item_def(item_id)
-	var price := int(def.get("price", 0))
-	var item_name := str(def.get("name", item_id))
-	if price <= 0:
-		_do_buy_item(item_id)
-		return
-	var cur := str(_fishing.get("item_currency"))
-	if gm() == null or not bool(gm().call("has_resources", {cur: price})):
-		toast("%s不足（需要 %d）" % [RefillShop.currency_name(cur), price])
-		return
-	if cur == "gold":
-		# 金幣道具不跳愛心幣確認框（那是給要花真鑽的項目用的）。
-		_do_buy_item(item_id)
-		return
-	confirm_hearts("購買道具", [item_name], price, _do_buy_item.bind(item_id))
-
-
-func _item_def(item_id: String) -> Dictionary:
-	var list: Variant = _fishing.get("item_defs")
-	if typeof(list) != TYPE_ARRAY:
-		return {}
-	for item: Variant in (list as Array):
-		if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("id", "")) == item_id:
-			return item as Dictionary
-	return {}
-
-
-func _do_buy_item(item_id: String) -> void:
-	var result: Dictionary = _fishing.call("buy_item", item_id) as Dictionary
-	if not bool(result.get("ok", false)):
-		toast(str(result.get("reason", "無法購買")))
-		return
-	toast("已永久解鎖：%s" % str(_item_def(item_id).get("name", item_id)))
-	_refresh()

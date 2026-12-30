@@ -1,6 +1,8 @@
 class_name FishingPanel
 extends AutoPanel
 
+const FishingUpgradeCardsScript = preload("res://scripts/ui/modules/fish/FishingUpgradeCards.gd")
+
 ## ============================================================================
 ## FishingPanel.gd — 漁港掛機面板（純 GDScript，1080×1920）
 ##
@@ -19,6 +21,8 @@ var _mercy_bar: ProgressBar = null
 var _mercy_label: Label = null
 var _scale_label: Label = null
 var _scale_buttons: Dictionary = {}
+## TASK 02-E：魚叉／漁網升級列＋永久道具（與捕魚頁共用同一元件）。
+var _upgrade_cards: Control = null
 
 
 func _panel_title() -> String:
@@ -47,6 +51,11 @@ func _build_cards(container: VBoxContainer) -> void:
 	_net_card = build_upgrade_card("升級魚簍", "升級", UIStyle.MINT)
 	container.add_child(_net_card["card"])
 	(_net_card["button"] as Button).pressed.connect(_on_upgrade_net)
+
+	# TASK 02-E：手動魚叉／漁網升級與永久道具從捕魚頁搬到這裡，沿用同一份元件。
+	_upgrade_cards = FishingUpgradeCardsScript.new()
+	container.add_child(_upgrade_cards)
+	_upgrade_cards.call("setup", self, _fishing)
 
 	var species_card := UIStyle.card_container(UIStyle.BG_PANEL, 22)
 	var species_box := VBoxContainer.new()
@@ -94,6 +103,8 @@ func _refresh_all() -> void:
 	_refresh_species()
 	_refresh_king()
 	_refresh_scale()
+	if _upgrade_cards != null and is_instance_valid(_upgrade_cards):
+		_upgrade_cards.call("refresh")
 
 
 ## 魚王鱗片：顯示持有量與各兌換項目可用狀態。

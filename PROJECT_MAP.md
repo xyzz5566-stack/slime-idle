@@ -45,9 +45,27 @@
 | ＋號入口 | `_on_plus_pressed(kind)` → `_open_refill_popup(kind, anchor)` | TASK 02-D 起開購買浮窗 |
 | 購買浮窗生命週期 | `_open_refill_popup()` / `_close_refill_popup()` / `_on_refill_buy_requested(kind, groups)` | 同時只允許一個；`on_page_hidden()` 會收起 |
 | 舊購買入口（保留） | `_on_refill_pressed()` / `_on_net_refill_pressed()` | 直接買 1 次的舊路徑，仍可呼叫系統 API |
-| 升級列 | `_refresh_upgrades()` / `_upgrade_row()` / `_on_upgrade_spear()` / `_on_upgrade_net()` | TASK 02-E 預定搬去船塢 |
-| 永久道具 | `_build_item_card()` / `_on_buy_item()` / `_do_buy_item()` / `_item_def()` | 愛心幣道具走 `confirm_hearts()`；TASK 02-E 一併搬移 |
+| 升級列／永久道具 | **已移出**（TASK 02-E）→ 見 §2A 共用元件 | 捕魚頁不再有下方捲動區，池塘吃滿 |
 | 說明入口 | `make_header_action()` → `_help_btn` → `FishingHelpModal.gd` | 由 ModuleHub 標題列擺放 |
+
+## 2A. 升級＋永久道具共用元件（TASK 02-E）
+
+檔案：`scripts/ui/modules/fish/FishingUpgradeCards.gd`（`extends VBoxContainer`，preload 使用）
+
+| 項目 | 位置 | 說明 |
+|---|---|---|
+| 建立 | `setup(host, fishing)` → `_setup_now()` | 進樹後才取 `/root/GameManager`；重複呼叫安全（`_upgrade_box` 已存在就跳過） |
+| 版面 | `_build()` | 兩張卡：標題「升級魚叉／漁網」＋升級列；「道具（愛心幣・買一次永久生效）」＋道具列 |
+| 升級列 | `_refresh_upgrades()` / `_upgrade_row()` | 魚叉、漁網各一列；按鈕固定 148×52，有錢亮薄荷、沒錢灰、滿級「已滿級」 |
+| 道具列 | `_refresh_items()` | 走 `item_defs`、`get_item_owned()`、`item_currency`，已達 `max_stack` 顯示「已擁有」 |
+| 購買／升級 | `_on_upgrade_spear()` / `_on_upgrade_net()` / `_on_buy_item()` / `_do_buy_item()` / `_item_def()` | 一律呼叫 `FishingSystem` 既有 API；愛心幣道具走 `UIBridge.confirm_hearts` |
+| 訊號 | `_connect_signals()` / `_on_changed()` | 訂 `spear_changed` / `net_changed` / `item_changed` 後 `refresh()` |
+| 對外刷新 | `refresh()` | 宿主（船塢）在 `_refresh_all()` 內呼叫 |
+
+掛載點：`scripts/ui/modules/fish/FishingPanel.gd`（船塢）
+- `const FishingUpgradeCardsScript = preload(...)`（第 4 行）
+- `_build_cards()`：魚簍升級卡之後 `new()` → `add_child` → `call("setup", self, _fishing)`
+- `_refresh_all()`：末尾 `call("refresh")`
 
 ## 3. 購買浮窗（TASK 02-D）
 
@@ -94,7 +112,7 @@
 
 ## 7. 尚未建立索引（本次未掌握，不臆測）
 
-- 船塢（`FishingPanel.gd`）內部卡片結構與可插入位置 → TASK 02-E 開工時再補。
+- 船塢（`FishingPanel.gd`）其餘卡片（魚王鱗片兌換、歷史累計）的細節尚未逐項記錄。
 - 礦山頁 `scripts/ui/modules/mine/page.gd` 的補充入口細節（僅知存在 `_on_refill_pressed()`）：如需比照本次浮窗再補。
 - 其他模組（mine／cook／home_stead）的索引尚未建立。
 
@@ -104,3 +122,4 @@
 |---|---|---|
 | 2026-12-30 | 02-D.1 | 建立本檔：§1～§7 |
 | 2026-12-30 | 02-D.2 | 新增 §0 文件索引、現況與維護方式；§8 變更紀錄 |
+| 2026-12-30 | 02-E | 升級列／永久道具移出捕魚頁 → 新增 §2A 共用元件與船塢掛載點 |
