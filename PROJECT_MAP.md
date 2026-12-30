@@ -92,6 +92,9 @@
 | 連擊（TASK 03-A） | `scripts/FishingSystem.gd` | `_resolve_combo_op(op_id, caught)`（單一結算入口）、`_tick_combo_idle()`、`get_combo()`、`get_combo_failures()`、`is_golden_ready()`；訊號 `combo_changed`／`golden_ready`；參數在 `data/fishing.json` 的 `combo_chain`（`idle_seconds`／`max_failures`／`golden_at`） |
 | 黃金時間（TASK 03-B） | `scripts/FishingSystem.gd` | `is_golden_active()`／`golden_seconds_left()`／`_start_golden()`／`_refresh_golden()`／`_end_golden()`／`_tick_golden()`；訊號 `golden_started(combo, secs)`／`golden_refreshed(secs)`／`golden_ended(peak)`；參數 `combo_chain.golden_seconds`／`golden_yield_mult` |
 | 黃金倍率 | `FishingSystem._apply_gain()` | `_next_success_yield_mult()` 只乘 `fish`，愛心幣等其他獎勵不動；第 7 次本身的捕獲也吃 ×2 |
+| 連擊／黃金呼叫鏈 | `FishingSystem` | 魚叉命中→`_move_projectiles()`→`_resolve_combo_op(proj.id,1)`；魚叉飛完未中→`_resolve_combo_op(proj.id,0)`；撒網爆開→`_explode_net(center,radius,op_id)`→`_resolve_combo_op(op_id,caught.size())`。`_resolve_combo_op` 是唯一結算入口（同 `op_id` 去重），也是唯一啟動／刷新／結束黃金時間的地方 |
+| 倍率取用點 | `_resolve_catch()` → `_apply_gain()` | `_next_success_yield_mult()` 在 `_apply_gain` 內取值，因此每條魚只結算一次；`_resolve_catch` 不得再乘一次 |
+| 每幀更新 | `_process()` | 依序 `_tick_pools()` → `_tick_combo_idle()` → `_tick_golden()`；黃金中 `_tick_combo_idle` 直接 return，兩套計時互不覆寫 |
 | FeverSystem 視窗 API | `scripts/FeverSystem.gd` | `open_window(domain,secs)`／`refresh_window(domain,secs)`／`close_window(domain)`；漁港以 `open_window` 開啟，`is_active("fishing")` 的魚群刷新／稀有度加成照舊生效 |
 | 連擊觸發點 | `FishingSystem._move_projectiles()` | 魚叉命中 → `_resolve_combo_op(id,1)`；魚叉飛完未中 → `(id,0)`（不提前判定）；撒網 → `_explode_net(..., op_id)` 內以捕獲數結算一次 |
 | 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
