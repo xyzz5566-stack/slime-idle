@@ -4,7 +4,7 @@ extends UIModal
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
 
 ## ============================================================================
-## MiningHelpModal.gd — 探勘規則與礦物機率（問號彈窗）
+## MiningHelpModal.gd — 礦山規則與礦物機率（問號彈窗）
 ##
 ## 為什麼要搬出來：原本礦區上方那條六階色塊（煤炭／鐵礦／金礦／鑽石／
 ## 秘銀／星塵）沒人看得懂，礦區下方還有一行操作提示，兩者一起吃掉直屏
@@ -21,7 +21,7 @@ const SAMPLE_DEPTHS: Array[int] = [0, 50, 150, 300, 500, 800]
 func _build_content(box: VBoxContainer) -> void:
 	_dim.color = Color(0, 0, 0, 0.80)
 
-	var title := UIStyle.label("探勘規則", 46, UIStyle.TEXT_DARK)
+	var title := UIStyle.label("礦山規則", 46, UIStyle.TEXT_DARK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 

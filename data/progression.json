@@ -11,7 +11,7 @@
   "permanent_bonus": {
     "_comment": "各系統圖鑑/等級提供的永久加成。type=flat 為固定值，type=percent 為『基礎屬性 × 百分比』。",
     "cooking": {
-      "_comment": "美食圖鑑：首次製作某道料理 → 該屬性永久加成一次（不重複）。",
+      "_comment": "美食圖鑑：首次製作某道廚房 → 該屬性永久加成一次（不重複）。",
       "per_recipe_discovered": { "max_hp": 8, "hp_regen": 0.05 },
       "milestone_every": 3,
       "milestone_bonus": { "max_hp": 30 }

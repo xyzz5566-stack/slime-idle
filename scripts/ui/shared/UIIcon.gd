@@ -162,7 +162,7 @@ func _draw() -> void:
 		var font := UIStyle.get_bold_font() if UIStyle.has_cjk_font() else UIStyle.get_font()
 		var fs := UIStyle.fs(_font_size)
 		var width := font.get_string_size(_label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		# 字太長就縮字，而不是讓它頂出圓外：三字標籤（史萊姆）在 112px 圓上
+		# 字太長就縮字，而不是讓它頂出圓外：三字標籤（家園）在 112px 圓上
 		# 用原本字級會直接壓到圓弧外面，看起來像版面壞掉。
 		var limit := r * 1.54
 		if width > limit and width > 0.0:

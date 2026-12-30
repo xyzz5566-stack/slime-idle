@@ -82,7 +82,7 @@ func _ready() -> void:
 	refresh()
 
 
-## 指路用：迷你史萊姆要對準這顆「前往／領取獎勵」。
+## 指路用：迷你家園要對準這顆「前往／領取獎勵」。
 func action_button() -> Button:
 	return _btn
 

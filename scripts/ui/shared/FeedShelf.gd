@@ -1,9 +1,9 @@
 extends PanelContainer
 
 ## ============================================================================
-## FeedShelf.gd — 史萊姆頁的「食物欄」
+## FeedShelf.gd — 家園頁的「食物欄」
 ##
-## 只做三件事：列出庫存料理、單擊餵 1 份、長按連續餵。
+## 只做三件事：列出庫存的菜、單擊餵 1 份、長按連續餵。
 ## 「餵食演出」由外層（home/page.gd）負責，這裡只發訊號，
 ## 因為演出要動到場上的 SlimeView 與粒子，不該讓這個面板去摸別人的節點。
 ##
@@ -15,7 +15,7 @@ extends PanelContainer
 signal feed_one(recipe_id: String)
 signal feed_hold(recipe_id: String)
 ## 暗黑料理走獨立管線：CookingSystem.feed_dark_dish 自己給隨機永久屬性，
-## 不能流入一般 feed_slime（那道料理 base_gain 是空的，餵了等於白丟）。
+## 不能流入一般 feed_slime（那道廚房 base_gain 是空的，餵了等於白丟）。
 signal dark_fed(report: Dictionary)
 
 const HOLD_DELAY: float = 0.3
@@ -64,7 +64,7 @@ func _dish_row(recipe_id: String, amount: int) -> Control:
 	var card := PanelContainer.new()
 	var recipe: Dictionary = cooking.call("get_recipe", recipe_id) as Dictionary
 	var is_dark := bool(recipe.get("is_dark", false)) or recipe_id == DARK_RECIPE_ID
-	# 暗黑料理用紫黑邊框獨立標示：混在正常料理裡玩家會誤餵給主力史萊姆。
+	# 暗黑料理用紫黑邊框獨立標示：混在正常菜色裡玩家會誤餵給主力家園。
 	if is_dark:
 		card.add_theme_stylebox_override("panel",
 			UIStyle.panel(Color("#221026"), 14, Color("#8b5cf6"), 3))
@@ -89,7 +89,7 @@ func _dish_row(recipe_id: String, amount: int) -> Control:
 		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.add_child(tag)
 
-	# 這道料理一份給什麼：玩家要能比較「餵哪個划算」。
+	# 這道菜一份給什麼：玩家要能比較「餵哪個划算」。
 	var gain: Dictionary = recipe.get("base_gain", {}) as Dictionary
 	var mult := float(cooking.call("get_recipe_mult", recipe_id))
 	var parts: Array[String] = []

@@ -6,7 +6,7 @@ const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
 const FloatingTextScript = preload("res://scripts/ui/shared/FloatingText.gd")
 
 ## ============================================================================
-## mine/page.gd — 探勘頁模組
+## mine/page.gd — 礦山頁模組
 ##
 ## 版面：能量條 → 7×7 礦場視窗（可上下捲動）→ 三種開採模式 → 工具列
 ## 資料全來自 MiningSystem，本頁不自己算產出或扣資源。
@@ -21,20 +21,15 @@ var _energy_title: Label = null
 var _energy_label: Label = null
 var _energy_bar: ProgressBar = null
 var _energy_hint: Label = null
-var _refill_btn: Button = null
 ## 開採模式按鈕：mode -> Button
 var _mode_buttons: Dictionary = {}
 
 ## 工具列三顆比例色塊：mode -> {panel, fill, label}
 var _ratio_ui: Dictionary = {}
-var _bomb_btn: Button = null
-var _drill_btn: Button = null
 var _bomb_label: Label = null
 var _drill_label: Label = null
-## 下方獨立購買卡片區的左側說明文字。
-var _pick_buy_hint: Label = null
-var _bomb_buy_hint: Label = null
-var _drill_buy_hint: Label = null
+## 道具歸零時，工具按鈕本身變成「購買」；這三個記號記錄那顆按鈕的顯示模式。
+var _tool_buy_mode: Dictionary = {}
 ## 鎬子比例填充鈕（工具列最上方）。
 var _pick_fill: ProgressBar = null
 var _pick_label: Label = null
@@ -123,7 +118,7 @@ func _refresh_depth() -> void:
 # ---------------------------------------------------------------------------
 
 ## 黃金時間能量條：貼在能量卡下面，跟鎬子能量同一區。
-## 玩家在這裡最常猛丟炸彈，所以探勘的狂熱條一定要看得到。
+## 玩家在這裡最常猛丟炸彈，所以礦山的狂熱條一定要看得到。
 func _build_fever_bar() -> void:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 12)
 	content().add_child(card)
@@ -132,7 +127,7 @@ func _build_fever_bar() -> void:
 	card.add_child(bar)
 
 
-## ? 緊貼「探勘」標題右側，規則與機率說明全部收進彈窗。
+## ? 緊貼「礦山」標題右側，規則與機率說明全部收進彈窗。
 func make_header_action() -> Control:
 	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
 	_help_btn.custom_minimum_size = Vector2(56, 56)
@@ -317,7 +312,7 @@ func _build_tool_row() -> void:
 	tool_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.add_child(tool_pad)
 
-	# 三欄等寬並排（左：鎬子、中：炸彈、右：鑽頭）。
+	# 三欄等寬並排（左：炸彈、中：鎬子、右：鑽頭；owner 指定稿子與炸彈互換位置）。
 	# 每欄固定 160 高 = 上 120（75% 使用區）＋下 40（25% 購買區），
 	# 左右與上下邊緣完全切齊，三張卡拼成一條完整色帶。
 	var row := HBoxContainer.new()
@@ -325,16 +320,13 @@ func _build_tool_row() -> void:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tool_pad.add_child(row)
 
-	for kind: String in ["dig", "bomb", "drill"]:
+	for kind: String in ["bomb", "dig", "drill"]:
 		row.add_child(_build_tool_card(kind))
 
 	_restyle_tools()
 
-	# 購買區：同一個 stack 內，左右緣與上排工具列完全切齊。
-	stack.add_child(_build_buy_card())
-	# 底部安全間距：最後一列購買按鈕（鑽頭）不要被底部導覽列切掉一半。
-	# 導覽列約 100px 高，這裡留 112 讓三列購買項目完整露在導覽列上方；
-	# 捲動頁本身還會再加 SCROLL_BOTTOM_PAD，兩者相加絕對夠。
+	# 下方購買列已移除：道具歸零時，該顆工具按鈕自己變成「購買」。
+	# 底部安全間距保留，避免最後一列被底部導覽列切掉一半。
 	box.add_child(UIStyle.spacer(112))
 
 
@@ -343,23 +335,25 @@ func _build_tool_row() -> void:
 const TOOL_GREEN := Color("#3DDC84")
 const TOOL_ORANGE := Color("#FF9D3D")
 const TOOL_BLUE := Color("#3DA5FF")
-## 下方購買卡片區的深色底。
+
 const BUY_CARD_BG := Color("#1B2430")
+## 購買列已移除，這兩個常數仍供工具列邊距使用。
 
 
-## 單一工具按鈕：整顆純色塗滿（不畫剩餘比例），購買鈕全部移到下方獨立卡片。
+## 單一工具按鈕：整顆純色塗滿（不畫剩餘比例）。
+## 數量歸零時按鈕直接變「購買」（未來可插入看廣告領取）。
 func _build_tool_card(kind: String) -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_stretch_ratio = 1.0
-	col.custom_minimum_size = Vector2(0, 120)
+	col.custom_minimum_size = Vector2(0, 132)
 	col.add_theme_constant_override("separation", 0)
 
 	# --- 整顆純色按鈕 ---
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(0, 120)
+	panel.custom_minimum_size = Vector2(0, 132)
 	panel.add_theme_stylebox_override("panel", UIStyle.panel(_tool_solid_color(kind), 18))
 	col.add_child(panel)
 
@@ -381,7 +375,8 @@ func _build_tool_card(kind: String) -> Control:
 		click.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		click.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
 		click.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
-		click.pressed.connect(func() -> void: _set_mode("dig"))
+		# 鎬子能量歸零時，這顆改按「補充鎬子」，而不是切回挖掘模式。
+		click.pressed.connect(_on_pick_pressed)
 		panel.add_child(click)
 		return col
 
@@ -401,11 +396,25 @@ func _build_tool_card(kind: String) -> Control:
 
 	chip.drag_started.connect(_on_drag_started.bind(kind))
 	chip.drag_released.connect(_on_drag_released.bind(kind))
-	chip.connect("tapped", func(_c: Control) -> void: _set_mode(kind))
+	# 歸零＝點一下直接買；有數量＝點一下切模式，按住可拖曳施放。
+	chip.connect("tapped", func(_c: Control) -> void:
+		if int(_tool_buy_mode.get(kind, 0)) == 1:
+			_buy(kind)
+		else:
+			_set_mode(kind)
+	)
 	_tool_chips[kind] = chip
 	_tool_panels[kind] = {"panel": panel}
 
 	return col
+
+
+## 鎬子卡：有能量 → 切到挖掘模式；歸零 → 直接購買補充。
+func _on_pick_pressed() -> void:
+	if int(_tool_buy_mode.get("dig", 0)) == 1:
+		_on_refill_pressed()
+		return
+	_set_mode("dig")
 
 
 ## 卡片文字：純白粗體＋黑字陰影，壓在亮色與淡底上都清楚。
@@ -438,7 +447,12 @@ func _restyle_tools() -> void:
 	for kind: Variant in _tool_panels.keys():
 		var entry: Dictionary = _tool_panels[kind]
 		var base := _tool_solid_color(str(kind))
+		if int(_tool_buy_mode.get(str(kind), 0)) == 1:
+			# 歸零＝可購買：用金色讓「這顆現在是商店」一眼可辨。
+			base = UIStyle.GOLD
 		var active := _mode == str(kind)
+		if int(_tool_buy_mode.get(str(kind), 0)) == 1:
+			active = false
 		var panel: PanelContainer = entry.get("panel")
 		if panel == null:
 			continue
@@ -447,71 +461,12 @@ func _restyle_tools() -> void:
 			UIStyle.panel(
 				base.lightened(0.12) if active else base,
 				18,
-				UIStyle.GOLD if active else Color(0, 0, 0, 0.18),
+				UIStyle.GOLD if (active or int(_tool_buy_mode.get(str(kind), 0)) == 1) else Color(0, 0, 0, 0.18),
 				6 if active else 2
 			))
 
 
-## 購買區：獨立於比例色塊的深色卡片，三列都是「左說明＋右按鈕」。
-## 按鈕固定 200 寬，三列右緣完全切齊，不會像原本貼在色塊下的小條。
-## 購買卡片的內距；上排工具列用同一個數值包一層 MarginContainer，兩者左右切齊。
-const BUY_CARD_PAD: int = 16
-
-
-func _build_buy_card() -> Control:
-	var card := PanelContainer.new()
-	var bg := UIStyle.panel(BUY_CARD_BG, 18)
-	bg.set_content_margin_all(float(BUY_CARD_PAD))
-	card.add_theme_stylebox_override("panel", bg)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	card.add_child(box)
-
-	# --- 補充鎬子 ---
-	var pick_row := _buy_row()
-	_pick_buy_hint = UIStyle.label("補充鎬子（上限 %d）" % _pick_max(), 24, UIStyle.TEXT_LIGHT)
-	_pick_buy_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pick_buy_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pick_buy_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	pick_row.add_child(_pick_buy_hint)
-	_refill_btn = UIStyle.button("購買", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
-	_refill_btn.custom_minimum_size = Vector2(200, 64)
-	_refill_btn.pressed.connect(_on_refill_pressed)
-	pick_row.add_child(_refill_btn)
-	box.add_child(pick_row)
-
-	# --- 炸彈／鑽頭 ---
-	for kind: String in ["bomb", "drill"]:
-		var row := _buy_row()
-		var title := "炸彈" if kind == "bomb" else "鑽頭"
-		var hint := UIStyle.label(
-			"%s ×%d" % [title, int(_mining.call("get_tool_count", kind))], 24, UIStyle.TEXT_LIGHT
-		)
-		hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(hint)
-
-		var buy := UIStyle.button("購買", UIStyle.GOLD, UIStyle.TEXT_DARK, 22)
-		buy.custom_minimum_size = Vector2(200, 64)
-		buy.pressed.connect(func() -> void: _buy(kind))
-		row.add_child(buy)
-
-		if kind == "bomb":
-			_bomb_buy_hint = hint
-			_bomb_btn = buy
-		else:
-			_drill_buy_hint = hint
-			_drill_btn = buy
-		box.add_child(row)
-
-	return card
-
-
-func _buy_row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	return row
+## 下方購買列已移除（2026-12-30）：道具歸零時點該顆工具按鈕即購買。
 
 
 func _buy(kind: String) -> void:
@@ -536,7 +491,8 @@ func _on_drag_started(card: Control, kind: String) -> void:
 	if _mining == null or _grid == null:
 		return
 	if int(_mining.call("get_tool_count", kind)) <= 0:
-		toast("沒有%s了，先買一個" % ("炸彈" if kind == "bomb" else "鑽頭"))
+		# 歸零＝這顆按鈕就是購買入口：點一下就買，不用先找購買列。
+		_buy(kind)
 		return
 	_drag_kind = kind
 	_drag_chip = card
@@ -696,7 +652,7 @@ func _refresh_energy() -> void:
 	# 注意：這具函式不能因為能量條沒建就提早 return。
 	# 目前 _build_body() 沒有建 _build_energy_card()，_energy_bar／_energy_label／
 	# _energy_hint 全是 null；以前在這裡 return，工具列的「鎬子 數量/上限」
-	# 就永遠停在初始值（看起來像探勘完全不消耗）。
+	# 就永遠停在初始值（看起來像礦山完全不消耗）。
 	if _mining == null:
 		return
 	var cur := int(_mining.call("get_energy"))
@@ -739,42 +695,33 @@ func _update_pick_card(cur: int, mx: int) -> void:
 		_pick_fill.value = float(clampi(cur, 0, mx))
 	if _pick_label != null:
 		_pick_label.text = "鎬子 %d/%d" % [cur, mx]
-	# 同一個節點也當兩列購買卡的資訊源：保持與 MiningSystem 即時值一致。
-	if _pick_buy_hint != null:
-		_pick_buy_hint.text = "補充鎬子（上限 %d）" % mx
+	# 鎬子歸零：這顆卡改當「補充鎬子」商店入口。
+	var was_buy := int(_tool_buy_mode.get("dig", 0)) == 1
+	_tool_buy_mode["dig"] = 1 if cur <= 0 else 0
+	if cur <= 0:
+		_refresh_refill()
+	# 金色＝可購買、綠色＝可挖：狀態換了要立刻換色。
+	if was_buy != (cur <= 0):
+		_restyle_tools()
 
 
-## 秒數 → HH:MM:SS（探勘回滿動輒好幾小時，分:秒不夠用）。
+## 秒數 → HH:MM:SS（礦山回滿動輒好幾小時，分:秒不夠用）。
 func _hms(seconds: float) -> String:
 	var total := maxi(0, int(ceil(seconds)))
 	return "%02d:%02d:%02d" % [total / 3600, (total % 3600) / 60, total % 60]
 
 
-## 補充按鈕：價格階梯由 RefillShop 決定，這裡只負責顯示與呼叫。
+## 鎬子歸零時，鎬子卡顯示補充價格（價格階梯由 RefillShop 決定）。
 func _refresh_refill() -> void:
-	if _refill_btn == null or _mining == null:
+	if _pick_label == null or _mining == null:
 		return
 	var price: Dictionary = _mining.call("get_refill_price") as Dictionary
 	var currency := str(price.get("currency", "gold"))
 	var amount := int(price.get("amount", 0))
-	var full := int(_mining.call("get_energy")) >= int(_mining.call("get_energy_max"))
-	if _pick_buy_hint != null:
-		_pick_buy_hint.text = "補充鎬子（上限 %d）" % _pick_max()
-
-	if full:
-		_refill_btn.text = "已滿"
-		_refill_btn.disabled = true
+	if int(_tool_buy_mode.get("dig", 0)) != 1:
 		return
-
-	# 這裡就是「購買鎬子」：付金幣／愛心幣把鎬子能量補滿一段。
-	_refill_btn.text = "%s %d" % [RefillShop.currency_name(currency), amount]
-	_refill_btn.disabled = not bool((_mining.call("can_buy_refill") as Dictionary).get("ok", false))
-	# 金幣次數用完就轉愛心幣色，玩家一眼知道「今天免費的用完了」。
-	UIStyle.apply_button_style(
-		_refill_btn,
-		UIStyle.GOLD if currency == "gold" else UIStyle.CORAL,
-		UIStyle.TEXT_DARK,
-		_refill_btn.disabled)
+	# 歸零＝可購買：文案直接寫「購買 +價格」，玩家不必再找別顆按鈕。
+	_pick_label.text = "購買 %s %d" % [RefillShop.currency_name(currency), amount]
 
 
 func _on_refill_pressed() -> void:
@@ -794,18 +741,19 @@ func _on_refill_pressed() -> void:
 func _refresh_tools() -> void:
 	if _mining == null:
 		return
-	if _bomb_label != null:
-		_bomb_label.text = "炸彈 ×%d" % int(_mining.call("get_tool_count", "bomb"))
-	if _drill_label != null:
-		_drill_label.text = "鑽頭 ×%d" % int(_mining.call("get_tool_count", "drill"))
-	if _bomb_buy_hint != null:
-		_bomb_buy_hint.text = "炸彈 ×%d" % int(_mining.call("get_tool_count", "bomb"))
-	if _drill_buy_hint != null:
-		_drill_buy_hint.text = "鑽頭 ×%d" % int(_mining.call("get_tool_count", "drill"))
-	if _bomb_btn != null:
-		_bomb_btn.text = "%d 金幣" % int(_mining.call("get_tool_price", "bomb"))
-	if _drill_btn != null:
-		_drill_btn.text = "%d 金幣" % int(_mining.call("get_tool_price", "drill"))
+	for kind: String in ["bomb", "drill"]:
+		var count := int(_mining.call("get_tool_count", kind))
+		var label: Label = _bomb_label if kind == "bomb" else _drill_label
+		var price := int(_mining.call("get_tool_price", kind))
+		_tool_buy_mode[kind] = 1 if count <= 0 else 0
+		if label == null:
+			continue
+		if count <= 0:
+			# 歸零＝這顆按鈕變成購買入口（未來可在此插入看廣告領取）。
+			label.text = "購買 %d 金幣" % price
+		else:
+			label.text = ("炸彈 ×%d" if kind == "bomb" else "鑽頭 ×%d") % count
+	_restyle_tools()
 
 
 func _refresh_stats_only() -> void:
@@ -833,9 +781,8 @@ func _on_cell_pressed(x: int, y: int) -> void:
 			var cell_id := str(result.get("cell", ""))
 			var tier_name := str(result.get("tier_name", ""))
 			var tier_color := str(result.get("tier_color", ""))
-			if cell_id == "dirt":
-				_float_at(spot, "挖開", Color("#9aa7b4"), 24)
-			elif cell_id == "hard_rock":
+			# 空白岩層（泥土）不飄字：玩家一路挖下去，畫面被「挖開」洗版很吵。
+			if cell_id == "hard_rock":
 				_float_at(spot, "硬岩 ×3", Color("#d4d4d8"), 24)
 			if not tier_name.is_empty():
 				# 直接寫「+1 藍晶礦」：玩家要知道挖到的是哪一種礦，不是「+1 礦石」。
@@ -946,7 +893,7 @@ func _process(_delta: float) -> void:
 	if _lock_scroll != null:
 		_lock_scroll.scroll_vertical = _lock_scroll_y
 	# 先同步鎬子數字再判斷提示文字：這些節點可能不存在（能量卡未建），
-	# 但工具列那顆一定要更新，否則探勘後數字會凍住。
+	# 但工具列那顆一定要更新，否則礦山後數字會凍住。
 	var cur := int(_mining.call("get_energy"))
 	var mx := _pick_max()
 	if _energy_bar != null:

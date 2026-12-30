@@ -18,7 +18,7 @@ func setup(first_title: String) -> void:
 
 
 func _build_content(box: VBoxContainer) -> void:
-	var title := UIStyle.title("歡迎來到史萊姆牧場", 38, UIStyle.CARD_GOLD)
+	var title := UIStyle.title("歡迎來到家園牧場", 38, UIStyle.CARD_GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 

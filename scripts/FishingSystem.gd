@@ -84,7 +84,7 @@ var special_names: Array[String] = ["閃光鱘", "幽靈鰩"]
 var _special_timer: float = 0.0
 
 # --- 幸運魚（黃金錦鯉／深海巨魷）-------------------------------------------
-# 低機率魚種，抓到額外給高階料理素材或 1~2 愛心幣，並補魚叉。
+# 低機率魚種，抓到額外給高階廚房素材或 1~2 愛心幣，並補魚叉。
 var lucky_ids: Array[String] = ["golden_koi", "giant_squid"]
 var lucky_heart_min: int = 1
 var lucky_heart_max: int = 2
@@ -1142,7 +1142,7 @@ func _spawn_logic(delta: float) -> void:
 	var interval := spawn_interval
 	if fever != null and bool(fever.call("is_active", "fishing")):
 		interval = spawn_interval / 3.0
-	# 徽章加成：出海速度（縮短魚群生成間隔）。
+	# 徽章加成：漁港速度（縮短魚群生成間隔）。
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null:
 		var speed_mult := float(ach.call("stat_multiplier", "fishing_speed"))
@@ -1854,7 +1854,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 
 	# 魚王（最終階級）：三層獎勵。
 	#   (1) 首次釣獲：圖鑑永久屬性 + 專屬徽章（只給一次）
-	#   (2) 跨系統高階關鍵材料（料理／突破）
+	#   (2) 跨系統高階關鍵材料（廚房／突破）
 	#   (3) 大量 fish + 15~30 愛心幣 + 魚叉補給
 	var is_king := bool(fish.get("king", false)) or type_id == king_id
 	var first_king_catch := false
@@ -1894,7 +1894,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			spear_count += float(king_spear_bonus)
 			spears_changed.emit(get_spear_count(), get_spear_max())
 
-	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階料理素材或 1~2 愛心幣，
+	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階廚房素材或 1~2 愛心幣，
 	# 並補 3 支魚叉。補魚叉只有手動命中才算（撒網也吃，但要讓玩家有驚喜感）。
 	var is_lucky := false
 	if lucky_ids.has(type_id) and not type_has_hearts:
@@ -1912,7 +1912,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			spears_changed.emit(get_spear_count(), get_spear_max())
 
 	# 稀有魚種獎勵：依 JSON 的 heart_min~max 給愛心幣，並掉跨系統連動素材
-	# （料理 / 突破用），高階另補魚叉。數值全在 data/fishing.json，程式不寫死。
+	# （廚房 / 突破用），高階另補魚叉。數值全在 data/fishing.json，程式不寫死。
 	if not type_def.is_empty():
 		var hmin := int(type_def.get("heart_min", 0))
 		var hmax := int(type_def.get("heart_max", 0))
@@ -1975,7 +1975,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 	return {"fish": fish, "gained": gained, "score": gained_score, "report": report}
 
 
-## 出海稀有掉落（深海魚油／黃金魚鱗）。
+## 漁港稀有掉落（深海魚油／黃金魚鱗）。
 ## 只有大魚有機會；距離越遠（正規化 0~1）機率越高；撒網命中機率打折。
 func _roll_rare_drops(fish: Dictionary, at: Vector2, via_net: bool) -> Dictionary:
 	var table := get_node_or_null("/root/RareDropTable")
@@ -2017,7 +2017,7 @@ func _apply_gain(gained: Dictionary) -> void:
 	if codex != null and codex.has_method("get_stat_modifiers"):
 		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
 		mult *= 1.0 + _num(cm, "fish_yield_percent", 0.0)
-	# 出海只產魚，其他一律交給 ResourceDB 擋。
+	# 漁港只產魚，其他一律交給 ResourceDB 擋。
 	for key: Variant in gained.keys():
 		var amount := int(gained[key])
 		if mult > 1.0:

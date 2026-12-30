@@ -3,11 +3,11 @@ extends RefCounted
 ## ============================================================================
 ## mine/module.gd — 模組身分證
 ##
-## 探勘頁。只要這個資料夾存在，UIRoot 會自動掛上這一頁。
+## 礦山頁。只要這個資料夾存在，UIRoot 會自動掛上這一頁。
 ## ============================================================================
 
 const PAGE_ID := "mine"
-const PAGE_TITLE := "探勘"
+const PAGE_TITLE := "礦山"
 const PAGE_SCRIPT := "res://scripts/ui/modules/mine/hub.gd"
 const NAV_ORDER := 30
 const IN_NAV := true

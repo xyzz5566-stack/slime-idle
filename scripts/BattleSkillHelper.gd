@@ -97,7 +97,7 @@ func get_player_hit_damage() -> float:
 
 
 ## 局外養成 + 局內加成的唯一入口。
-## 局外：GameManager.get_player_combat_stats()（料理/鍛造/圖鑑/建築）。
+## 局外：GameManager.get_player_combat_stats()（廚房/鍛造/圖鑑/建築）。
 ## 局內：run_bonus（Roguelike 三選一），每次戰鬥開始時清空重算。
 func get_combat_stats() -> Dictionary:
 	var gm: Node = system.get("_gm") as Node
@@ -313,7 +313,7 @@ func simulate_stage(stage: Dictionary, options: Dictionary = {}) -> Dictionary:
 	var hp_regen: float = maxf(0.0, _read(stats, "hp_regen", 0.0))
 	var incoming_factor: float = float(system.get("incoming_damage_factor"))
 
-	# 重裝騎士被動【史萊姆硬化】：受擊後有機率獲得護盾。
+	# 重裝騎士被動【家園硬化】：受擊後有機率獲得護盾。
 	# 護盾是本場獨立的一條吸收值，不寫回 stats、也不計入 player_hp；
 	# 戰鬥結束就消失（restart 不累積），否則重刷關卡會越打越硬。
 	var shield_cfg: Dictionary = _read_dict(stats, "shield")

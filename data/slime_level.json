@@ -1,5 +1,5 @@
 {
-  "_comment": "史萊姆全域等級。經驗只由戰鬥勝利提供，料理／探勘／出海都不給經驗 —— 戰鬥是唯一推進軸。每 5 級一個小節點（只吃戰鬥素材），每 10 級一次大突破（戰鬥素材＋指定料理），把六個系統串起來。",
+  "_comment": "史萊姆全域等級。經驗只由戰鬥勝利提供，廚房／礦山／漁港都不給經驗 —— 戰鬥是唯一推進軸。每 5 級一個小節點（只吃戰鬥素材），每 10 級一次大突破（戰鬥素材＋指定廚房），把六個系統串起來。",
   "exp": {
     "_comment": "升到 level N 需要 curve_base * N^curve_pow 經驗。",
     "curve_base": 12,
@@ -9,7 +9,7 @@
   },
   "max_level": 60,
   "preview_from_level": 3,
-  "_preview_comment": "基準預告等級；另外「距離節點 2 級內」一律提前預告（owner 2026-12-04：Lv.8 就看得到 Lv.10 的指定料理，才有時間去廚房準備）。",
+  "_preview_comment": "基準預告等級；另外「距離節點 2 級內」一律提前預告（owner 2026-12-04：Lv.8 就看得到 Lv.10 的指定廚房，才有時間去廚房準備）。",
   "breakthroughs": [
     {
       "level": 5,
@@ -159,7 +159,7 @@
     }
   ],
   "_breakthrough_comment": "reward 是永久屬性加成，套用後寫進 GameManager 的突破加成總表，跟圖鑑／鍛造一起進戰鬥屬性。",
-  "_node_comment": "kind=minor 是小節點（奇數 5 級），kind=major 是大突破（10 的倍數，額外要吃料理）。兩者都用同一條 do_breakthrough 流程。",
+  "_node_comment": "kind=minor 是小節點（奇數 5 級），kind=major 是大突破（10 的倍數，額外要吃廚房）。兩者都用同一條 do_breakthrough 流程。",
   "body": {
     "_comment": "體型成長：等級與餵食都會讓立繪變大。scale 是最終顯示倍率，weight 是給玩家看的體重（kg）。",
     "scale_min": 1.0,
@@ -173,7 +173,7 @@
     "_weight_comment": "體重 = base_weight × scale³（體積感），純顯示。"
   },
   "_look_comment": "大突破（10 的倍數）可解鎖進階外觀特徵；look 由 SlimeView 畫出來，不影響數值。",
-  "_shape_comment": "餵食料理會累積 shape_exp（見 CookingSystem.feed_slime）；等級與 shape_exp 一起決定體型倍率。",
+  "_shape_comment": "餵食廚房會累積 shape_exp（見 CookingSystem.feed_slime）；等級與 shape_exp 一起決定體型倍率。",
   "looks": {
     "_comment": "大突破解鎖的進階外觀（純視覺，不影響數值）。key 對應 breakthroughs 的 look，name 顯示在突破卡上。",
     "aura": {

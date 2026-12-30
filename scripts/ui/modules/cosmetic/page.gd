@@ -34,7 +34,7 @@ func _build_body() -> void:
 	build_header()
 	content().add_child(_build_rule_notice())
 
-	# 上半部：中央史萊姆即時預覽
+	# 上半部：中央家園即時預覽
 	var preview_holder := Control.new()
 	preview_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_holder.custom_minimum_size = Vector2(0, 320)

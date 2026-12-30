@@ -1,16 +1,16 @@
 extends Control
 
 ## ============================================================================
-## SlimePointerGuide.gd — 迷你史萊姆指路
+## SlimePointerGuide.gd — 迷你家園指路
 ##
 ## 為什麼要有：新手看著主頁的教學卡，卻不知道那顆「前往」在哪裡；
-## 純文字說明在小螢幕上等於沒說。這裡直接派一隻迷你史萊姆站在目標按鈕
+## 純文字說明在小螢幕上等於沒說。這裡直接派一隻迷你家園站在目標按鈕
 ## 上方，用對話泡泡加跳動箭頭指著它，玩家點下去就走到下一步。
 ##
 ## 設計原則：
 ##   1. 全程 MOUSE_FILTER_IGNORE：指路圖示不能吃掉目標按鈕的點擊。
 ##   2. 每幀追蹤目標按鈕的 global rect，捲動、換頁、換步驟都會自動跟上。
-##   3. 目標為 null 或不可見時整隻隱藏，不在畫面上留孤單的史萊姆。
+##   3. 目標為 null 或不可見時整隻隱藏，不在畫面上留孤單的家園。
 ## ============================================================================
 
 const SLIME_SIZE := Vector2(96, 78)
@@ -34,7 +34,7 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	# 對話泡泡（先建，畫在史萊姆後面沒關係，位置不重疊）。
+	# 對話泡泡（先建，畫在家園後面沒關係，位置不重疊）。
 	_bubble = PanelContainer.new()
 	_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := UIStyle.panel(UIStyle.CARD, 18)
@@ -49,7 +49,7 @@ func _build() -> void:
 	_bubble_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bubble.add_child(_bubble_label)
 
-	# 史萊姆本體：圓潤薄荷色方塊 + 兩顆眼睛，沒有美術圖也看得懂。
+	# 家園本體：圓潤薄荷色方塊 + 兩顆眼睛，沒有美術圖也看得懂。
 	_slime = PanelContainer.new()
 	_slime.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_slime.custom_minimum_size = SLIME_SIZE
@@ -114,7 +114,7 @@ func _reposition() -> void:
 	var rect := _target.get_global_rect()
 	var center_x := rect.position.x + rect.size.x * 0.5
 
-	# 泡泡疊在史萊姆上方；史萊姆踩在目標按鈕上方。
+	# 泡泡疊在家園上方；家園踩在目標按鈕上方。
 	var slime_pos := Vector2(
 		center_x - SLIME_SIZE.x * 0.5,
 		rect.position.y - SLIME_SIZE.y - 54.0

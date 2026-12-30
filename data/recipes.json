@@ -1,5 +1,5 @@
 {
-  "_comment": "料理 v2：8 段時程（中心 1 小時效率最高）、料理台 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。時程與效率由 data/timers.json 決定，配方只指定 tier。",
+  "_comment": "廚房 v2：8 段時程（中心 1 小時效率最高）、廚房格 3→9 格用愛心幣擴充、加速 = ceil(剩餘分鐘/5) 心。時程與效率由 data/timers.json 決定，配方只指定 tier。",
   "recipes": [
     {
       "id": "recipe_slime_jelly",
@@ -58,7 +58,7 @@
       "bonus_rewards": {
         "dish": 14
       },
-      "_comment": "第一個吃礦石的配方，讓探勘有出口。",
+      "_comment": "第一個吃礦石的配方，讓礦山有出口。",
       "style": "slow",
       "color": "#d8953d"
     },
@@ -125,7 +125,7 @@
         "dish": 150,
         "heart_coins": 3
       },
-      "_comment": "純魚礦料理：不吃農作，讓三個產區都有用途。",
+      "_comment": "純魚礦廚房：不吃農作，讓三個產區都有用途。",
       "style": "slow",
       "color": "#27a8c9"
     },
@@ -154,7 +154,7 @@
     },
     {
       "id": "recipe_star_dish",
-      "name": "星辰料理",
+      "name": "星辰廚房",
       "icon": "res://assets/icons/star_dish.png",
       "unlock_stage": 15,
       "tier": "t12h",
@@ -372,7 +372,7 @@
     },
     {
       "id": "recipe_dark_dish",
-      "name": "暗黑料理",
+      "name": "暗黑廚房",
       "unlock_stage": 999,
       "hidden": true,
       "is_dark": true,
@@ -385,7 +385,7 @@
     }
   ],
   "auto": {
-    "_comment": "自動料理：廚房等級決定自動開火的間隔，只煮已解鎖且材料足夠的配方。離線只結算自動料理產出的資源（不入屬性，屬性要靠玩家自己收成）。",
+    "_comment": "自動煮菜：廚房等級決定自動開火的間隔，只煮已解鎖且材料足夠的配方。離線只結算自動煮菜產出的資源（不入屬性，屬性要靠玩家自己收成）。",
     "enabled": true,
     "cap_hours": 8,
     "kitchen": {
@@ -441,7 +441,7 @@
       120
     ],
     "per_level_percent": 0.06,
-    "_percent_comment": "每升 1 級，該料理的永久屬性與體型經驗 +6%。",
+    "_percent_comment": "每升 1 級，該廚房的永久屬性與體型經驗 +6%。",
     "breakthrough_every": 5,
     "_break_comment": "每 5 級節點突破：需要 rare（跨系統稀有物）＋金幣。未突破則等級停在該節點前。",
     "breakthroughs": [

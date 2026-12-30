@@ -8,7 +8,7 @@ extends UIPage
 ## 條件只有一份（CodexSystem），UI 自己再判一次必定會不同步。
 ##
 ## 分頁（任務 3-2）：
-##   四大收集：魚類 / 礦石 / 料理 / 種子（走 category_entries）
+##   四大收集：魚類 / 礦石 / 廚房 / 種子（走 category_entries）
 ##   舊有分類：職業 / 技能（走 entries_of，獎勵仍在，不能藏起來）
 ##
 ## 每列固定顯示：
@@ -17,9 +17,9 @@ extends UIPage
 ## ============================================================================
 
 const CATEGORY_TABS: Array[Dictionary] = [
-	{"id": "fish", "name": "魚類", "source": "出海取得"},
-	{"id": "ore", "name": "礦石", "source": "探勘取得"},
-	{"id": "recipe", "name": "料理", "source": "料理解鎖"},
+	{"id": "fish", "name": "魚類", "source": "漁港取得"},
+	{"id": "ore", "name": "礦石", "source": "礦山取得"},
+	{"id": "recipe", "name": "廚房", "source": "廚房解鎖"},
 	{"id": "seed", "name": "種子", "source": "種植解鎖"},
 	{"id": "crop", "name": "農作", "source": "收成取得"},
 	{"id": "jobs", "name": "職業", "source": "轉職解鎖"},
@@ -42,8 +42,8 @@ const STAT_NAMES: Dictionary = {
 	"defense_percent": "防禦（減傷）",
 	"battle_exp_percent": "戰鬥經驗",
 	"battle_loot_percent": "戰鬥掉落",
-	"cooking_gain_percent": "料理效果",
-	"farm_yield_percent": "農莊產出",
+	"cooking_gain_percent": "廚房效果",
+	"farm_yield_percent": "田莊產出",
 	"fish_yield_percent": "漁場產出",
 	"mine_yield_percent": "礦場產出",
 }
@@ -330,9 +330,9 @@ func _refresh_summary() -> void:
 
 ## 每個分頁要顯示哪一組套裝。
 ## category = 用 require_category 宣告的新式套裝；domain = require_domain 的
-## 舊式全收集套裝（農莊／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
+## 舊式全收集套裝（田莊／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
 ## 為什麼要分開：gathering 一個 section 同時裝了農／漁／礦三組，
-## 只靠 section 過濾會讓「魚類」分頁列出農莊套裝（實測 5 列 vs 應有 2 列）。
+## 只靠 section 過濾會讓「魚類」分頁列出田莊套裝（實測 5 列 vs 應有 2 列）。
 const TAB_SET_FILTERS: Dictionary = {
 	"fish": {"category": "fish", "domain": "fish"},
 	"ore": {"category": "ore", "domain": "mine"},

@@ -1,11 +1,14 @@
 class_name ConfirmModal
 extends UIModal
 
+## 玩家偏好（preload 不用等 class_name 快取重建）。
+const UiPrefsScript := preload("res://scripts/ui/shared/UiPrefs.gd")
+
 ## ============================================================================
 ## ConfirmModal.gd — 通用「扣愛心幣」二次確認
 ##
-## 為什麼要有這一支：愛心幣是稀有貨幣（只能靠料理、每日、任務慢慢累積），
-## 但開墾農地、擴充料理欄位、換素材都是一按就扣。玩家在手機上滑動時
+## 為什麼要有這一支：愛心幣是稀有貨幣（只能靠廚房、每日、任務慢慢累積），
+## 但開墾農地、擴充廚房欄位、換素材都是一按就扣。玩家在手機上滑動時
 ## 手指掃過就沒了 220 心，這種事不能靠「反正有 toast」補救。
 ##
 ## 只要金額 > 0 就走這裡：標題講清楚「買什麼」、內文寫清楚「花多少」。
@@ -35,15 +38,21 @@ func setup(title: String, lines: Array, cost: int, currency_label: String = "愛
 		_lines.append(str(line))
 	_cost = cost
 	_currency_label = currency_label
-	# 全域低於 100 愛心幣免二次確認：掛上場景後直接視同按了「確認」。
+	# 全域低於 100 愛心幣免二次確認（設定可關掉大額確認）：
+	# 掛上場景後直接視同按了「確認」。
 	_apply_auto_confirm_if_eligible()
 	return self
 
 
 # 判斷是否為低於 100 愛心幣且可免二次確認（排除農田第 10 格開墾）
 func _is_auto_confirm_hearts(title: String, lines: Array[String], cost: int, currency_label: String) -> bool:
-	if currency_label != "愛心幣" or cost <= 0 or cost >= 100:
+	if currency_label != "愛心幣" or cost <= 0:
 		return false
+	# 玩家在設定關掉「大額支出確認」後，不論金額都直接扣。
+	if not UiPrefsScript.hearts_confirm_enabled():
+		return true
+	if cost < 100:
+		return true
 	var text := title + " " + " ".join(lines)
 	if text.find("農田") != -1 and (text.find("10") != -1 or text.find("開墾") != -1):
 		return false

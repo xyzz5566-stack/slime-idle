@@ -130,7 +130,7 @@ func _on_pressed() -> void:
 	action_pressed.emit(step)
 
 
-## 指路用：給主頁的迷你史萊姆對準這顆「前往」。
+## 指路用：給主頁的迷你家園對準這顆「前往」。
 func action_button() -> Button:
 	return _btn
 

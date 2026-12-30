@@ -1,12 +1,15 @@
 class_name QuickSettingsModal
 extends UIModal
 
+## 玩家偏好（preload 不用等 class_name 快取重建）。
+const UiPrefsScript := preload("res://scripts/ui/shared/UiPrefs.gd")
+
 ## ============================================================================
 ## QuickSettingsModal.gd — 頂角「設定」彈窗
 ##
 ## 只放三個最常動的項目：音效開關、音量加減、重播教學。
 ## 其他規則說明一律收在「?」PageHelpModal，不在此堆文字。
-## 研究筆記已改放料理頁「三格神秘研究」標題列（📝 筆記），這裡不再重複入口。
+## 研究筆記已改放廚房頁「三格神秘研究」標題列（📝 筆記），這裡不再重複入口。
 ## ============================================================================
 
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
@@ -14,6 +17,7 @@ const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd
 var _page_id: String = ""
 var _sound_btn: Button = null
 var _volume_label: Label = null
+var _confirm_btn: Button = null
 
 
 func setup(page_id: String) -> void:
@@ -53,6 +57,17 @@ func _build_content(box: VBoxContainer) -> void:
 	plus.pressed.connect(_on_volume.bind(0.1))
 	vol_row.add_child(plus)
 
+	# 愛心幣大額支出確認：「100 心以上要再按一次」可以關掉，
+	# 常買大東西的玩家不必每次都被彈窗擋一次。
+	var confirm_row := HBoxContainer.new()
+	confirm_row.add_theme_constant_override("separation", 12)
+	box.add_child(confirm_row)
+	confirm_row.add_child(UIStyle.label("大額確認", 28, UIStyle.TEXT_DARK))
+	_confirm_btn = UIStyle.button("開", UIStyle.MINT, UIStyle.TEXT_DARK, 26)
+	_confirm_btn.custom_minimum_size = Vector2(140, 68)
+	_confirm_btn.pressed.connect(_on_confirm_pressed)
+	confirm_row.add_child(_confirm_btn)
+
 	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
 	add_primary_button(box, "重播操作教學", UIStyle.MINT,
 		func() -> void:
@@ -67,6 +82,12 @@ func _audio() -> Node:
 
 
 func _refresh() -> void:
+	# 大額確認開關不吃 AudioSystem：先更新，避免音效系統缺席時整列不刷新。
+	if _confirm_btn != null:
+		var guard := UiPrefsScript.hearts_confirm_enabled()
+		_confirm_btn.text = "開" if guard else "關"
+		UIStyle.apply_button_style(_confirm_btn, UIStyle.MINT if guard else UIStyle.LOCKED,
+			UIStyle.TEXT_DARK if guard else UIStyle.TEXT_MUTED, true)
 	var audio := _audio()
 	if audio == null:
 		return
@@ -92,4 +113,9 @@ func _on_volume(delta: float) -> void:
 	if audio == null:
 		return
 	audio.call("set_volume", clampf(float(audio.get("volume_scale")) + delta, 0.0, 1.0))
+	_refresh()
+
+
+func _on_confirm_pressed() -> void:
+	UiPrefsScript.set_hearts_confirm_enabled(not UiPrefsScript.hearts_confirm_enabled())
 	_refresh()

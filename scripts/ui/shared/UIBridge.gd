@@ -1,6 +1,9 @@
 class_name UIBridge
 extends RefCounted
 
+## 玩家偏好（preload 不用等 class_name 快取重建）。
+const UiPrefsScript := preload("res://scripts/ui/shared/UiPrefs.gd")
+
 ## ============================================================================
 ## UIBridge.gd — 頁面 ↔ 外殼（UIRoot）的唯一通道
 ##
@@ -71,8 +74,10 @@ static func confirm_hearts(
 	from: Node, title: String, lines: Array, cost: int, on_confirm: Callable
 ) -> bool:
 	# 小額（< 100 愛心幣）免彈窗直接執行，避免每次買小東西都卡一層。
+	# 設定關掉「大額支出確認」後，任何金額都直接扣。
 	# 例外：「金幣改以愛心幣」的首次開墾仍要確認，玩家得知道貨幣換了。
-	if cost > 0 and cost < 100 and not _is_currency_switch_notice(title, lines):
+	var guard_off := cost > 0 and (cost < 100 or not UiPrefsScript.hearts_confirm_enabled())
+	if guard_off and not _is_currency_switch_notice(title, lines):
 		if on_confirm.is_valid():
 			on_confirm.call()
 		return true
@@ -96,7 +101,7 @@ static func _is_currency_switch_notice(title: String, lines: Array) -> bool:
 	return false
 
 
-## 頁面切換（例如戰敗後跳去料理）。外殼不在時靜默失敗。
+## 頁面切換（例如戰敗後跳去廚房）。外殼不在時靜默失敗。
 static func goto_page(from: Node, page_id: String) -> bool:
 	var shell := _shell(from)
 	if shell != null and shell.has_method("goto_page"):

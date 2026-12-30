@@ -4,8 +4,8 @@ extends Node
 ## GuideSystem.gd — 新手主線引導（8 步）
 ##
 ## 為什麼要這個：TutorialSystem 只負責「解鎖系統」，玩家解鎖完還是不知道
-## 下一步該做什麼。這裡給一條明確主線：出海 → 農莊 → 料理 → 強化 →
-## 戰鬥 → 探勘 → 圖鑑 → 養成，每一步都顯示標題、進度、獎勵與目標分頁。
+## 下一步該做什麼。這裡給一條明確主線：漁港 → 田莊 → 廚房 → 強化 →
+## 戰鬥 → 礦山 → 圖鑑 → 養成，每一步都顯示標題、進度、獎勵與目標分頁。
 ##
 ## 設計原則：
 ##   1. 步驟全部在 data/guide.json，程式不寫死數字。
@@ -40,10 +40,10 @@ const GAMEPLAY_TABS: Dictionary = {
 }
 const TAB_TITLES: Dictionary = {
 	"stage": "戰鬥",
-	"fish": "出海",
-	"homestead": "農莊",
-	"cook": "料理",
-	"mine": "探勘",
+	"fish": "漁港",
+	"homestead": "田莊",
+	"cook": "廚房",
+	"mine": "礦山",
 }
 const HOME_TAB: String = "home"
 
@@ -229,7 +229,7 @@ func tab_unlock_hint(page_id: String) -> String:
 		"cook":
 			return "先完成第一次收成"
 		"mine":
-			return "先餵食史萊姆一次"
+			return "先餵食家園一次"
 	return "先完成新手引導"
 
 
@@ -619,7 +619,7 @@ func _metric_value(metric: String) -> int:
 	return 0
 
 
-## 美食圖鑑：只算已解鎖的「recipe:」條目（料理＝美食）。
+## 美食圖鑑：只算已解鎖的「recipe:」條目（廚房＝美食）。
 func _food_codex_count() -> int:
 	var codex := get_node_or_null("/root/CodexSystem")
 	if codex == null:

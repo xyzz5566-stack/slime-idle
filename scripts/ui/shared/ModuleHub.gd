@@ -4,8 +4,8 @@ extends UIPage
 ## ============================================================================
 ## ModuleHub.gd — 「玩法 / 掛機」雙頁切換器
 ##
-## 為什麼要這一層：出海、料理、家園都同時有
-##   (a) 手動玩法頁（原 page.gd：射魚、料理欄位、農地）
+## 為什麼要這一層：漁港、廚房、家園都同時有
+##   (a) 手動玩法頁（原 page.gd：射魚、廚房欄位、農地）
 ##   (b) 自動掛機面板（FishingPanel / CookingPanel / HomesteadPanel）
 ## 兩者都需要存在，但不該各佔一格底部導覽（8 頁已經滿了）。
 ##
@@ -37,6 +37,17 @@ func _default_tab() -> String:
 	return "auto"
 
 
+## 子類別覆寫：兩顆分頁按鈕的文字。
+## 為什麼不寫死「玩法／掛機」：每個樂園都有自己的名字
+## （漁港＝捕魚／船塢、礦山＝挖礦／石室、廚房＝下廚／餐坊、田莊＝種田／農舍）。
+func _play_tab_label() -> String:
+	return "玩法"
+
+
+func _auto_tab_label() -> String:
+	return "掛機"
+
+
 var _header: HBoxContainer = null
 
 
@@ -51,7 +62,7 @@ func _build_body() -> void:
 	seg.add_theme_constant_override("separation", 10)
 	add_below_header(seg, 1)
 
-	for entry: Array in [["auto", "掛機"], ["play", "玩法"]]:
+	for entry: Array in [["auto", _auto_tab_label()], ["play", _play_tab_label()]]:
 		var key := str(entry[0])
 		var btn := UIStyle.tab_pill(str(entry[1]), 32)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -107,7 +118,7 @@ func _attach_header_action() -> void:
 	if not (extra is Control):
 		return
 	_header.add_child(extra as Control)
-	# 要放最右的（農莊種子商店）就留在最後；其餘維持「標題正右邊」。
+	# 要放最右的（田莊種子商店）就留在最後；其餘維持「標題正右邊」。
 	var at_right := _gameplay.has_method("header_action_at_right") \
 		and bool(_gameplay.call("header_action_at_right"))
 	if not at_right:

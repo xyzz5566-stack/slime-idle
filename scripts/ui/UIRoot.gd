@@ -50,7 +50,7 @@ var _nav_panel: PanelContainer = null
 ## 右上角的圓形快速鍵（主頁／每日／爭奪／市集）。做成陣列是為了方便未來
 ## 直接從 data 增減項目，而不是每次都要改版面程式。
 ## 三顆就好：市集已經在底部六格裡，再放一顆角落鍵會變成同一個頁面兩個入口。
-## 「home（史萊姆）」已收進底部導覽第一格，右上角不再放重複入口。
+## 「home（家園）」已收進底部導覽第一格，右上角不再放重複入口。
 ## 留著只會讓玩家以為那是另一個功能，實際點下去跟底部第一格一樣。
 var _corner_keys: Array[String] = ["daily", "territory", "market", "shop"]
 var _corner_icons: Dictionary = {}   ## key -> UIIcon
@@ -61,7 +61,7 @@ var _corner_holder: Control = null
 ## 它不隨頁面內容長高，也不會被推到畫面下方。
 var _utility_holder: Control = null
 var _utility_sound_btn: Button = null
-## 右側功能頁（每日／地盤／市集／商店）的返回鍵：一律回到「史萊姆」主頁。
+## 右側功能頁（每日／地盤／市集／商店）的返回鍵：一律回到「家園」主頁。
 ## 這四頁沒有底部導覽可回，玩家只能按手機返回鍵，等於迷路。
 var _back_btn: Button = null
 var _modal_layer: Control = null
@@ -83,7 +83,7 @@ func _ready() -> void:
 	_build_pages()
 	_build_nav()
 
-	# 開場固定回史萊姆頁：那是玩家的「家」，不是排序第一的玩法頁。
+	# 開場固定回家園頁：那是玩家的「家」，不是排序第一的玩法頁。
 	if pages.has("home"):
 		_show_page("home")
 	elif not _modules.is_empty():
@@ -428,11 +428,11 @@ func _build_layout() -> void:
 
 ## 右上角：主頁 / 每日 / 爭奪 / 市集 四個圓形鍵，垂直排列。
 ##
-## 為什麼要獨立於底部導覽：底部只留「玩法入口」（出海、戰鬥、探勘、料理、
+## 為什麼要獨立於底部導覽：底部只留「玩法入口」（漁港、戰鬥、礦山、廚房、
 ## 市集、家園），而主頁、每日、地盤是「隨時要能回去看一眼」的功能，
 ## 擺在角落才不會跟玩法搶位置。
 ## 全螢幕模式：把底部導覽、右上圓形鍵、左上小圖示列、返回鍵全部收起來，
-## 只留畫面內容。主頁（史萊姆）會呼叫這個，其他頁面切回去時要還原。
+## 只留畫面內容。主頁（家園）會呼叫這個，其他頁面切回去時要還原。
 ## 只動可見性，不動版面結構，所以切換是零成本的。
 func set_chrome_visible(on: bool) -> void:
 	_chrome_hidden = not on
@@ -847,7 +847,7 @@ func _on_nav_pressed(page_id: String) -> void:
 			show_toast(str(tutorial.call("lock_reason", page_id)))
 			return
 
-	# 已經在這一頁 → 再點一次回主頁（出海裡點出海、農莊裡點農莊都一樣）。
+	# 已經在這一頁 → 再點一次回主頁（漁港裡點漁港、田莊裡點田莊都一樣）。
 	# 玩家不必先找右上角的圓形鍵，拇指留在下面就好。
 	if page_id == current_page:
 		_show_page("home")
@@ -866,7 +866,7 @@ func goto_page(page_id: String) -> void:
 	_show_page(page_id)
 
 
-## 供料理頁在收成時讓首頁那隻史萊姆跳一下。
+## 供廚房頁在收成時讓首頁那隻家園跳一下。
 func find_slime_view() -> SlimeView:
 	for page: Control in pages.values():
 		var found := _search_slime(page)

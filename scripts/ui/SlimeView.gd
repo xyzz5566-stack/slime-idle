@@ -2,10 +2,10 @@ class_name SlimeView
 extends Control
 
 ## ============================================================================
-## SlimeView.gd — 程序化繪製的史萊姆
+## SlimeView.gd — 程序化繪製的家園
 ##
 ## 為什麼用 _draw() 而不是 Sprite2D：這階段沒有美術資源，用程式畫出可辨識的
-## 史萊姆輪廓，UI 版面與互動就能先驗證。之後換成 AnimatedSprite2D 時，
+## 家園輪廓，UI 版面與互動就能先驗證。之後換成 AnimatedSprite2D 時，
 ## 只要把這支換掉，外部 API（set_cosmetics / play_bounce）不變。
 ## ============================================================================
 
@@ -263,7 +263,7 @@ var _pending_target: Vector2 = Vector2.ZERO
 var _has_pending: bool = false
 var _pending_color: Color = Color.WHITE
 ## 場上的食物（任意丟，owner 定案）：local 座標的落地點 + 顏色。
-## 用 SlimeView 自己畫，不另外開節點——食物與史萊姆必須共用同一套座標，
+## 用 SlimeView 自己畫，不另外開節點——食物與家園必須共用同一套座標，
 ## 否則觸手/嘴的判定點會和看到的圖差一格。
 var _drops: Array[Dictionary] = []
 var _drop_cd: float = 0.0
@@ -420,7 +420,7 @@ func _drop_at(local: Vector2) -> void:
 			dir = Vector2(1.0, 0.0)
 		p = body + dir.normalized() * r * 2.0
 		p = Vector2(clampf(p.x, lo.x, hi.x), clampf(p.y, lo.y, hi.y))
-	# 還沒有真實料理資料時，先輪流用三種替代品（草莓／杯子蛋糕／柳橙）。
+	# 還沒有真實廚房資料時，先輪流用三種替代品（草莓／杯子蛋糕／柳橙）。
 	var kinds := ["berry", "cupcake", "orange"]
 	var cols := [Color("#e8506b"), Color("#e8b978"), Color("#f59a3c")]
 	var idx := randi() % kinds.size()
@@ -1118,7 +1118,7 @@ func z_scale(z: float) -> float:
 	return lerpf(1.0, Z_SCALE_NEAR, (zz - r) / (1.0 - r))
 
 
-## 史萊姆目前的深度：只由「離休息線多遠」決定，站著就是 1.0。
+## 家園目前的深度：只由「離休息線多遠」決定，站著就是 1.0。
 func _slime_z() -> float:
 	return z_from_screen_y(_center_y() + _deform_offset.y)
 
@@ -1811,7 +1811,7 @@ func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1,
 		"t": 0.0,
 		# 深度：食物掉在畫面的哪個高度，就屬於那一層（越下方越大）。
 		"z": z_from_screen_y(local_pos.y),
-		# food_id → assets/food/<id>.png（料理自己帶圖）；kind → 程式替代品。
+		# food_id → assets/food/<id>.png（廚房自己帶圖）；kind → 程式替代品。
 		"food_id": food_id,
 		"kind": kind,
 	})
@@ -1888,7 +1888,7 @@ func _spawn_eat_sparks(food_color: Color, power: float) -> void:
 			"v": dir * speed + tan_dir * tang,
 			"life": 0.0,
 			"max": lerpf(0.46, 0.86, t),
-			# 半徑以身體半徑為基準（不是固定像素），才不會在大史萊姆身上變成芝麻。
+			# 半徑以身體半徑為基準（不是固定像素），才不會在大家園身上變成芝麻。
 			"r": 0.0,
 			"r_base": lerpf(0.042, 0.085, t) * power,
 			"col": food_color.lerp(Color(1, 1, 1, 1), 0.55 if i % 3 == 0 else 0.0),
@@ -2011,8 +2011,8 @@ func _draw() -> void:
 	_draw_storm_swirl()
 
 	var center := Vector2(size.x * center_ratio.x, _center_y())
-	# 2.5D 繪製順序：先畫比史萊姆「遠」的食物，身體畫完再畫比它「近」的，
-	# 這樣近處食物會蓋住史萊姆，遠處食物被史萊姆蓋住。
+	# 2.5D 繪製順序：先畫比家園「遠」的食物，身體畫完再畫比它「近」的，
+	# 這樣近處食物會蓋住家園，遠處食物被家園蓋住。
 	_draw_drops(false)
 	# 2.5D：半徑以「舞台寬 × 0.14」為基準，再用深度縮放。
 	# base_radius_px 由 page 依舞台寬設定，兩條路都乘同一條 z 曲線。
@@ -2156,7 +2156,7 @@ func _draw() -> void:
 		var sx := cos(a) * radius * squash
 		var sy := sin(a) * radius * stretch
 		if sin(a) < 0.0:
-			# 越靠近正上方拉得越長，做出史萊姆的錐形頭
+			# 越靠近正上方拉得越長，做出家園的錐形頭
 			var t := -sin(a)
 			sy *= 1.0 + 0.34 * pow(t, 3.0)
 			# 同時往內收一點，讓尖頂不會太寬
@@ -2621,7 +2621,7 @@ func _draw_composite(origin: Vector2, radius: float, squash: float, stretch: flo
 			var cap := _tentacle_capsule(origin, radius)
 			if cap.size() >= 3:
 				var merged := _largest_poly(Geometry2D.merge_polygons(cover, cap))
-				# 只取到觸手本體（沒黏上身體）時退回身體輪廓，避免整顆史萊姆消失。
+				# 只取到觸手本體（沒黏上身體）時退回身體輪廓，避免整顆家園消失。
 				var shape := merged if _poly_area(merged) >= _poly_area(cover) * 0.60 else cover
 				# fillet：先內縮 r 再外擴 r → 凹角變半徑 r 的圓角（凸角不動）。
 				var r := radius * FILLET_RATIO
@@ -2967,7 +2967,7 @@ func _draw_tentacle_root_blend(origin: Vector2, radius: float,
 		return
 	# 佔位做法（無正式融合素材時）：把「穿出身體輪廓那一段」用同一張觸手貼圖
 	# 在本體貼圖之後再畫一次。效果＝本體外描邊在觸手寬度內被中斷，
-	# 讀成一顆史萊姆長出觸手，而不是一根管子插在描邊外面。
+	# 讀成一顆家園長出觸手，而不是一根管子插在描邊外面。
 	# 正式融合素材到位後，上一段的 root_tex 分支會直接返回，這段不會執行。
 	_draw_tentacle_rim_bridge(origin, radius)
 
@@ -3181,10 +3181,10 @@ func _draw_tentacle_mesh(origin: Vector2, radius: float) -> void:
 				Color(1.0, 1.0, 0.2, 0.35), 1.0, true)
 
 
-## 場上食物：畫在史萊姆之前（z 較低），所以用同一個 local 座標系。
+## 場上食物：畫在家園之前（z 較低），所以用同一個 local 座標系。
 ## 食物本體沿用「豆形 + 同色細描邊」語彙，與嘴裡的凹洞同一套材質。
-## near_only = false → 只畫「比史萊姆遠」的食物（在身體之前呼叫）
-## near_only = true  → 只畫「比史萊姆近」的食物（在身體之後呼叫）
+## near_only = false → 只畫「比家園遠」的食物（在身體之前呼叫）
+## near_only = true  → 只畫「比家園近」的食物（在身體之後呼叫）
 func _draw_drops(near_only: bool) -> void:
 	var slime_z := _slime_z()
 	var order: Array[Dictionary] = []
@@ -3202,7 +3202,7 @@ func _draw_drops(near_only: bool) -> void:
 		var col: Color = d["col"]
 		var rar := float(d["rarity"])
 		# 食物固定螢幕大小，不跟身體縮：身體改成 0.14 之後，
-		# 若仍用 radius 比例，食物會跟史萊姆一樣大。
+		# 若仍用 radius 比例，食物會跟家園一樣大。
 		var zs := z_scale(float(d.get("z", 1.0)))
 		var r := FOOD_PX * (1.0 + 0.10 * minf(rar, 6.0)) * zs
 		var t := float(d["t"])
@@ -3216,7 +3216,7 @@ func _draw_drops(near_only: bool) -> void:
 		draw_set_transform(Vector2(at.x, p.y + rr * 0.92), 0.0, Vector2(1.0, 0.32))
 		draw_circle(Vector2.ZERO, rr * 1.02, Color(0.14, 0.20, 0.26, 0.13))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		# 有對應料理圖就用圖；沒有才用程式畫的替代品。
+		# 有對應廚房圖就用圖；沒有才用程式畫的替代品。
 		if not _draw_food_tex(d, at, rr):
 			_draw_food_fallback(d, at, rr, col)
 		if rar >= 4.0:
@@ -3224,12 +3224,12 @@ func _draw_drops(near_only: bool) -> void:
 				Color(1.0, 0.95, 0.7, 0.18 + 0.10 * sin(t * 3.0)), maxf(1.0, rr * 0.14), true)
 
 
-## 食物基準半徑（螢幕像素）。獨立於身體大小，避免縮小史萊姆後食物相對變巨大。
+## 食物基準半徑（螢幕像素）。獨立於身體大小，避免縮小家園後食物相對變巨大。
 const FOOD_PX: float = 11.0
 
 
-## 料理圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
-## 以後每道料理各自丟圖進來即可生效，不必改程式。
+## 廚房圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
+## 以後每道廚房各自丟圖進來即可生效，不必改程式。
 var _food_tex_cache: Dictionary = {}
 
 
@@ -3252,7 +3252,7 @@ func _draw_food_tex(d: Dictionary, at: Vector2, r: float) -> bool:
 	return true
 
 
-## 替代品（等料理圖到齊前的佔位）：草莓／杯子蛋糕／柳橙片 三選一，
+## 替代品（等廚房圖到齊前的佔位）：草莓／杯子蛋糕／柳橙片 三選一，
 ## 用 drop 的 "kind" 決定，沒指定就依顏色挑最接近的一種。
 func _draw_food_fallback(d: Dictionary, at: Vector2, r: float, col: Color) -> void:
 	match str(d.get("kind", "")):
@@ -3355,7 +3355,7 @@ func _quad_bezier(a: Vector2, b: Vector2, c: Vector2, t: float) -> Vector2:
 	return a * (u * u) + b * (2.0 * u * t) + c * (t * t)
 
 
-## 體內的料理：一個沒有高光、柔邊的圓，靠「縮小」消失。
+## 體內的廚房：一個沒有高光、柔邊的圓，靠「縮小」消失。
 ## 為什麼不淡出：兩個對立色相以 RGB 線性混合必經中性灰（見消化規格 §4）。
 func _draw_food(origin: Vector2, radius: float, squash: float, stretch: float) -> void:
 	if _food_t < 0.0:

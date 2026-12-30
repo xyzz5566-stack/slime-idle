@@ -349,7 +349,7 @@ func _apply_event(ev: Dictionary) -> void:
 				# 傷害全被護盾吃掉：畫面上不能顯示「受到 0 傷害」。
 				_push_log("護盾完全抵擋", Color("#9fd4ff"))
 		"shield_gain":
-			# 騎士【史萊姆硬化】觸發。只影響演出：護盾不是額外血量，
+			# 騎士【家園硬化】觸發。只影響演出：護盾不是額外血量，
 			# 不改變 player_hp，也不畫進血條（那會跟結算數字矛盾）。
 			_shield_flash = 1.0
 			_spawn_float("護盾", _player_pos() + Vector2(0, -140), Color("#9fd4ff"), 1.2, false)
@@ -515,7 +515,7 @@ func _draw_joystick() -> void:
 
 
 ## 戰鬥戰報：最近 4 筆，越上面越舊（淡出）。
-## 為什麼要有：直屏中間那一大片如果只放兩隻小史萊姆會很空，
+## 為什麼要有：直屏中間那一大片如果只放兩隻小家園會很空，
 ## 而玩家其實想知道「剛剛發生了什麼」——這比裝飾線有用得多。
 func _draw_log(w: float, arena: Rect2) -> void:
 	if _log_entries.is_empty():
@@ -616,7 +616,7 @@ func _draw_combatants(_w: float) -> void:
 
 	# VS
 	var gy := _ground_y()
-	# VS 放「兩顆頭中間的縫」：跟身體同高會被史萊姆蓋掉看不見。
+	# VS 放「兩顆頭中間的縫」：跟身體同高會被家園蓋掉看不見。
 	draw_string(UIStyle.get_bold_font(), Vector2(size.x * 0.5 - 34.0, gy - 320.0), "VS",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, UIStyle.fs(40), Color(1, 1, 1, 0.18))
 

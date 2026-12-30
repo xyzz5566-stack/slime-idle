@@ -1,6 +1,6 @@
 {
   "_comment": "跨系統稀有掉落物機率表。每個玩法只掉自己那一組（跟 resources.json 的 domain 一致），日常食材不受影響。程式用 scripts/RareDropTable.gd 讀這份，改數字不必改程式。",
-  "_design": "稀有物是作物升級與料理配方突破的材料，故意分散在四個玩法，逼玩家把每個系統都摸一遍。",
+  "_design": "稀有物是作物升級與廚房配方突破的材料，故意分散在四個玩法，逼玩家把每個系統都摸一遍。",
   "battle": {
     "_comment": "通關時擲骰。boss=true 的關卡（stages.json 的 \"boss\": true）機率 × boss_multiplier；掃蕩（sweep）機率 × sweep_scale，避免掛機刷爆。",
     "boss_multiplier": 2.5,

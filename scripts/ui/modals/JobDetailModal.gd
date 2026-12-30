@@ -5,7 +5,7 @@ extends UIModal
 ##
 ## 從主頁等級旁的職業徽章打開。重置走二次確認（ConfirmModal），
 ## 費用一律問 SlimeLevelSystem.effective_reset_cost()——
-## 成就【全能史萊姆大師】會把它永久減半，按鈕與扣款必須是同一個數字。
+## 成就【全能家園大師】會把它永久減半，按鈕與扣款必須是同一個數字。
 ## ============================================================================
 
 signal reset_done()
@@ -98,7 +98,7 @@ func _on_reset_pressed() -> void:
 	var confirm: Control = load("res://scripts/ui/modals/ConfirmModal.gd").new()
 	confirm.call("setup", "重置職業",
 		["確定花費 %d 愛心幣重置職業並重新選擇嗎？" % cost,
-		 "重置後會立刻開啟三選一，史萊姆等級、裝備與圖鑑進度都不受影響。"],
+		 "重置後會立刻開啟三選一，家園等級、裝備與圖鑑進度都不受影響。"],
 		cost)
 	confirm.connect("confirmed", _do_reset)
 	var parent := get_parent()

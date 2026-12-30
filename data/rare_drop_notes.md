@@ -7,12 +7,12 @@
 | --- | --- | --- | --- |
 | `monster_essence` | 魔物精華 | 戰鬥 | 關卡通關機率；Boss 關 ×2.5、掃蕩 ×0.45 |
 | `crown_shard` | 史萊姆王冠碎片 | 戰鬥 | Boss 關機率掉落（低機率） |
-| `deep_fish_oil` | 深海魚油 | 出海 | 大魚、距離越遠機率越高；撒網 ×0.7 |
-| `golden_scale` | 黃金魚鱗 | 出海 | 同上，機率更低 |
-| `salt_crystal` | 鹽晶 | 探勘 | 炸彈炸到 120m 以下的硬岩石／黑曜石 |
-| `magma_core` | 火成岩核心 | 探勘 | 同上，機率更低 |
-| `mutant_fruit` | 變異黃金果實 | 農莊 | 收成時機率伴生；作物每 5 級 +5 個百分點 |
-| `herb_leaf` | 香草葉 | 農莊 | 同上，機率較高 |
+| `deep_fish_oil` | 深海魚油 | 漁港 | 大魚、距離越遠機率越高；撒網 ×0.7 |
+| `golden_scale` | 黃金魚鱗 | 漁港 | 同上，機率更低 |
+| `salt_crystal` | 鹽晶 | 礦山 | 炸彈炸到 120m 以下的硬岩石／黑曜石 |
+| `magma_core` | 火成岩核心 | 礦山 | 同上，機率更低 |
+| `mutant_fruit` | 變異黃金果實 | 田莊 | 收成時機率伴生；作物每 5 級 +5 個百分點 |
+| `herb_leaf` | 香草葉 | 田莊 | 同上，機率較高 |
 
 數值全部在 `data/rare_drops.json`。
 
@@ -20,4 +20,4 @@
 
 - **作物等級**（`data/homestead.json` → `crop_levels`）：只吃金幣＋該作物收成；每 5 級提高稀有伴生率。
 - **配方等級突破**（`data/recipes.json` → `recipe_levels.breakthroughs`）：Lv.5/10/15/20 各要一組稀有物＋金幣。
-- **史萊姆大突破**（`data/slime_level.json` → `breakthroughs`）：仍走獸肉／皮革＋指定料理，維持「戰鬥是主線」。
+- **史萊姆大突破**（`data/slime_level.json` → `breakthroughs`）：仍走獸肉／皮革＋指定廚房，維持「戰鬥是主線」。

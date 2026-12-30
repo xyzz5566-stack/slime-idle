@@ -290,7 +290,7 @@ func _gathering_entries() -> Array[Dictionary]:
 	var ore_rarity: Dictionary = config.get("ore_rarity", {}) as Dictionary
 	var fish_rarity_map: Dictionary = config.get("fish_rarity", {}) as Dictionary
 
-	# 農莊
+	# 田莊
 	var homestead := get_node_or_null("/root/HomesteadSystem")
 	if homestead != null:
 		for raw: Variant in (homestead.get("crops") as Array):
@@ -517,7 +517,7 @@ func refresh() -> void:
 
 
 # ============================================================================
-# 四大圖鑑分頁（魚／礦／料理／農作種子）
+# 四大圖鑑分頁（魚／礦／廚房／農作種子）
 # ============================================================================
 
 ## 圖鑑分頁定義。順序即 UI 顯示順序；資料一律現查，不寫死條目。
@@ -590,7 +590,7 @@ func category_entries(category_id: String) -> Dictionary:
 				if str(e.get("id", "")).begins_with("ore:"):
 					entries.append(e)
 		"recipe":
-			tab_name = "料理"
+			tab_name = "廚房"
 			entries = _recipe_entries()
 		"seed":
 			tab_name = "農作種子"
@@ -755,7 +755,7 @@ func _set_active(set_def: Dictionary) -> bool:
 				got += 1
 		return total > 0 and got >= total
 
-	# 3) 分類門檻：四大圖鑑（魚／礦／料理／種子）各自收滿 N 條
+	# 3) 分類門檻：四大圖鑑（魚／礦／廚房／種子）各自收滿 N 條
 	# min_unlocked 用「現查條目數」判定，新增內容時門檻自動跟著走，
 	# 不會出現「資料加了、套裝差一項」這種沉默的壞掉。
 	var category := str(set_def.get("require_category", ""))
@@ -765,7 +765,7 @@ func _set_active(set_def: Dictionary) -> bool:
 		var need := maxi(min_unlocked, 1)
 		return int(block.get("unlocked", 0)) >= need
 
-	# 4) 整段全收集（例如「料理大師」= 全部食譜）
+	# 4) 整段全收集（例如「廚房大師」= 全部食譜）
 	if bool(set_def.get("require_all_section", false)):
 		var section_id := str(set_def.get("_section_id", ""))
 		if section_id.is_empty():
@@ -952,8 +952,8 @@ func _bonus_text(bonus: Variant) -> String:
 		"defense_percent": "防禦",
 		"battle_exp_percent": "戰鬥經驗",
 		"battle_loot_percent": "戰鬥掉落",
-		"cooking_gain_percent": "料理效果",
-		"farm_yield_percent": "農莊產出",
+		"cooking_gain_percent": "廚房效果",
+		"farm_yield_percent": "田莊產出",
 		"fish_yield_percent": "漁場產出",
 		"mine_yield_percent": "礦場產出",
 	}

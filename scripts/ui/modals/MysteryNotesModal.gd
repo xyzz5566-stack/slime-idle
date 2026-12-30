@@ -6,7 +6,7 @@ extends UIModal
 ##
 ## 內容三區塊：
 ##   (a) 已解鎖的隱藏食譜
-##   (b) 史萊姆連敗 5 次撿到的線索紙條（存在 CookingSystem 存檔）
+##   (b) 家園連敗 5 次撿到的線索紙條（存在 CookingSystem 存檔）
 ##   (c) 最近一次研發的方向提示
 ## 便條紙配色（淡黃底、暖色字）與一般奶油彈窗區隔，像貼在牆上的備忘。
 ## ============================================================================
@@ -52,10 +52,10 @@ func _build_content(box: VBoxContainer) -> void:
 	box.add_child(UIStyle.hsep(2, NOTE_LINE))
 
 	# (b) 連敗線索紙條
-	box.add_child(_section_label("史萊姆撿到的線索紙條"))
+	box.add_child(_section_label("家園撿到的線索紙條"))
 	var clues: Array = notes.get("loss_streak_clues", []) as Array
 	if clues.is_empty():
-		box.add_child(_body_label("目前沒有線索。連敗 5 次史萊姆會幫忙找紙條。"))
+		box.add_child(_body_label("目前沒有線索。連敗 5 次家園會幫忙找紙條。"))
 	else:
 		for clue: Variant in clues:
 			var label := _body_label("・" + str(clue))

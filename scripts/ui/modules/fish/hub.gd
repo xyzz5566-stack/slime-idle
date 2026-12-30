@@ -11,6 +11,15 @@ func _panel_script_path() -> String:
 	return "res://scripts/ui/modules/fish/FishingPanel.gd"
 
 
-## 出海是「點進去就要能玩」的模組，預設直接開射擊場。
+## 漁港是「點進去就要能玩」的模組，預設直接開射擊場。
 func _default_tab() -> String:
 	return "play"
+
+
+## 漁港分頁名字：玩法＝捕魚、掛機＝船塢。
+func _play_tab_label() -> String:
+	return "捕魚"
+
+
+func _auto_tab_label() -> String:
+	return "船塢"

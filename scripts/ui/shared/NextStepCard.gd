@@ -8,7 +8,7 @@ extends PanelContainer
 ##
 ## 優先順序（owner 2026-12-04 定案）：
 ##   1 有未領取的離線收益 → 直接領
-##   2 廚房有已完成的料理 → 跳廚房
+##   2 廚房有煮好的菜 → 跳廚房
 ##   3 戰鬥體力足夠且已解鎖掃蕩 → 跳戰鬥
 ##   4 廚房有空欄位且材料夠任一配方 → 跳廚房
 ##   5 礦場能量 >= 50 → 跳礦場
@@ -77,7 +77,7 @@ func evaluate() -> Dictionary:
 			"color": "gold",
 		}
 
-	# 2. 廚房有已完成料理
+	# 2. 廚房有煮好的菜
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null:
 		var ready := int(cook.call("count_ready_slots")) if cook.has_method("count_ready_slots") else 0
@@ -85,7 +85,7 @@ func evaluate() -> Dictionary:
 			return {
 				"kind": "cook_collect",
 				"title": "廚房可收成",
-				"detail": "有 %d 道料理煮好了，收進食物欄再餵史萊姆。" % ready,
+				"detail": "有 %d 道菜煮好了，收進食物欄再餵家園。" % ready,
 				"button": "前往廚房",
 				"color": "mint",
 			}
@@ -111,8 +111,8 @@ func evaluate() -> Dictionary:
 	if cook != null and bool(cook.call("has_cookable_free_slot")):
 		return {
 			"kind": "cook_start",
-			"title": "前往料理變強",
-			"detail": "材料夠了，開一鍋放著，之後餵史萊姆提升屬性。",
+			"title": "前往廚房變強",
+			"detail": "材料夠了，開一鍋放著，之後餵家園提升屬性。",
 			"button": "前往廚房",
 			"color": "mint",
 		}
@@ -123,7 +123,7 @@ func evaluate() -> Dictionary:
 		return {
 			"kind": "mine",
 			"title": "礦場能量充足",
-			"detail": "鎬子體力 %d，探勘可換鍛造材料與礦石收入。" % int(mining.call("get_energy")),
+			"detail": "鎬子體力 %d，礦山可換鍛造材料與礦石收入。" % int(mining.call("get_energy")),
 			"button": "前往礦場",
 			"color": "gold",
 		}

@@ -9,3 +9,12 @@ func _gameplay_script_path() -> String:
 
 func _panel_script_path() -> String:
 	return "res://scripts/ui/modules/home_stead/HomesteadPanel.gd"
+
+
+## 田莊分頁名字：玩法＝種田、掛機＝農舍。
+func _play_tab_label() -> String:
+	return "種田"
+
+
+func _auto_tab_label() -> String:
+	return "農舍"

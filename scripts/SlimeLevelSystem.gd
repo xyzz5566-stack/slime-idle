@@ -1,18 +1,18 @@
 extends Node
 
 ## ============================================================================
-## SlimeLevelSystem.gd — 史萊姆全域等級與突破（Autoload）
+## SlimeLevelSystem.gd — 家園全域等級與突破（Autoload）
 ##
 ## 為什麼要這個系統：
 ##   原本六個子系統各自有等級（鍛造／廚房／魚槍／建築），但沒有一條「主線」。
 ##   玩家不知道為什麼要打戰鬥 —— 戰鬥只給金幣，其他系統自己玩自己的。
 ##   這個系統把戰鬥設為唯一推進軸：經驗只由戰鬥勝利提供，突破要吃「戰鬥素材
-##   ＋ 指定料理」，於是六個系統被迫串成一張網。
+##   ＋ 指定廚房」，於是六個系統被迫串成一張網。
 ##
 ## 設計重點：
 ##   1. 經驗只由戰鬥給（per_battle_win / per_battle_sweep），不吃其他系統。
 ##   2. 每 5 級一個節點：奇數 5 級是小節點（只吃戰鬥素材），10 的倍數是大突破
-##      （多一道指定料理），需求全來自 data/slime_level.json（資料驅動）。
+##      （多一道指定廚房），需求全來自 data/slime_level.json（資料驅動）。
 ##   3. Lv.3 起就顯示下一個節點的預告清單，避免突然卡關。
 ##   4. 突破獎勵是永久屬性，透過 get_breakthrough_bonus() 給 GameManager 疊加。
 ## ============================================================================
@@ -209,8 +209,8 @@ func _load_config() -> void:
 			if typeof(raw_reward) == TYPE_DICTIONARY:
 				for k: Variant in (raw_reward as Dictionary).keys():
 					reward[str(k)] = _num(raw_reward, k, 0.0)
-			# kind：minor（每 5 級的小節點，只吃戰鬥素材）／major（10 的倍數，多一道料理）。
-			# 舊存檔只有 major，沒寫 kind 時用「有沒有料理需求」回推，不必改存檔。
+			# kind：minor（每 5 級的小節點，只吃戰鬥素材）／major（10 的倍數，多一道廚房）。
+			# 舊存檔只有 major，沒寫 kind 時用「有沒有廚房需求」回推，不必改存檔。
 			var kind := str(row.get("kind", ""))
 			if kind.is_empty():
 				kind = "major" if not dish.is_empty() and int(dish.get("count", 0)) > 0 else "minor"
@@ -328,7 +328,7 @@ func get_preview() -> Dictionary:
 	if b.is_empty():
 		return {}
 	# 顯示條件：等級到了預告門檻，或「距離該節點只剩 2 級」。
-	# 後者是 owner 2026-12-04 指定的提前預告（Lv.8 看到 Lv.10 的料理需求），
+	# 後者是 owner 2026-12-04 指定的提前預告（Lv.8 看到 Lv.10 的廚房需求），
 	# 讓玩家有時間先去廚房備料，而不是升到 Lv.10 才發現沒飯可吃。
 	var target := int(b.get("level", 0))
 	if level < preview_from_level and level < target - 2:
@@ -391,8 +391,8 @@ func do_breakthrough() -> Dictionary:
 	var costs: Dictionary = {}
 	for key: Variant in req.keys():
 		costs[str(key)] = int(req[key])
-	# 料理不算背包資源（同一道菜做幾份記在 CookingSystem），
-	# 所以材料和料理要分開檢查、分開扣。
+	# 廚房不算背包資源（同一道菜做幾份記在 CookingSystem），
+	# 所以材料和廚房要分開檢查、分開扣。
 	var dish: Dictionary = b.get("dish", {})
 	var dish_id := str(dish.get("id", ""))
 	var dish_count := int(dish.get("count", 0)) if not dish.is_empty() else 0
@@ -402,7 +402,7 @@ func do_breakthrough() -> Dictionary:
 	if not bool(_gm.call("has_resources", costs)):
 		return {"ok": false, "reason": "材料不足"}
 	if dish_count > 0 and _cooked_count(dish_id) < dish_count:
-		return {"ok": false, "reason": "料理不足（%s 需要 %d 份）" % [_resource_name(dish_id), dish_count]}
+		return {"ok": false, "reason": "廚房不足（%s 需要 %d 份）" % [_resource_name(dish_id), dish_count]}
 
 	for key: Variant in costs.keys():
 		if not bool(_gm.call("spend_resource", str(key), int(costs[key]))):
@@ -410,7 +410,7 @@ func do_breakthrough() -> Dictionary:
 	if dish_count > 0:
 		var cook := get_node_or_null("/root/CookingSystem")
 		if cook == null or not bool(cook.call("spend_cooked", dish_id, dish_count)):
-			return {"ok": false, "reason": "扣除料理失敗"}
+			return {"ok": false, "reason": "扣除廚房失敗"}
 
 	claimed[need_level] = true
 	var reward: Dictionary = b.get("reward", {})
@@ -852,13 +852,13 @@ func _refresh_preview() -> void:
 	breakthrough_preview_changed.emit(get_preview())
 
 
-## 預告中的突破料理需求（給「前往製作」跳轉用）。
-## 回 {recipe_id, need, have, unlocked}；沒有料理需求時回空字典。
+## 預告中的突破廚房需求（給「前往製作」跳轉用）。
+## 回 {recipe_id, need, have, unlocked}；沒有廚房需求時回空字典。
 func get_breakthrough_dish_need() -> Dictionary:
 	var b := next_breakthrough()
 	if b.is_empty():
 		return {}
-	# 只有在「預告已顯示」時才算保留量。還沒預告就把料理鎖住，
+	# 只有在「預告已顯示」時才算保留量。還沒預告就把廚房鎖住，
 	# 玩家會在 Lv.3 發現食物欄突然餵不動，卻沒有任何畫面上的理由。
 	if get_preview().is_empty():
 		return {}
@@ -896,7 +896,7 @@ func _count_resource(id: String) -> int:
 	return maxi(0, int(inv.get(id, 0)))
 
 
-## 已做出幾份某道料理（記在 CookingSystem，不是背包）。
+## 已做出幾份某道廚房（記在 CookingSystem，不是背包）。
 func _cooked_count(recipe_id: String) -> int:
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook == null or not cook.has_method("get_cooked_count"):
@@ -905,7 +905,7 @@ func _cooked_count(recipe_id: String) -> int:
 
 
 func _resource_name(id: String) -> String:
-	# 料理不在 resources.json（它是「做過幾份」而不是背包資源），
+	# 廚房不在 resources.json（它是「做過幾份」而不是背包資源），
 	# 名字要向 CookingSystem 的配方表拿，否則會直接顯示 recipe_slime_jelly 這種 id。
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null and cook.has_method("get_recipe"):
@@ -931,7 +931,7 @@ func _dirty() -> void:
 # 體型成長
 # ---------------------------------------------------------------------------
 
-## 餵食料理給的體型經驗。被 CookingSystem.collect_slot() 呼叫。
+## 餵食廚房給的體型經驗。被 CookingSystem.collect_slot() 呼叫。
 func add_shape_exp(amount: float, _source: String = "") -> Dictionary:
 	if amount <= 0.0:
 		return {"ok": false, "reason": "沒有體型經驗"}
@@ -960,7 +960,7 @@ func get_weight_kg() -> float:
 	return base_weight_kg * s * s * s
 
 
-## 體型資訊（史萊姆分頁顯示）。
+## 體型資訊（家園分頁顯示）。
 func get_body_info() -> Dictionary:
 	return {
 		"scale": get_body_scale(),

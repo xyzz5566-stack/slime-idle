@@ -1,13 +1,13 @@
 extends UIPage
 
 ## ============================================================================
-## home/page.gd — 主頁分頁：史萊姆 + 排名
+## home/page.gd — 主頁分頁：家園 + 排名
 ##
 ## 一律從 GameManager 讀即時值並訂閱 signal，不在本地快取數值，
 ## 避免「顯示的和實際的不同步」這類經典 bug。
 ##
 ## 這一頁被包在 home/hub.gd 的分頁外框裡（embedded=true），
-## 外框已經提供標題列與資源列，所以這裡只畫史萊姆本身。
+## 外框已經提供標題列與資源列，所以這裡只畫家園本身。
 ## ============================================================================
 
 var _slime: SlimeView = null
@@ -41,10 +41,10 @@ const FEED_SFX_MIN_GAP: float = 0.06
 ## 所以另外開這個常數讓線上版也能測動作。**出正式版前改成 false**。
 const DEBUG_HOTKEYS: bool = false
 var _feed_sfx_cd: float = 0.0
-## 連點偵測（三下把史萊姆嚇跑）。時間用 msec，不需要額外 timer。
+## 連點偵測（三下把家園嚇跑）。時間用 msec，不需要額外 timer。
 var _poke_ms: int = 0
 var _poke_hits: int = 0
-## 全螢幕模式的舞台容器（史萊姆與食物的座標基準）。
+## 全螢幕模式的舞台容器（家園與食物的座標基準）。
 var _stage: Control = null
 var _next_card: Control = null
 var _tutorial_card: Control = null
@@ -53,7 +53,7 @@ var _badge_dot: PanelContainer = null
 var _codex_btn: Button = null
 var _job_badge: PanelContainer = null
 var _job_badge_label: Label = null
-## 迷你史萊姆指路（掛在 UIRoot 上，才不會被頁面的捲動容器裁掉）。
+## 迷你家園指路（掛在 UIRoot 上，才不會被頁面的捲動容器裁掉）。
 var _pointer: Control = null
 ## 全螢幕模式：被收起來的頁面區塊與左側抽屜。
 var _drawer: PanelContainer = null
@@ -81,9 +81,9 @@ const HomeHUDScript := preload("res://scripts/ui/modules/home/home_hud.gd")
 
 
 ## ===== 全螢幕模式（owner 2026-12-25）=====
-## 主頁改成「只有史萊姆 + 一顆食物」的展示畫面，其餘 UI 全部先隱藏。
+## 主頁改成「只有家園 + 一顆食物」的展示畫面，其餘 UI 全部先隱藏。
 ## 開關集中在 FULLSCREEN_HOME，未來要改回一般版面時改這一個常數即可。
-## 觸發方式：史萊姆頁再多加兩顆按鈕之外的入口都在右上角泡泡圈（占位）。
+## 觸發方式：家園頁再多加兩顆按鈕之外的入口都在右上角泡泡圈（占位）。
 const FULLSCREEN_HOME: bool = true
 
 
@@ -109,19 +109,19 @@ func _build_body() -> void:
 	# 舊的「食物欄」卡片已移除（owner 2026-12-29）：餵食入口統一收進
 	# 金色食物球開啟的庫存頁，一頁只留一個入口。
 
-	# 史萊姆區固定 700px，加上兩張卡片一定會超過可視高度，
+	# 家園區固定 700px，加上兩張卡片一定會超過可視高度，
 	# 不捲動的話等級卡會直接被導覽列切掉一半。
 	enable_scroll()
 	_hide_sound_icon()
 
 
-## 全螢幕主頁：畫面只留史萊姆與一顆食物，其餘入口收進右上角泡泡圈。
+## 全螢幕主頁：畫面只留家園與一顆食物，其餘入口收進右上角泡泡圈。
 ## 泡泡圈只是占位（點了會 toast），等之後真的接上各頁時再換成 goto()。
 func _build_fullscreen_body() -> void:
 	var column := content()
 	column.add_theme_constant_override("separation", 0)
 
-	# 全螢幕容器：蓋滿整個頁面，史萊姆用版面比例算大小而不是固定像素，
+	# 全螢幕容器：蓋滿整個頁面，家園用版面比例算大小而不是固定像素，
 	# 這樣 720p 手機到 1080p 桌面的相對比例一致。
 	var stage := Control.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -148,7 +148,7 @@ func _build_fullscreen_body() -> void:
 	)
 	_sync_field_later(stage)
 
-	# 點擊史萊姆：輕點＝跳一下，連三下＝嚇跑。
+	# 點擊家園：輕點＝跳一下，連三下＝嚇跑。
 	var btn := Button.new()
 	btn.flat = true
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -295,7 +295,7 @@ func _toggle_tune_panel() -> void:
 		func(v: float) -> void: _slime.throw_speed_mult = v)
 	_add_tune_row(box, "牆壁反彈", 0.5, 3.0, _slime.bounce_mult,
 		func(v: float) -> void: _slime.bounce_mult = v)
-	_add_tune_row(box, "史萊姆體型", 0.3, 1.2, _slime.body_size_mult,
+	_add_tune_row(box, "家園體型", 0.3, 1.2, _slime.body_size_mult,
 		func(v: float) -> void: _slime.body_size_mult = v)
 
 	var foot := HBoxContainer.new()
@@ -511,14 +511,14 @@ func _open_section(idx: int) -> void:
 		_drawer_scroll.scroll_vertical = int(target.position.y)
 
 
-## 右下角黃色球球 = 食物庫存。列出目前有的料理，點一道就丟一顆進場。
+## 右下角黃色球球 = 食物庫存。列出目前有的廚房，點一道就丟一顆進場。
 func _toggle_food_picker() -> void:
 	if _food_picker != null and is_instance_valid(_food_picker):
 		_close_food_picker()
 		return
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
-		toast("料理系統還沒載入", 2.0)
+		toast("廚房系統還沒載入", 2.0)
 		return
 	var stock: Dictionary = cooking.call("get_dish_stock") as Dictionary
 
@@ -555,7 +555,7 @@ func _toggle_food_picker() -> void:
 	head.add_child(close)
 
 	if stock.is_empty():
-		box.add_child(UIStyle.label("目前沒有做好的料理，先去廚房煮。", 22, UIStyle.TEXT_MUTED))
+		box.add_child(UIStyle.label("目前沒有做好的廚房，先去廚房煮。", 22, UIStyle.TEXT_MUTED))
 		# owner 2026-12-29：庫存空的時候整頁完全沒有餵食入口，
 		# 連帶看不到觸手／捕食動作，沒辦法驗證動畫。
 		# 這裡補一顆「測試食物」：不扣庫存、不結算，只把食物丟到場上演一次捕食。
@@ -590,7 +590,7 @@ func _toggle_food_picker() -> void:
 		row.add_theme_font_size_override("font_size", 22)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		# 暗黑料理混在一般食物裡（owner 2026-12-29）：靠紫黑底 ＋ ☠ 標記辨識，
-		# 吃掉會演噁心，所以不能長得跟一般料理一樣。
+		# 吃掉會演噁心，所以不能長得跟一般廚房一樣。
 		if is_dark:
 			row.add_theme_stylebox_override("normal", UIStyle.panel(Color("#221026"), 12, Color("#8b5cf6"), 2))
 			row.add_theme_stylebox_override("hover", UIStyle.panel(Color("#2e1636"), 12, Color("#a78bfa"), 2))
@@ -616,7 +616,7 @@ func _close_food_picker() -> void:
 ## 從庫存丟一顆到場上：真正扣庫存與結算屬性都走 CookingSystem，
 ## 這裡只負責把「食物出現在畫面」演出來。演出順序（先扣再飛）是刻意的，
 ## 避免玩家連點兩下時庫存被扣成負數。
-## is_dark：暗黑料理吃到會演噁心（owner 2026-12-29），一般料理不會。
+## is_dark：暗黑料理吃到會演噁心（owner 2026-12-29），一般廚房不會。
 func _drop_dish_to_field(recipe_id: String, color: Color, is_dark: bool = false) -> void:
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
@@ -657,7 +657,7 @@ func _build_bubble_ring(stage: Control) -> void:
 	var entries := [
 		["🍽", "廚房", "cook"],
 		["🎣", "捕魚", "fish"],
-		["⛏", "探勘", "mine"],
+		["⛏", "礦山", "mine"],
 		["⚔", "戰鬥", "battle"],
 		["🏠", "地盤", "territory"],
 		["📈", "能力", "stats"],
@@ -675,7 +675,7 @@ func _build_bubble_ring(stage: Control) -> void:
 
 
 ## 目前還沒有真正的食物資料來源，先從固定的幾個顏色裡挑，
-## 等接上 CookingSystem 的料理色時，把這支換掉即可（其餘不動）。
+## 等接上 CookingSystem 的廚房色時，把這支換掉即可（其餘不動）。
 func _random_food_color() -> Color:
 	var palette := ["#ff8a7a", "#ffd166", "#a8e6cf", "#8fd8e8", "#c9a0ff", "#ffb86b"]
 	return Color(str(palette[randi() % palette.size()]))
@@ -688,7 +688,7 @@ func _set_chrome_visible(on: bool) -> void:
 		root.call("set_chrome_visible", on)
 
 
-## 全螢幕模式：點空白處＝丟一顆食物到那個位置，點到史萊姆＝跳一下／嚇跑。
+## 全螢幕模式：點空白處＝丟一顆食物到那個位置，點到家園＝跳一下／嚇跑。
 ## 不這樣做的話，餵食面板被收起來後就完全沒辦法丟食物了。
 func _on_stage_pressed() -> void:
 	# 物資提示框開著時，點畫面任何地方都先關它（owner 規格：空白處提前關閉）。
@@ -741,7 +741,7 @@ func _hide_sound_icon_in(node: Node) -> void:
 		_hide_sound_icon_in(child)
 
 
-## 迷你史萊姆指路：對準「現在該按的那一顆」。
+## 迷你家園指路：對準「現在該按的那一顆」。
 ## 教學還在跑就指教學卡的「前往」；教學完成後改指主線条的「前往／領取獎勵」。
 ## 目標按鈕被卡片隱藏或整頁不可見時，指路自動收起（不會指著空氣）。
 func _refresh_pointer() -> void:
@@ -799,7 +799,7 @@ func _on_guide_action(step: Dictionary) -> void:
 		goto(page_id)
 
 
-## 主頁不再放戰鬥入口卡（owner 2026-12-07）：首頁中央只留史萊姆，
+## 主頁不再放戰鬥入口卡（owner 2026-12-07）：首頁中央只留家園，
 ## 下方直接接節點與推薦卡，戰鬥入口統一在冒險頁。
 
 
@@ -831,7 +831,7 @@ func _on_badge_shelf_pressed() -> void:
 		UIBridge.toast(self, "找不到彈窗外殼")
 
 
-## 中央：史萊姆 + 名字 + 排名
+## 中央：家園 + 名字 + 排名
 func _build_slime_area() -> Control:
 	var holder := Control.new()
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -842,20 +842,20 @@ func _build_slime_area() -> Control:
 	_slime.custom_minimum_size = Vector2(420, 420)
 	_slime.position = Vector2(-210, -210)
 	holder.add_child(_slime)
-	# 軟牆：用史萊姆所在區塊的大小當活動範圍（真實位移，owner 定案）。
+	# 軟牆：用家園所在區塊的大小當活動範圍（真實位移，owner 定案）。
 	# 這裡給的是 global 座標，SlimeView 內部會自己換算。
 	# 注意：holder 這時還沒進場景樹，get_global_rect() 會是 (0,0,0,0)，
-	# 直接 set 會把活動範圍鎖成一個點（史萊姆就動不了），所以延後一帧再設。
+	# 直接 set 會把活動範圍鎖成一個點（家園就動不了），所以延後一帧再設。
 	holder.resized.connect(func() -> void:
 		if _slime != null:
 			_slime.set_field(holder.get_global_rect())
 	)
 	_sync_field_later(holder)
 
-	# 點擊史萊姆 → 跳一下（回饋感）
+	# 點擊家園 → 跳一下（回饋感）
 	var btn := Button.new()
 	btn.flat = true
-	# 這顆按鈕蓋滿整個史萊姆區，一旦被點到就會拿到焦點，
+	# 這顆按鈕蓋滿整個家園區，一旦被點到就會拿到焦點，
 	# 預設 focus 樣式會在整個區塊外圍畫一圈白框——看起來像版面壞掉。
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -877,8 +877,8 @@ func _build_slime_area() -> Control:
 	holder.add_child(btn)
 
 	# 右下角兩顆功能鍵：圖鑑、徽章／外觀。
-	# 放在史萊姆區而不是底部導覽，因為這兩件事都是「看/換自己的收藏」，
-	# 跟玩法入口（戰鬥、探勘…）不是同一類。
+	# 放在家園區而不是底部導覽，因為這兩件事都是「看/換自己的收藏」，
+	# 跟玩法入口（戰鬥、礦山…）不是同一類。
 	var tools := HBoxContainer.new()
 	tools.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	tools.offset_left = -716
@@ -898,7 +898,7 @@ func _build_slime_area() -> Control:
 	badge_btn.pressed.connect(func() -> void: _open_badge_shelf())
 	tools.add_child(badge_btn)
 
-	# 史萊姆樂園：獨立 JS 互動頁（2.5D 甩投 + 餵食 + 11 色）。
+	# 主頁樂園：獨立 JS 互動頁（2.5D 甩投 + 餵食 + 11 色）。
 	var park_btn := UIStyle.button("樂園", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 24)
 	park_btn.custom_minimum_size = Vector2(130, 72)
 	park_btn.pressed.connect(func() -> void: _open_slime_park())
@@ -922,7 +922,7 @@ func _build_slime_area() -> Control:
 	return holder
 
 
-## 史萊姆樂園：打開獨立 JS 互動頁（deploy/slime_play/index.html）。
+## 主頁樂園：打開獨立 JS 互動頁（deploy/slime_play/index.html）。
 ## Web 版用 JavaScriptBridge 開新分頁；桌面版用 OS.shell_open 開資料夾內的檔案。
 func _open_slime_park() -> void:
 	if OS.has_feature("web"):
@@ -1012,7 +1012,7 @@ func _build_level_card() -> Control:
 	_exp_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 13))
 	box.add_child(_exp_bar)
 
-	# 體型成長：餵料理會長大，這裡顯示倍率與體重。
+	# 體型成長：餵廚房會長大，這裡顯示倍率與體重。
 	var body_row := HBoxContainer.new()
 	body_row.add_theme_constant_override("separation", 10)
 	box.add_child(body_row)
@@ -1070,7 +1070,7 @@ func _on_tutorial_action(step: Dictionary) -> void:
 	goto(page)
 	if tab.is_empty():
 		return
-	# 圖鑑掛在「史萊姆」頁的分頁：要再往內切一層。
+	# 圖鑑掛在「家園」頁的分頁：要再往內切一層。
 	var root := get_tree().get_first_node_in_group(UIBridge.GROUP)
 	if root == null:
 		return
@@ -1147,8 +1147,8 @@ func _flash_gains(granted: Dictionary) -> void:
 	UIBridge.reward(self, "　".join(lines), UIStyle.ACTION_ON)
 
 
-## 身上料理存在這裡，餵食才真的生效。
-## 放在突破卡下面而不是最上面：玩家進首頁第一眼要看的是史萊姆長大了沒，
+## 身上廚房存在這裡，餵食才真的生效。
+## 放在突破卡下面而不是最上面：玩家進首頁第一眼要看的是家園長大了沒，
 ## 食物欄是「下一步該做什麼」的補充。
 func _build_feed_section() -> Control:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL_HI, 18)
@@ -1218,10 +1218,10 @@ func _on_dark_fed(report: Dictionary) -> void:
 		).set_delay(0.35)
 		tw.tween_callback(_restore_slime_color).set_delay(0.9)
 	var taunts := [
-		"史萊姆：這味道……我好像看到祖先了。",
-		"史萊姆：沒事，只是舌頭暫時失去記憶。",
-		"史萊姆：好吃！……大概吧。",
-		"史萊姆：身體在發光，這算好事嗎？",
+		"家園：這味道……我好像看到祖先了。",
+		"家園：沒事，只是舌頭暫時失去記憶。",
+		"家園：好吃！……大概吧。",
+		"家園：身體在發光，這算好事嗎？",
 	]
 	if _slime != null:
 		FloatingText.spawn_center_top(
@@ -1245,7 +1245,7 @@ func _on_feed_all() -> void:
 
 
 ## 把這次餵食換成「幾顆食物」丟進佇列。一次餵 N 份 → N 顆；
-## feed_all 的彙總報告沒有逐道料理，就用平均色丟一顆大的特寫。
+## feed_all 的彙總報告沒有逐道廚房，就用平均色丟一顆大的特寫。
 func _enqueue_feed_fx(report: Dictionary) -> void:
 	if not _show_feed_fx or _slime == null:
 		return
@@ -1352,10 +1352,10 @@ func _tick_feed_fx(delta: float) -> void:
 	_play_feed_sfx("eat")
 
 
-## 餵食演出：史萊姆跳一下 + 屬性飄字 + 更新食物欄。
+## 餵食演出：家園跳一下 + 屬性飄字 + 更新食物欄。
 func _after_feed(report: Dictionary) -> void:
 	if not bool(report.get("ok", false)):
-		toast(str(report.get("reason", "沒有可餵的料理")))
+		toast(str(report.get("reason", "沒有可餵的廚房")))
 		return
 	if _slime != null:
 		# 連餵時每份都跳會變成抽動；強度收斂一點，看起來像「咀嚼」。
@@ -1522,7 +1522,7 @@ func _refresh_tutorial_visibility() -> void:
 # ---------------------------------------------------------------------------
 
 ## 每次切回主頁都要重新指路：剛進頁時按鈕還沒完成版面，
-## 這裡等一幀再量位置，否則史萊姆會指在上一頁的舊座標。
+## 這裡等一幀再量位置，否則家園會指在上一頁的舊座標。
 func on_page_shown() -> void:
 	super.on_page_shown()
 	_ensure_pointer()
@@ -1555,7 +1555,7 @@ func _on_looks_changed(_looks: Array) -> void:
 	_refresh_body()
 
 
-## 體型資訊：倍率 / 體重 / 下一階段外觀，並同步放大史萊姆立繪。
+## 體型資訊：倍率 / 體重 / 下一階段外觀，並同步放大家園立繪。
 func _refresh_body() -> void:
 	var slime := get_node_or_null("/root/SlimeLevelSystem")
 	if slime == null:
@@ -1724,7 +1724,7 @@ func _refresh_breakthrough() -> void:
 	var need_level := int(info.get("level", 0))
 	var current := int(info.get("current_level", 1))
 	var can_break := bool(info.get("can_break", false))
-	# 每 5 級是小節點（只吃戰鬥素材）、10 的倍數是大突破（多一道料理）。
+	# 每 5 級是小節點（只吃戰鬥素材）、10 的倍數是大突破（多一道廚房）。
 	# 不區分的話玩家會以為每個節點都要煮菜，看到「材料都有卻不能突破」時一頭霧水。
 	var is_major := need_level % 10 == 0
 
@@ -1737,7 +1737,7 @@ func _refresh_breakthrough() -> void:
 	else:
 		_break_title.text = "Lv.%d %s　·　%s" % [
 			need_level, node_text,
-			"餵史萊姆吃飯" if is_major else "餵史萊姆素材",
+			"餵家園一餐" if is_major else "餵家園吃飯",
 		]
 
 	for raw: Variant in items:
@@ -1770,7 +1770,7 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
-	# 料理不足的整列可以點：直接跳廚房那道食譜。
+	# 廚房不足的整列可以點：直接跳廚房那道食譜。
 	# 素材（獸肉）沒有這種捷徑 —— 它只能打關卡，跳過去也沒東西可按。
 	var tappable := kind == "dish" and not enough
 	if tappable:
@@ -1850,7 +1850,7 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 	return line
 
 
-## 點「料理不足」那一列 → 切到廚房並定位到該食譜。
+## 點「廚房不足」那一列 → 切到廚房並定位到該食譜。
 func _on_dish_row_input(event: InputEvent, recipe_id: String, break_level: int) -> void:
 	if not (event is InputEventMouseButton):
 		return
@@ -1889,7 +1889,7 @@ func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
 ## 素材來源：資源表有 domain，直接對應成玩家聽得懂的地名。
 func _source_text(id: String, kind: String) -> String:
 	if kind == "dish":
-		return "料理"
+		return "廚房"
 	var domain := ""
 	var db := get_node_or_null("/root/ResourceDB")
 	if db != null:
@@ -1898,13 +1898,13 @@ func _source_text(id: String, kind: String) -> String:
 		"battle":
 			return "戰鬥掉落"
 		"mining":
-			return "探勘"
+			return "礦山"
 		"fishing":
-			return "出海"
+			return "漁港"
 		"homestead":
-			return "農莊"
+			return "田莊"
 		"cooking":
-			return "料理"
+			return "廚房"
 		"territory":
 			return "地盤"
 		_:
@@ -1966,7 +1966,7 @@ func _refresh_rank() -> void:
 
 	# 一句話講清楚現在好不好：不要讓玩家自己解釋名次。
 	if rank > threshold:
-		_rank_label.text = "排名 %d　·　落後了，多煮料理可追上" % rank
+		_rank_label.text = "排名 %d　·　落後了，多煮廚房可追上" % rank
 		_rank_label.add_theme_color_override("font_color", UIStyle.GOLD)
 	else:
 		_rank_label.text = "排名 %d　·　進度正常" % rank

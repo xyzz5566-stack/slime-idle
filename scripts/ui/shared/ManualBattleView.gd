@@ -334,7 +334,7 @@ func _on_player_died() -> void:
 	if _ended:
 		return
 	if _hud != null:
-		_hud.text = "史萊姆倒下了（通關 %d / %d 關）" % [_waves_cleared, _max_waves]
+		_hud.text = "家園倒下了（通關 %d / %d 關）" % [_waves_cleared, _max_waves]
 	_finish(false)
 
 
