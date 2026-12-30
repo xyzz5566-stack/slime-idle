@@ -338,6 +338,8 @@ const TOOL_BLUE := Color("#3DA5FF")
 
 const BUY_CARD_BG := Color("#1B2430")
 ## 購買列已移除，這兩個常數仍供工具列邊距使用。
+## 工具列左右內距；上排工具列與頁面內容共用同一組邊距才會切齊。
+const BUY_CARD_PAD: int = 16
 
 
 ## 單一工具按鈕：整顆純色塗滿（不畫剩餘比例）。
