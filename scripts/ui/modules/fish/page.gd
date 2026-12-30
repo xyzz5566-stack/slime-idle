@@ -28,6 +28,8 @@ var _tools: Dictionary = {}
 
 ## 目前開著的購買浮窗（同時只允許一個）。
 var _refill_popup: Control = null
+## 捕魚音效去重（多魚只播一次）
+var _last_catch_sfx_at: float = -999.0
 
 
 func _build_body() -> void:
@@ -295,7 +297,59 @@ func _on_refill_buy_requested(kind: String, groups: int) -> void:
 # 生命週期
 # ---------------------------------------------------------------------------
 
+## 黃金時間啟動：金色光暈＋水波＋粒子（各一次）＋「黃金時間」短暫字樣。
+func _on_golden_started(_combo: int, _seconds: float) -> void:
+	if _field == null:
+		return
+	if _field.has_method("play_golden_start"):
+		_field.call("play_golden_start")
+	_play_sfx("golden", 1.0)
+
+
+## 刷新：只給輕量金環與輕提示音，不重播啟動動畫。
+func _on_golden_refreshed(_seconds_left: float) -> void:
+	if _field == null:
+		return
+	if _field.has_method("play_golden_refresh"):
+		_field.call("play_golden_refresh")
+	_play_sfx("golden_refresh", 1.0)
+
+
+func _on_golden_ended(_max_combo: int) -> void:
+	if _field != null and _field.has_method("play_golden_end"):
+		_field.call("play_golden_end")
+
+
+## 捕魚成功音效：連擊越高音調越高，上限 1.6（再高會刺耳、也不像同一件事）。
+## fish_shot 是「每條魚」各發一次，一網八條會疊成噪音牆；
+## 這裡用 60ms 的極短間隔去重，所以一次撒網只會聽到一聲（多魚不重複疊播）。
+func _on_fish_shot_sfx(_fish: Dictionary, _gained: Dictionary) -> void:
+	var now := float(Time.get_ticks_msec()) / 1000.0
+	if now - _last_catch_sfx_at < 0.06:
+		return
+	_last_catch_sfx_at = now
+	var combo := 0
+	if _fishing != null and _fishing.has_method("get_combo"):
+		combo = int(_fishing.call("get_combo"))
+	var pitch := 1.0 + minf(0.6, float(maxi(0, combo - 1)) * 0.05)
+	_play_sfx("catch", pitch)
+
+
+## 統一的音效出口：缺 AudioSystem 或缺少該 id 時安靜跳過（不報錯、不擋遊戲）。
+func _play_sfx(id: String, pitch: float = 1.0) -> void:
+	var audio := get_node_or_null("/root/AudioSystem")
+	if audio == null or not audio.has_method("play"):
+		return
+	audio.call("play", id, pitch)
+
+
 func on_page_shown() -> void:
+	# 回到頁面時同步黃金時間狀態：背景期間若已結束，柔光不會殘留。
+	if _field != null and _fishing != null and _field.has_method("sync_golden"):
+		var on := false
+		if _fishing.has_method("is_golden_active"):
+			on = bool(_fishing.call("is_golden_active"))
+		_field.call("sync_golden", on)
 	_refresh()
 
 
@@ -324,6 +378,14 @@ func _connect_signals() -> void:
 		_fishing.connect("net_resolved", _on_net_resolved)
 	if _fishing.has_signal("combo_changed"):
 		_fishing.connect("combo_changed", _on_combo_changed)
+	if _fishing.has_signal("golden_started"):
+		_fishing.connect("golden_started", _on_golden_started)
+	if _fishing.has_signal("golden_refreshed"):
+		_fishing.connect("golden_refreshed", _on_golden_refreshed)
+	if _fishing.has_signal("golden_ended"):
+		_fishing.connect("golden_ended", _on_golden_ended)
+	if _fishing.has_signal("fish_shot"):
+		_fishing.connect("fish_shot", _on_fish_shot_sfx)
 
 
 func _process(_delta: float) -> void:

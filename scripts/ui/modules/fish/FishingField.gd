@@ -32,11 +32,30 @@ var _splashes: Array[Dictionary] = []
 ## 連擊數字：{pos, combo, life, strength}，只活 COMBO_POP_LEN 秒後自動消失。
 var _combo_pops: Array[Dictionary] = []
 
+## 黃金時間特效（TASK 04-B）：啟動爆點、刷新輕回饋、持續柔光、結束淡出。
+## 一樣是自繪陣列＋固定上限，不建節點、不佔觸控、不會無限累積。
+var _golden_on: bool = false
+## 持續柔光的強度 0→1；關閉時花 GOLDEN_FADE_SEC 淡出，不會瞬間閃黑。
+var _golden_glow: float = 0.0
+## 啟動爆點粒子：{pos, dir, speed, life, size}
+var _golden_parts: Array[Dictionary] = []
+## 刷新／啟動的環狀回饋：{pos, life, big}
+var _golden_rings: Array[Dictionary] = []
+## 「黃金時間」橫幅剩餘時間（秒），>0 才畫。
+var _golden_banner: float = 0.0
+
 ## 硬上限：畫面再亂也不會累積（超過就丟最舊的）。
 const SPLASH_MAX: int = 10
 const COMBO_POP_MAX: int = 4
 const SPLASH_LEN: float = 0.45
 const COMBO_POP_LEN: float = 0.7
+
+const GOLDEN_PART_MAX: int = 14
+const GOLDEN_RING_MAX: int = 4
+const GOLDEN_PART_LEN: float = 0.9
+const GOLDEN_RING_LEN: float = 0.55
+const GOLDEN_BANNER_LEN: float = 1.1
+const GOLDEN_FADE_SEC: float = 0.7
 ## 槍口位置（底部中央）
 var _muzzle: Vector2 = Vector2.ZERO
 var _aim: Vector2 = Vector2(-999, -999)
@@ -125,6 +144,29 @@ func _process(delta: float) -> void:
 		if float(cp["life"]) < COMBO_POP_LEN:
 			cpops.append(cp)
 	_combo_pops = cpops
+
+	# 黃金時間：柔光淡入／淡出與短命特效。
+	if _golden_on:
+		_golden_glow = minf(1.0, _golden_glow + delta / 0.25)
+	else:
+		_golden_glow = maxf(0.0, _golden_glow - delta / GOLDEN_FADE_SEC)
+
+	var parts: Array[Dictionary] = []
+	for gp: Dictionary in _golden_parts:
+		gp["life"] = float(gp["life"]) + delta
+		if float(gp["life"]) < GOLDEN_PART_LEN:
+			gp["pos"] = (gp["pos"] as Vector2) + (gp["dir"] as Vector2) * float(gp["speed"]) * delta
+			parts.append(gp)
+	_golden_parts = parts
+
+	var rings: Array[Dictionary] = []
+	for gr: Dictionary in _golden_rings:
+		gr["life"] = float(gr["life"]) + delta
+		if float(gr["life"]) < GOLDEN_RING_LEN:
+			rings.append(gr)
+	_golden_rings = rings
+
+	_golden_banner = maxf(0.0, _golden_banner - delta)
 
 	queue_redraw()
 
@@ -261,6 +303,57 @@ func _combo_tier(combo: int) -> int:
 	return 0
 
 
+## 黃金時間開始（TASK 04-B）：一次爆點粒子 ＋ 一圈大金環 ＋ 短暫橫幅。
+## 重複呼叫只會補粒子，不會重置柔光（呼叫端本來就只在啟動時叫一次）。
+func play_golden_start() -> void:
+	_golden_on = true
+	_golden_banner = GOLDEN_BANNER_LEN
+	var center := Vector2(size.x * 0.5, size.y * 0.42)
+	_golden_rings.append({"pos": center, "life": 0.0, "big": true})
+	while _golden_rings.size() > GOLDEN_RING_MAX:
+		_golden_rings.remove_at(0)
+	# 固定 12 道、角度均分：不用亂數，每次啟動的畫面一致。
+	for i in 12:
+		var ang := TAU * float(i) / 12.0
+		_golden_parts.append({
+			"pos": center,
+			"dir": Vector2(cos(ang), sin(ang)),
+			"speed": 110.0,
+			"life": 0.0,
+			"size": 2.4,
+		})
+	while _golden_parts.size() > GOLDEN_PART_MAX:
+		_golden_parts.remove_at(0)
+
+
+## 成功刷新：只給一圈輕量金環（不重播啟動動畫、不加粒子）。
+func play_golden_refresh(pos: Vector2 = Vector2.ZERO) -> void:
+	if not _golden_on:
+		return
+	var at := pos
+	if at == Vector2.ZERO:
+		at = Vector2(size.x * 0.5, size.y * 0.42)
+	_golden_rings.append({"pos": at, "life": 0.0, "big": false})
+	while _golden_rings.size() > GOLDEN_RING_MAX:
+		_golden_rings.remove_at(0)
+
+
+## 黃金時間結束：柔光在 GOLDEN_FADE_SEC 內淡出，粒子與金環當場清空。
+func play_golden_end() -> void:
+	_golden_on = false
+	_golden_parts.clear()
+	_golden_rings.clear()
+	_golden_banner = 0.0
+
+
+## 切頁／回到頁面時同步狀態（避免背景期間停住而回頁後還亮著）。
+func sync_golden(active: bool) -> void:
+	if active:
+		_golden_on = true
+	else:
+		play_golden_end()
+
+
 ## 外部（拖曳撒網）指定目前瞄準點：直接畫準心與張網半徑。
 ## local 用池塘本地座標；超出池塘就清掉，避免預覽框黏在畫面邊界。
 func preview_aim(local: Vector2) -> bool:
@@ -298,6 +391,8 @@ func _rarity_color(rarity: String) -> Color:
 func _draw() -> void:
 	_recalc()
 	_draw_water()
+	# 柔光畫在魚之前：魚的顏色完全不被覆蓋，只在水色上提亮。
+	_draw_golden_glow()
 
 	if system == null:
 		return
@@ -315,6 +410,7 @@ func _draw() -> void:
 	_draw_splashes()
 	_draw_pops()
 	_draw_combo_pops()
+	_draw_golden_fx()
 	_draw_aim()
 	_draw_gun()
 	_draw_mercy_cutscene()
@@ -528,6 +624,51 @@ func _draw_combo_pops() -> void:
 			Color(0, 0, 0, fade * 0.45))
 		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
 			Color(base.r, base.g, base.b, fade * (0.75 + float(tier) * 0.08)))
+
+
+## 柔和金色場景光：上下兩層低透明度漸層＋一圈內縮光暈，強度隨 _golden_glow 變化。
+## 只提亮水色，畫在魚底下，因此魚的顏色與辨識度不受影響。
+func _draw_golden_glow() -> void:
+	if _golden_glow <= 0.001:
+		return
+	# 呼吸感：0.9～1.0 之間緩慢起伏，避免死板的固定亮度。
+	var pulse := 0.9 + 0.1 * sin(_time * 2.4)
+	var a := _golden_glow * pulse
+	var w := size.x
+	var h := size.y
+	draw_rect(Rect2(0, 0, w, h), Color(1.0, 0.82, 0.35, 0.06 * a))
+	draw_rect(Rect2(0, 0, w, h * 0.42), Color(1.0, 0.88, 0.45, 0.07 * a))
+	draw_rect(Rect2(0, h * 0.78, w, h * 0.22), Color(1.0, 0.78, 0.30, 0.05 * a))
+	draw_arc(Vector2(w * 0.5, h * 0.42), minf(w, h) * 0.46, 0.0, TAU, 40,
+		Color(1.0, 0.86, 0.42, 0.10 * a), 3.0)
+
+
+## 啟動粒子、刷新金環與「黃金時間」橫幅（畫在魚之上，壽命極短）。
+func _draw_golden_fx() -> void:
+	for gp: Dictionary in _golden_parts:
+		var t := float(gp["life"]) / GOLDEN_PART_LEN
+		var fade := 1.0 - t
+		draw_circle(gp["pos"] as Vector2, float(gp["size"]) * (1.0 - t * 0.5),
+			Color(1.0, 0.87, 0.45, fade * 0.55))
+	for gr: Dictionary in _golden_rings:
+		var t := float(gr["life"]) / GOLDEN_RING_LEN
+		var fade := 1.0 - t
+		var base := 70.0 if bool(gr["big"]) else 34.0
+		draw_arc(gr["pos"] as Vector2, 12.0 + t * base, 0.0, TAU, 32,
+			Color(1.0, 0.86, 0.42, fade * (0.42 if bool(gr["big"]) else 0.30)),
+			3.0 if bool(gr["big"]) else 2.0)
+	if _golden_banner <= 0.0:
+		return
+	var t2 := 1.0 - clampf(_golden_banner / GOLDEN_BANNER_LEN, 0.0, 1.0)
+	var fade2 := 1.0 - t2
+	var font := UIStyle.get_bold_font()
+	var text := "黃金時間"
+	var fs := 44
+	var at := Vector2(size.x * 0.5 - 88.0, size.y * 0.30 - t2 * 10.0)
+	draw_string(font, at + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+		Color(0, 0, 0, fade2 * 0.45))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+		Color(1.0, 0.88, 0.45, fade2 * 0.95))
 
 
 func _draw_pops() -> void:

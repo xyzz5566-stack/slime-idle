@@ -91,6 +91,24 @@
       "duration": 0.16,
       "volume": 0.16,
       "decay": 1.8
+    },
+    {
+      "id": "golden",
+      "wave": "triangle",
+      "freq_start": 560,
+      "freq_end": 1180,
+      "duration": 0.34,
+      "volume": 0.2,
+      "decay": 1.1
+    },
+    {
+      "id": "golden_refresh",
+      "wave": "triangle",
+      "freq_start": 900,
+      "freq_end": 1180,
+      "duration": 0.1,
+      "volume": 0.13,
+      "decay": 2.0
     }
   ],
   "max_concurrent": 6,

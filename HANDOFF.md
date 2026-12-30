@@ -79,7 +79,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-F | 043268c | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
 | 03-A | 5611960 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
 | 03-B | d0be76f | 黃金時間：第 7 次成功啟動 10 秒、成功重設、3 次失敗終止、素材 ×2、三顆事件訊號 | 已提交，未實機驗收 |
-| 04-A | 本輪 | 連擊視覺：捕獲點水花＋短暫連擊數字，段位加強、上限封頂、不攔觸控 | 已提交，未實機驗收 |
+| 04-A | 3ad6ab5 | 連擊視覺：捕獲點水花＋短暫連擊數字，段位加強、上限封頂、不攔觸控 | 已提交，未實機驗收 |
+| 04-B | 本輪 | 黃金時間特效（啟動／刷新／柔光／淡出）＋捕魚與黃金音效 | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -180,6 +181,27 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
   失敗不帶位置、40 連後 splash/pop 停在 10／4、三連敗歸零且不帶位置、同 op_id 重複訊號只結算一次、
   段位映射 [0,0,1,2,3,3]。三檔括號平衡 0、無混用空白縮排、無亂碼。
 
+### TASK 04-B（2026-12-30）：黃金時間特效與捕魚音效
+- 視覺（`scripts/ui/modules/fish/FishingField.gd`，沿用 04-A 的自繪陣列架構，**不建任何節點**）
+  - `play_golden_start()`：固定 12 道均分粒子（無亂數）＋一圈大金環＋「黃金時間」字樣 1.1 秒，
+    柔光在 0.25 秒內淡入並以 2.4Hz 微幅呼吸。
+  - `play_golden_refresh()`：只加一圈小尺寸輕金環，**不重播啟動動畫、不加粒子**。
+  - `play_golden_end()`：粒子與金環立刻清空，柔光在 `GOLDEN_FADE_SEC=0.7` 秒內淡出到 0。
+  - `sync_golden(active)`：`on_page_shown()` 時同步，避免背景期間結束後回頁還亮著。
+  - 柔光 `_draw_golden_glow()` 畫在魚**之前**（只提亮水色，魚的顏色與辨識度不受影響），
+    粒子／金環／橫幅 `_draw_golden_fx()` 畫在魚之後；全部在既有 `_draw()` 內，沒有額外佈局、
+    沒有位移、沒有觸控攔截。
+  - 上限 `GOLDEN_PART_MAX=14`、`GOLDEN_RING_MAX=4`，超過丟最舊；`_golden_banner` 只遞減不清負。
+- 音效（沿用既有 `AudioSystem` 程式合成，**沒有下載或新增任何音檔**）
+  - `data/audio.json` 新增 `golden`（triangle 560→1180Hz，0.34s，vol 0.20，decay 1.1）＝啟動提示音；
+    `golden_refresh`（triangle 900→1180Hz，0.10s，vol 0.13，decay 2.0）＝刷新輕音。
+  - `page.gd` `_on_fish_shot_sfx()`：以 `get_combo()` 換算 `pitch = 1.0 + min(0.6, (combo-1)*0.05)`（上限 1.6）；
+    60ms 去重（`_last_catch_sfx_at`），一網多魚只播一聲，不疊播。
+  - 全部走 `_play_sfx()` → `AudioSystem.play()`，因此沿用全域靜音與音量設定；缺 id 或無 AudioSystem 時安靜跳過。
+- 靜態驗證（Python 複刻）：啟動 rings=1／parts=12／banner=1.1；柔光 0.5 秒內到 1.0；
+  刷新只加金環不動粒子；刷新 20 次金環仍 ≤4；結束後粒子／金環／橫幅立即歸零、柔光 0.7 秒淡到 0；
+  非黃金時刷新無效；8 條同瞬間只播 1 聲；pitch 上限 1.6；combo=1 時 pitch 1.0。兩檔括號平衡 0、無亂碼、JSON 可解析。
+
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
   從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
@@ -189,8 +211,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 
 ### 下一步
 - TASK 04 起：黃金時間的視覺／音效／計時顯示（本輪只留 `golden_started`／`golden_refreshed`／`golden_ended`）。
-- TASK 04-B 起：黃金時間的視覺／音效／計時顯示（本輪只做連擊視覺）。
-- 將 02-C／02-D／02-E／02-F／03-A／03-B／04-A 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- 黃金時間倒數計時顯示（本輪依規格不做常駐計時器）。
+- 將 02-C／02-D／02-E／02-F／03-A／03-B／04-A／04-B 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
 - 02-D 三項待驗收事項、02-E 船塢版面、02-F 設定內「捕魚教學」串接與捕魚頁滿版高度一起確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善
