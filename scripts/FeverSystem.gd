@@ -227,6 +227,33 @@ func trigger(domain: String) -> void:
 	fever_triggered.emit(domain, float(cfg.get("duration", 45.0)))
 
 
+## 外部玩法自行控管的短期窗口（漁港連擊黃金時間用）：
+## 不佔用能量、不受冷卻限制、可重複刷新；時間到由 _process 發 fever_ended。
+## 這樣 spawn／稀有度等既有「is_active(domain)」判斷照樣生效，不必另開一套計時。
+func open_window(domain: String, seconds: float) -> void:
+	if not domains.has(domain):
+		return
+	active_until[domain] = _now() + maxf(0.5, seconds)
+	_was_active[domain] = true
+
+
+## 重設剩餘時間（不累加秒數）。回傳是否本來就在窗口中。
+func refresh_window(domain: String, seconds: float) -> bool:
+	if not domains.has(domain):
+		return false
+	var was := is_active(domain)
+	active_until[domain] = _now() + maxf(0.5, seconds)
+	_was_active[domain] = true
+	return was
+
+
+## 立即關閉窗口（不進冷卻）。fever_ended 由 _process 下一次檢查時發。
+func close_window(domain: String) -> void:
+	if not domains.has(domain):
+		return
+	active_until[domain] = 0.0
+
+
 ## 每幀檢查是否結束（結束時發一次訊號，讓 UI 收掉提示）。
 func _process(_delta: float) -> void:
 	var now := _now()

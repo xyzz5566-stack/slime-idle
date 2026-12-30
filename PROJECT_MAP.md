@@ -90,6 +90,9 @@
 |---|---|---|
 | 漁業狀態／購買 | `scripts/FishingSystem.gd` | `buy_refill()`、`buy_net_refill()`、`can_buy_refill()`、`can_buy_net_refill()`、`get_refill_price()`、`get_net_refill_price()`、`get_refill_gold_left()`、`get_net_refill_gold_left()`、`get_refill_amount()`、`get_refill_bought_today()`、`get_net_refill_bought()` |
 | 連擊（TASK 03-A） | `scripts/FishingSystem.gd` | `_resolve_combo_op(op_id, caught)`（單一結算入口）、`_tick_combo_idle()`、`get_combo()`、`get_combo_failures()`、`is_golden_ready()`；訊號 `combo_changed`／`golden_ready`；參數在 `data/fishing.json` 的 `combo_chain`（`idle_seconds`／`max_failures`／`golden_at`） |
+| 黃金時間（TASK 03-B） | `scripts/FishingSystem.gd` | `is_golden_active()`／`golden_seconds_left()`／`_start_golden()`／`_refresh_golden()`／`_end_golden()`／`_tick_golden()`；訊號 `golden_started(combo, secs)`／`golden_refreshed(secs)`／`golden_ended(peak)`；參數 `combo_chain.golden_seconds`／`golden_yield_mult` |
+| 黃金倍率 | `FishingSystem._apply_gain()` | `_next_success_yield_mult()` 只乘 `fish`，愛心幣等其他獎勵不動；第 7 次本身的捕獲也吃 ×2 |
+| FeverSystem 視窗 API | `scripts/FeverSystem.gd` | `open_window(domain,secs)`／`refresh_window(domain,secs)`／`close_window(domain)`；漁港以 `open_window` 開啟，`is_active("fishing")` 的魚群刷新／稀有度加成照舊生效 |
 | 連擊觸發點 | `FishingSystem._move_projectiles()` | 魚叉命中 → `_resolve_combo_op(id,1)`；魚叉飛完未中 → `(id,0)`（不提前判定）；撒網 → `_explode_net(..., op_id)` 內以捕獲數結算一次 |
 | 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
 | 價格階梯 | `scripts/RefillShop.gd`（`class_name RefillShop`，純函式） | 魚叉：金幣 500/800/1200/1800/2500 → 愛心 20/40/70/110/160 之後 +60；漁網：金幣 1500/3000/5000 → 愛心 30/60/100/150 之後 +60 |

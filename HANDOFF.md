@@ -77,7 +77,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-D.1 | 本輪 | 建立 `PROJECT_MAP.md`、更新本文件、AGENTS.md §0C 補索引規則 | 純文件，無需建置 |
 | 02-E | ba4d923／b82dd73 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
 | 02-F | 043268c | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
-| 03-A | 本輪 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
+| 03-A | 5611960 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
+| 03-B | 本輪 | 黃金時間：第 7 次成功啟動 10 秒、成功重設、3 次失敗終止、素材 ×2、三顆事件訊號 | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -138,6 +139,27 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
   失敗 1／2 次保留 combo、第 3 次歸零；多魚捕獲只 +1；11 秒後歸零、9.9 秒不歸零；
   同一 op_id 重複呼叫只結算一次。
 
+### TASK 03-B（2026-12-30）：黃金時間核心邏輯
+- `data/fishing.json` `combo_chain` 補 `golden_seconds:10.0`、`golden_yield_mult:2.0`。
+- `scripts/FeverSystem.gd` 新增三個不佔能量／不吃冷卻的窗口 API：
+  `open_window`／`refresh_window`／`close_window`（沿用既有 `active_until` 與 `fever_ended` 流程，
+  其他玩法與原本的 trigger/冷卻完全不受影響）。
+- `scripts/FishingSystem.gd`：
+  - 狀態 `_golden_until`／`_golden_max_combo`，與 `_combo_last_ts` 閒置計時分開管理。
+  - `_resolve_combo_op` 成功時：已在黃金時間 → `_refresh_golden()`（剩餘時間重設回 10 秒、不累加）；
+    第 `golden_at`（7）次成功 → `golden_ready` ＋ `_start_golden()`。
+    失敗時：1～2 次不動黃金時間；第 3 次走 `_end_golden(true)`（清連擊＋清失敗數）。
+  - `_tick_golden()` 每幀檢查自然逾時；逾時後連擊與失敗數歸零，需重新累積 7 次。
+    計時用真實秒（`Time.get_ticks_msec`），切頁／背景不會凍結也不會延長。
+  - `_apply_gain()` 只在 `fish` 上乘 `_next_success_yield_mult()`（黃金中或本次剛好第 7 次 → ×2），
+    愛心幣、魚叉補給、稀有材料、分數都不受影響；倍率固定值、無疊乘。
+  - 事件預留：`golden_started(combo, seconds)`／`golden_refreshed(seconds_left)`／`golden_ended(peak_combo)`。
+  - `_charge_fever()` 改為 no-op（保留函式與呼叫點）：舊「累計 12 次 → 45 秒」窗口若同時存在，
+    會與新的 10 秒窗口重疊、倍率互相加成；漁港頁沒有 FeverBar，不會出現死掉的進度條。
+- 靜態驗證（同規則 Python 複刻）：第 7 次 mult=2 且啟動；黃金中連續成功每次重設 10 秒、mult 固定 2；
+  失敗 1／2 次仍在窗口內且不重設；第 3 次立即結束並清空；自然逾時後需再累積 7 次才重新啟動；
+  同 op_id 重複呼叫只結算一次。
+
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
   從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
@@ -146,8 +168,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 02-D 三項維持原狀：跨幣別扣款、中途部分購買成功、觸控行為（見上節）。
 
 ### 下一步
-- TASK 03-B：把 `golden_ready` 接上實際黃金時間效果（本輪只留入口）。
-- 將 02-C／02-D／02-E／02-F／03-A 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- TASK 04 起：黃金時間的視覺／音效／計時顯示（本輪只留 `golden_started`／`golden_refreshed`／`golden_ended`）。
+- 將 02-C／02-D／02-E／02-F／03-A／03-B 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
 - 02-D 三項待驗收事項、02-E 船塢版面、02-F 設定內「捕魚教學」串接與捕魚頁滿版高度一起確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善

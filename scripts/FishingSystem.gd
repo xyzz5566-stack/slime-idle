@@ -36,8 +36,12 @@ signal fish_king_caught(report: Dictionary, gained: Dictionary)
 signal king_mercy_changed(pity: int, cap: int)
 ## 連擊（TASK 03-A）：每次有效操作結算後發一次。
 signal combo_changed(combo: int, failures: int)
-## 連擊達成 golden_at 時發一次，TASK 03-B 接黃金時間效果。
+## 連擊達成 golden_at 時發一次（TASK 03-A 預留；實際啟動請看 golden_started）。
 signal golden_ready(combo: int)
+## 黃金時間事件入口（TASK 03-B）：視覺／音效之後接這三個訊號。
+signal golden_started(combo: int, seconds: float)
+signal golden_refreshed(seconds_left: float)
+signal golden_ended(max_combo: int)
 ## 保底觸發的短過場：UI 在水域播 1.2 秒金色水波／暗角＋橫幅。
 signal king_mercy_cutscene
 
@@ -223,11 +227,18 @@ var combo_failures: int = 0
 var combo_idle_seconds: float = 10.0
 var combo_max_failures: int = 3
 var combo_golden_at: int = 7
+## 黃金時間長度與素材倍率（僅作用於捕魚素材 fish）。
+var golden_seconds: float = 10.0
+var golden_yield_mult: float = 2.0
 ## 最後一次「有效操作結算」的時間（真實秒，與射擊冷卻同一把尺：
 ## 連擊講的是手指節奏，不吃 GameManager 的開發時間加速）。
 var _combo_last_ts: float = 0.0
 ## 是否已經有過一次有效操作（時間戳 0 不能拿來當「沒有」）。
 var _combo_has_op: bool = false
+## 黃金時間結束時間（真實秒，與連擊時鐘同一把尺；與閒置計時分開管理）。
+var _golden_until: float = 0.0
+## 本次黃金時間達到的最高連擊（結束時回報用）。
+var _golden_max_combo: int = 0
 ## 最近一次結算的操作 id：同一次操作只結算一次，重複訊號直接忽略。
 var _combo_last_op_id: int = -999999
 
@@ -251,6 +262,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_tick_pools()
 	_tick_combo_idle()
+	_tick_golden()
 	_move_fish(delta)
 	_move_projectiles(delta)
 	_spawn_logic(delta)
@@ -307,6 +319,8 @@ func _load_config() -> void:
 	combo_idle_seconds = maxf(0.5, _num(cc, "idle_seconds", combo_idle_seconds))
 	combo_max_failures = maxi(1, int(_num(cc, "max_failures", float(combo_max_failures))))
 	combo_golden_at = maxi(1, int(_num(cc, "golden_at", float(combo_golden_at))))
+	golden_seconds = maxf(1.0, _num(cc, "golden_seconds", golden_seconds))
+	golden_yield_mult = maxf(1.0, _num(cc, "golden_yield_mult", golden_yield_mult))
 
 	combo_mult = {"small_fast": 1.0, "small_slow": 0.8, "big_slow": 1.6, "big_fast": 2.5}
 	var c: Dictionary = _dict(cfg, "combo")
@@ -1710,7 +1724,10 @@ func _combo_clock() -> float:
 
 
 ## 閒置逾時：只在有連擊或有失敗數時才需要歸零，避免每幀白跑。
+## 黃金時間期間由 _tick_golden 負責結束，這裡不動它（兩套計時分開管理）。
 func _tick_combo_idle() -> void:
+	if is_golden_active():
+		return
 	if combo_chain <= 0 and combo_failures <= 0:
 		return
 	if not _combo_has_op:
@@ -1720,6 +1737,86 @@ func _tick_combo_idle() -> void:
 	combo_chain = 0
 	combo_failures = 0
 	combo_changed.emit(combo_chain, combo_failures)
+
+
+# ---------------------------------------------------------------------------
+# 黃金時間（TASK 03-B）：連擊第 golden_at 次成功即啟動，持續 golden_seconds；
+# 每次成功把剩餘時間「重設」（不累加）；失敗 1～2 次不影響，第 3 次立即結束。
+# 只作用於捕魚素材（fish）的 ×golden_yield_mult，不影響愛心幣等其他獎勵。
+# 視覺／音效用 golden_started / golden_refreshed / golden_ended 三個訊號。
+# ---------------------------------------------------------------------------
+
+func is_golden_active() -> bool:
+	return _golden_until > 0.0 and _combo_clock() < _golden_until
+
+
+func golden_seconds_left() -> float:
+	if _golden_until <= 0.0:
+		return 0.0
+	return maxf(0.0, _golden_until - _combo_clock())
+
+
+## 下一次成功捕獲是否吃得到黃金倍率：
+## 已在黃金時間內 → 有；否則若這一發剛好是第 golden_at 次成功 → 也有（本體也享 ×2）。
+func _next_success_yield_mult() -> float:
+	if is_golden_active():
+		return golden_yield_mult
+	if combo_golden_at > 0 and combo_chain + 1 == combo_golden_at:
+		return golden_yield_mult
+	return 1.0
+
+
+func _fever_node() -> Node:
+	return get_node_or_null("/root/FeverSystem")
+
+
+func _start_golden() -> void:
+	if golden_seconds <= 0.0:
+		return
+	_golden_until = _combo_clock() + golden_seconds
+	_golden_max_combo = combo_chain
+	var fever := _fever_node()
+	if fever != null and fever.has_method("open_window"):
+		fever.call("open_window", "fishing", golden_seconds)
+	golden_started.emit(combo_chain, golden_seconds)
+
+
+func _refresh_golden() -> void:
+	if not is_golden_active():
+		return
+	# 重設不是累加：剩餘時間一律回到 golden_seconds。
+	_golden_until = _combo_clock() + golden_seconds
+	_golden_max_combo = maxi(_golden_max_combo, combo_chain)
+	var fever := _fever_node()
+	if fever != null and fever.has_method("refresh_window"):
+		fever.call("refresh_window", "fishing", golden_seconds)
+	golden_refreshed.emit(golden_seconds)
+
+
+## 結束黃金時間並把連擊／失敗數一起歸零（自然逾時或第 3 次失敗都走這裡）。
+func _end_golden(clear_combo: bool = true) -> void:
+	if _golden_until <= 0.0:
+		return
+	var peak := maxi(_golden_max_combo, combo_chain)
+	_golden_until = 0.0
+	_golden_max_combo = 0
+	var fever := _fever_node()
+	if fever != null and fever.has_method("close_window"):
+		fever.call("close_window", "fishing")
+	if clear_combo:
+		combo_chain = 0
+		combo_failures = 0
+		combo_changed.emit(combo_chain, combo_failures)
+	golden_ended.emit(peak)
+
+
+## 黃金時間自然結束檢查（每幀）。計時用真實秒，切頁／背景不會被凍結也不延長。
+func _tick_golden() -> void:
+	if _golden_until <= 0.0:
+		return
+	if _combo_clock() < _golden_until:
+		return
+	_end_golden(true)
 
 
 ## 一次有效操作的結算入口。caught＝本次捕獲條數（0 代表落空）。
@@ -1739,22 +1836,32 @@ func _resolve_combo_op(op_id: int, caught: int, force_fail: bool = false) -> voi
 		combo_chain += 1
 		combo_failures = 0
 		combo_changed.emit(combo_chain, combo_failures)
-		if combo_chain == combo_golden_at:
+		if is_golden_active():
+			# 成功刷新：剩餘時間重設回滿，次數不限、倍率固定不疊乘。
+			_refresh_golden()
+		elif combo_chain == combo_golden_at and combo_golden_at > 0:
 			golden_ready.emit(combo_chain)
+			_start_golden()
 		return
 
 	combo_failures += 1
 	if combo_failures >= combo_max_failures:
+		# 第 3 次失敗：立即結束黃金時間並清空連擊。
+		# 先走 _end_golden（它會回報本次達到的最高連擊），沒有黃金時間才自己清。
+		if _golden_until > 0.0:
+			_end_golden(true)
+			return
 		combo_chain = 0
 		combo_failures = 0
 	combo_changed.emit(combo_chain, combo_failures)
 
 
-## 黃金時間累計：一次撒網或一次魚叉命中算 1 次（不是每條魚都算）。
+## 舊「累計 12 次 → 45 秒狂熱」的入口。
+## TASK 03-B 起，漁港黃金時間改由連擊（第 7 次成功）驅動、固定 10 秒，
+## 若繼續累計會與新規則同時開兩套窗口（45 秒＋10 秒、倍率互相重疊），
+## 因此這裡保留函式與呼叫點、不再累計；其他玩法（礦山／農場／餐廳）不受影響。
 func _charge_fever() -> void:
-	var fever := get_node_or_null("/root/FeverSystem")
-	if fever != null:
-		fever.call("add_charge", "fishing", 1)
+	pass
 
 
 func can_fire_spear() -> Dictionary:
@@ -2166,11 +2273,16 @@ func _apply_gain(gained: Dictionary) -> void:
 	if codex != null and codex.has_method("get_stat_modifiers"):
 		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
 		mult *= 1.0 + _num(cm, "fish_yield_percent", 0.0)
+	# 黃金時間素材倍率（TASK 03-B）：只作用在 fish，愛心幣等其他獎勵不動。
+	# 取用「下一次成功」的倍率：第 golden_at 次捕獲本身也吃 ×2。
+	var golden_mult := _next_success_yield_mult()
 	# 漁港只產魚，其他一律交給 ResourceDB 擋。
 	for key: Variant in gained.keys():
 		var amount := int(gained[key])
 		if mult > 1.0:
 			amount = int(round(float(amount) * mult))
+		if str(key) == "fish" and golden_mult > 1.0:
+			amount = int(round(float(amount) * golden_mult))
 		_gm.call("add_resource_from", "fishing", str(key), amount)
 
 
