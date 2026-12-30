@@ -1,13 +1,13 @@
 {
   "_comment": "漁港 v2：無限池塘（沒有單局倒數）。魚叉／魚網次數是唯一節流，兩者都 8 小時回滿。距離出生點越遠越容易出稀有魚。魚只掉魚獲；金幣只能在市集賣魚或戰鬥取得。",
   "pond": {
-    "_comment": "spear_max/net_max 是 Lv1 的次數池上限；spear_max_per_level / net_max_per_level 是每升 1 級增加的上限（魚叉 +2/級 → Lv12 42 支；漁網 +1/級 → Lv8 19 張）。refill_hours 是從 0 回滿所需小時（Lv1 基準）：魚叉 20 支、1.5 小時回滿（每 4.5 分 1 支）；魚網 12 張、8 小時回滿。",
+    "_comment": "spear_max/net_max 是 Lv1 的次數池上限；spear_max_per_level / net_max_per_level 是每升 1 級增加的上限（魚叉 +2/級 → Lv12 42 支；漁網 +1/級 → Lv8 19 張）。refill_hours 是「整池從 0 回滿」所需小時（Lv1 基準）：魚叉 20 支 × 5 分/支 = 100 分（1.667 小時）；魚網 12 張 × 20 分/張 = 240 分（4 小時）。單支／單張回充時間固定不變，買備用魚叉／備用漁網只增加容量、不加快回充。",
     "spear_max": 20,
     "spear_max_per_level": 2,
-    "spear_refill_hours": 1.5,
+    "spear_refill_hours": 1.6666666666666667,
     "net_max": 12,
     "net_max_per_level": 1,
-    "net_refill_hours": 8,
+    "net_refill_hours": 4.0,
     "max_alive": 9,
     "spawn_interval": 0.65,
     "_spawn_comment": "同時最多幾隻魚，以及每隔幾秒補一隻。"
@@ -290,7 +290,7 @@
       "ability": {
         "ghost": {
           "period": 4.6,
-          "on_ratio": 0.30
+          "on_ratio": 0.3
         },
         "bob": 20.0,
         "burst": {
@@ -367,7 +367,11 @@
     "ambient_min_distance": 0.82,
     "cooldown_seconds": 0,
     "daily_cap": 3,
-    "tide_windows": ["07:00-09:00", "11:00-13:00", "17:00-19:00"],
+    "tide_windows": [
+      "07:00-09:00",
+      "11:00-13:00",
+      "17:00-19:00"
+    ],
     "tide_timezone_offset_hours": 8,
     "tide_weight_mult": 6.0,
     "mercy_shots": 100,

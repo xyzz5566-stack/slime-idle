@@ -60,8 +60,8 @@ var net_max: int = 8
 ## 只加上限、不改回充速率：每支／每張的回復間隔維持改動前的水準。
 var spear_max_per_level: int = 2
 var net_max_per_level: int = 1
-var spear_refill_hours: float = 1.5
-var net_refill_hours: float = 8.0
+var spear_refill_hours: float = 1.6666666666666667
+var net_refill_hours: float = 4.0
 
 var spear_count: float = 20.0
 var net_count: float = 8.0
@@ -850,17 +850,17 @@ func get_net_ratio() -> float:
 	return clampf(net_count / cap, 0.0, 1.0)
 
 
+## 單支魚叉回充速率＝每秒幾支。定案規格：單支 5 分鐘（300 秒），寫成常數。
+## 刻意不吃等級與永久道具：買備用魚叉（容量 +32）只多存幾支，
+## 不會稀釋每支間隔（那等於偷改回充速度）。
 func _spear_per_second() -> float:
-	# 回充速率沿用改動前的算法：只算「Lv1 基準上限 + 永久道具加成」，不計等級上限成長。
-	# 這樣舊存檔（含已買備用魚叉的玩家）每支間隔與改動前完全一致，
-	# 新增的「每級 +2 支」只是多存幾支，不會順便加快回充（那等於偷改回復間隔）。
-	# 註：規格寫 5 分/支、20 分/張；現行 Lv1 是 4.5 分/支、40 分/張，已回報待 owner 確認，本次不改數值。
-	return float(spear_max + int(round(get_item_bonus("spear_max")))) / (spear_refill_hours * 3600.0)
+	return 1.0 / 300.0
 
 
+## 單張漁網回充速率＝每秒幾張。規格：單張 20 分鐘（1200 秒）。
+## 12 張 / 240 分 = 20 分/張；備用漁網（容量 +4）同樣不影響單張間隔。
 func _net_per_second() -> float:
-	# 同上：12 張 / 8 小時 = 40 分/張，不隨等級或道具變動回充速度。
-	return float(net_max + int(round(get_item_bonus("net_max")))) / (net_refill_hours * 3600.0)
+	return 1.0 / 1200.0
 
 
 func seconds_to_spear_full() -> int:

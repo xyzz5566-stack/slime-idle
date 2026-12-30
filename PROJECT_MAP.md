@@ -102,7 +102,8 @@
 | 捕魚音效 | `scripts/AudioSystem.gd` ＋ `data/audio.json` | 既有合成音效系統（`play(id, pitch)`，全域 `enabled`／`volume_scale`）；新增 `golden`（啟動）、`golden_refresh`（刷新）；`catch` 由頁面以連擊換算 pitch 1.0～1.6 |
 | 音效接線 | `scripts/AudioSystem.gd` | 捕魚音效**只在 AudioSystem**：綁 `combo_changed(combo, failures, pos)`，`pos != Vector2.ZERO` 才播 `catch`，pitch 由 `catch_fish(combo)` 依連擊換算（上限 1.6）。一次操作只發一次 → 多魚不疊播 |
 | 頁面音效出口 | `scripts/ui/modules/fish/page.gd` | `_play_sfx(id, pitch)`（缺 AudioSystem／缺 id 安靜跳過）只給 `golden`／`golden_refresh` 使用；`_on_golden_started/refreshed/ended` |
-| 驗收紀錄（TASK 05） | `docs/ACCEPTANCE_fishing_v2.md` | 28 項靜態驗收、3 項本次修正（F1 音效重複、F2 升級列 arity、F3 註解）＋1 項複核（F4）、9 項待實機、素材缺口清單 |
+| 回充速率 | `scripts/FishingSystem.gd` | `_spear_per_second()=1/300`（單支 5 分）、`_net_per_second()=1/1200`（單張 20 分）；常數，不隨等級／道具變動。`pond.spear_refill_hours=1.6667`／`net_refill_hours=4.0` 僅代表整池回滿（100 分／240 分） |
+| 驗收紀錄（TASK 05） | `docs/ACCEPTANCE_fishing_v2.md` | 28 項靜態驗收、4 項修正（F1 音效重複、F2 升級列 arity、F3 註解、F5 回充秒數）＋1 項複核（F4）、9 項待實機、素材缺口清單 |
 | 連擊觸發點 | `FishingSystem._move_projectiles()` | 魚叉命中 → `_resolve_combo_op(id,1)`；魚叉飛完未中 → `(id,0)`（不提前判定）；撒網 → `_explode_net(..., op_id)` 內以捕獲數結算一次 |
 | 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
 | 價格階梯 | `scripts/RefillShop.gd`（`class_name RefillShop`，純函式） | 魚叉：金幣 500/800/1200/1800/2500 → 愛心 20/40/70/110/160 之後 +60；漁網：金幣 1500/3000/5000 → 愛心 30/60/100/150 之後 +60 |
