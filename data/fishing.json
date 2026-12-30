@@ -61,6 +61,12 @@
     "small_slow": 1.25,
     "big_slow": 1.0
   },
+  "combo_chain": {
+    "_comment": "連擊（TASK 03-A）：一次有效操作＝一次結算。成功 +1；失敗 1～2 次保留，第 3 次歸零；成功時失敗數歸零；距上次操作達 idle_seconds 秒全部歸零。golden_at 只提供黃金時間入口，實際效果由 TASK 03-B 接。",
+    "idle_seconds": 10.0,
+    "max_failures": 3,
+    "golden_at": 7
+  },
   "fish": [
     {
       "id": "sardine",

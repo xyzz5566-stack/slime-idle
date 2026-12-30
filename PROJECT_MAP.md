@@ -89,6 +89,8 @@
 | 用途 | 路徑 | 主要函式 |
 |---|---|---|
 | 漁業狀態／購買 | `scripts/FishingSystem.gd` | `buy_refill()`、`buy_net_refill()`、`can_buy_refill()`、`can_buy_net_refill()`、`get_refill_price()`、`get_net_refill_price()`、`get_refill_gold_left()`、`get_net_refill_gold_left()`、`get_refill_amount()`、`get_refill_bought_today()`、`get_net_refill_bought()` |
+| 連擊（TASK 03-A） | `scripts/FishingSystem.gd` | `_resolve_combo_op(op_id, caught)`（單一結算入口）、`_tick_combo_idle()`、`get_combo()`、`get_combo_failures()`、`is_golden_ready()`；訊號 `combo_changed`／`golden_ready`；參數在 `data/fishing.json` 的 `combo_chain`（`idle_seconds`／`max_failures`／`golden_at`） |
+| 連擊觸發點 | `FishingSystem._move_projectiles()` | 魚叉命中 → `_resolve_combo_op(id,1)`；魚叉飛完未中 → `(id,0)`（不提前判定）；撒網 → `_explode_net(..., op_id)` 內以捕獲數結算一次 |
 | 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
 | 價格階梯 | `scripts/RefillShop.gd`（`class_name RefillShop`，純函式） | 魚叉：金幣 500/800/1200/1800/2500 → 愛心 20/40/70/110/160 之後 +60；漁網：金幣 1500/3000/5000 → 愛心 30/60/100/150 之後 +60 |
 | 數值設定 | `scripts/FishingSystem.gd` 讀 `data/*.json`（`spear_max`、`refill_amount`、`net_max`、`net.refill_amount` 等） | 禁止在 GDScript 寫死平衡數值 |

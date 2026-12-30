@@ -76,7 +76,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-D | d9ac580 | 魚叉／漁網＋號開啟購買浮窗（`RefillShopPopup.gd`） | 已提交，未實機驗收 |
 | 02-D.1 | 本輪 | 建立 `PROJECT_MAP.md`、更新本文件、AGENTS.md §0C 補索引規則 | 純文件，無需建置 |
 | 02-E | ba4d923／b82dd73 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
-| 02-F | 本輪 | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
+| 02-F | 043268c | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
+| 03-A | 本輪 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -120,6 +121,23 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
   極簡工具列、購買浮窗、上下導覽皆未動。
 - 未改連擊、黃金時間、購買邏輯與任何玩法數值。
 
+### TASK 03-A（2026-12-30）：連擊核心邏輯
+- `data/fishing.json` 新增 `combo_chain`：`idle_seconds=10`、`max_failures=3`、`golden_at=7`
+  （數值走資料檔，程式端只留同名預設常數）。
+- `scripts/FishingSystem.gd`：
+  - 狀態 `combo_chain`／`combo_failures`／`_combo_last_ts`／`_combo_last_op_id`／`_combo_has_op`；
+    訊號 `combo_changed(combo, failures)`、`golden_ready(combo)`。
+  - 唯一結算入口 `_resolve_combo_op(op_id, caught)`：同 `op_id` 重複呼叫直接忽略（防重複訊號）；
+    成功 +1 且失敗數歸零；失敗 +1，第 `max_failures` 次把連擊與失敗數一起歸零；
+    結算前先判閒置逾時。`_tick_combo_idle()` 在 `_process` 每幀檢查 10 秒未操作即歸零。
+  - 觸發點：魚叉命中 `(id,1)`、魚叉飛完未中 `(id,0)`（擲出當下不判定）、
+    撒網在 `_explode_net(..., op_id)` 內以捕獲數結算一次（多魚仍算 1 次）。
+  - 時鐘用真實秒（`Time.get_ticks_msec`），與射擊冷卻一致，不受開發時間加速影響。
+  - 未改獎勵倍率、黃金時間效果、UI、動畫、音效與捕魚數值；`_charge_fever()` 原樣保留。
+- 靜態驗證（以同規則的 Python 複刻跑過）：成功×7 → combo 7 且 golden 觸發 1 次；
+  失敗 1／2 次保留 combo、第 3 次歸零；多魚捕獲只 +1；11 秒後歸零、9.9 秒不歸零；
+  同一 op_id 重複呼叫只結算一次。
+
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
   從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
@@ -128,7 +146,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 02-D 三項維持原狀：跨幣別扣款、中途部分購買成功、觸控行為（見上節）。
 
 ### 下一步
-- 將 02-C／02-D／02-E／02-F 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- TASK 03-B：把 `golden_ready` 接上實際黃金時間效果（本輪只留入口）。
+- 將 02-C／02-D／02-E／02-F／03-A 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
 - 02-D 三項待驗收事項、02-E 船塢版面、02-F 設定內「捕魚教學」串接與捕魚頁滿版高度一起確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善

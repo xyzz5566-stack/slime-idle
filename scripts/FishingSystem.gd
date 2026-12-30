@@ -34,6 +34,10 @@ signal fish_king_spot(fish: Dictionary)
 signal fish_king_caught(report: Dictionary, gained: Dictionary)
 ## 「魚王的憐憫」保底條變動（目前值, 滿條值）。
 signal king_mercy_changed(pity: int, cap: int)
+## 連擊（TASK 03-A）：每次有效操作結算後發一次。
+signal combo_changed(combo: int, failures: int)
+## 連擊達成 golden_at 時發一次，TASK 03-B 接黃金時間效果。
+signal golden_ready(combo: int)
 ## 保底觸發的短過場：UI 在水域播 1.2 秒金色水波／暗角＋橫幅。
 signal king_mercy_cutscene
 
@@ -210,6 +214,23 @@ var _next_id: int = 0
 ## 上次回充結算的時間戳（即時回充用）。
 var _ref_ts: float = 0.0
 
+# --- 連擊（TASK 03-A）-------------------------------------------------------
+## 連續成功次數（一次有效操作只 +1，多魚捕獲也算一次）。
+var combo_chain: int = 0
+## 連續失敗次數（成功時歸零，滿 max_failures 就把 combo_chain 歸零）。
+var combo_failures: int = 0
+## 規則參數（data/fishing.json 的 combo_chain 區塊，程式只放預設常數）。
+var combo_idle_seconds: float = 10.0
+var combo_max_failures: int = 3
+var combo_golden_at: int = 7
+## 最後一次「有效操作結算」的時間（真實秒，與射擊冷卻同一把尺：
+## 連擊講的是手指節奏，不吃 GameManager 的開發時間加速）。
+var _combo_last_ts: float = 0.0
+## 是否已經有過一次有效操作（時間戳 0 不能拿來當「沒有」）。
+var _combo_has_op: bool = false
+## 最近一次結算的操作 id：同一次操作只結算一次，重複訊號直接忽略。
+var _combo_last_op_id: int = -999999
+
 
 func _ready() -> void:
 	_gm = get_node_or_null("/root/GameManager")
@@ -229,6 +250,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_tick_pools()
+	_tick_combo_idle()
 	_move_fish(delta)
 	_move_projectiles(delta)
 	_spawn_logic(delta)
@@ -280,6 +302,11 @@ func _load_config() -> void:
 	if rarity_tiers.is_empty():
 		rarity_tiers.append({"id": "common", "name": "常見", "color": "#9fd6e8",
 			"cue": "", "glow": 0.0, "near": 1.0, "far": 1.0})
+
+	var cc: Dictionary = _dict(cfg, "combo_chain")
+	combo_idle_seconds = maxf(0.5, _num(cc, "idle_seconds", combo_idle_seconds))
+	combo_max_failures = maxi(1, int(_num(cc, "max_failures", float(combo_max_failures))))
+	combo_golden_at = maxi(1, int(_num(cc, "golden_at", float(combo_golden_at))))
 
 	combo_mult = {"small_fast": 1.0, "small_slow": 0.8, "big_slow": 1.6, "big_fast": 2.5}
 	var c: Dictionary = _dict(cfg, "combo")
@@ -1650,6 +1677,79 @@ func get_net_radius() -> float:
 		+ get_item_bonus("net_radius")
 
 
+# ---------------------------------------------------------------------------
+# 連擊（TASK 03-A）
+#
+# 規則（一次「有效操作」＝一次魚叉／一次撒網，各自結算一次）：
+#   成功（捕到 >= 1 條）→ combo +1、失敗數歸零；多魚捕獲仍只算 1 次。
+#   失敗 → 失敗數 +1；1～2 次保留 combo，達 max_failures（預設 3）立即歸零。
+#   距上次有效操作達 idle_seconds（預設 10 秒）→ combo 與失敗數一起歸零。
+#   無效點擊／工具切換／購買／開設定不算操作，也不刷新計時。
+# 魚叉必須等命中或確定飛完（落空）才結算，擲出當下不判定失敗。
+# ---------------------------------------------------------------------------
+
+## 目前連擊數（UI／測試用）。
+func get_combo() -> int:
+	_tick_combo_idle()
+	return combo_chain
+
+
+func get_combo_failures() -> int:
+	_tick_combo_idle()
+	return combo_failures
+
+
+## 是否已達成黃金時間門檻（實際效果由 TASK 03-B 接）。
+func is_golden_ready() -> bool:
+	return combo_golden_at > 0 and combo_chain >= combo_golden_at
+
+
+## 連擊用的時鐘（真實秒）。
+func _combo_clock() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
+
+
+## 閒置逾時：只在有連擊或有失敗數時才需要歸零，避免每幀白跑。
+func _tick_combo_idle() -> void:
+	if combo_chain <= 0 and combo_failures <= 0:
+		return
+	if not _combo_has_op:
+		return
+	if _combo_clock() - _combo_last_ts < combo_idle_seconds:
+		return
+	combo_chain = 0
+	combo_failures = 0
+	combo_changed.emit(combo_chain, combo_failures)
+
+
+## 一次有效操作的結算入口。caught＝本次捕獲條數（0 代表落空）。
+## op_id 由操作發起時配發（投射物 id），同一個 op_id 只結算一次。
+func _resolve_combo_op(op_id: int, caught: int, force_fail: bool = false) -> void:
+	if op_id == _combo_last_op_id:
+		return
+	# 閒置逾時要先結算掉，否則「隔很久後第一發成功」會把舊連擊接上去。
+	if _combo_has_op and _combo_clock() - _combo_last_ts >= combo_idle_seconds:
+		combo_chain = 0
+		combo_failures = 0
+	_combo_last_op_id = op_id
+	_combo_last_ts = _combo_clock()
+	_combo_has_op = true
+
+	if not force_fail and caught > 0:
+		combo_chain += 1
+		combo_failures = 0
+		combo_changed.emit(combo_chain, combo_failures)
+		if combo_chain == combo_golden_at:
+			golden_ready.emit(combo_chain)
+		return
+
+	combo_failures += 1
+	if combo_failures >= combo_max_failures:
+		combo_chain = 0
+		combo_failures = 0
+	combo_changed.emit(combo_chain, combo_failures)
+
+
 ## 黃金時間累計：一次撒網或一次魚叉命中算 1 次（不是每條魚都算）。
 func _charge_fever() -> void:
 	var fever := get_node_or_null("/root/FeverSystem")
@@ -1777,19 +1877,24 @@ func _move_projectiles(delta: float) -> void:
 				_resolve_catch(hit, 1.0, tip_pos)
 				_mercy_accumulate_hit()
 				_charge_fever()
+				# 連擊：魚叉命中才結算成功（擲出當下不判定）。
+				_resolve_combo_op(int(proj["id"]), 1)
 				continue
 		else:
 			var probe := float(proj.get("hit_radius", net_hit_radius))
 			var net_hit := _find_fish_at(proj["pos"] as Vector2, probe)
 			if not net_hit.is_empty():
 				# 網子碰到第一隻魚 → 以「那隻魚」為圓心張網，整圈撈。
-				_explode_net(fish_position(net_hit), float(proj["radius"]))
+				_explode_net(fish_position(net_hit), float(proj["radius"]), int(proj["id"]))
 				continue
 
 		if float(proj["traveled"]) >= float(proj["max_dist"]):
+			# 魚叉飛完沒碰到魚 → 這才是「確定落空」，在這裡才算連擊失敗。
+			if str(proj["kind"]) == "spear":
+				_resolve_combo_op(int(proj["id"]), 0)
 			# 網子空著飛完 → 在落點張網（還是可能撈到東西）
 			if str(proj["kind"]) == "net":
-				_explode_net(proj["pos"] as Vector2, float(proj["radius"]))
+				_explode_net(proj["pos"] as Vector2, float(proj["radius"]), int(proj["id"]))
 			continue
 		keep.append(proj)
 
@@ -1825,7 +1930,7 @@ func _find_fish_on_segment(tail_pos: Vector2, tip_pos: Vector2, half_width: floa
 
 
 ## 撒網張開：半徑內全抓，分數打折（避免撒網比射魚划算）。
-func _explode_net(center: Vector2, radius: float) -> Dictionary:
+func _explode_net(center: Vector2, radius: float, op_id: int = -1) -> Dictionary:
 	var caught: Array[Dictionary] = []
 	for fish: Dictionary in alive:
 		if fish_position(fish).distance_to(center) <= radius + float(fish["size"]) * 0.5:
@@ -1845,6 +1950,9 @@ func _explode_net(center: Vector2, radius: float) -> Dictionary:
 	if caught.size() > 0:
 		_mercy_accumulate_hit()
 	_track_net_achievement(caught.size())
+	# 連擊：一次撒網只結算一次，不管撈到幾條（多魚仍算 1）。
+	if op_id >= 0:
+		_resolve_combo_op(op_id, caught.size())
 	return {"caught": caught.size(), "gained": gained_total, "score": total}
 
 
