@@ -75,7 +75,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 02-C | 0556964 | 捕魚場景吃滿高度＋極簡橫向工具列（魚叉｜漁網） | 已提交，未實機驗收 |
 | 02-D | d9ac580 | 魚叉／漁網＋號開啟購買浮窗（`RefillShopPopup.gd`） | 已提交，未實機驗收 |
 | 02-D.1 | 本輪 | 建立 `PROJECT_MAP.md`、更新本文件、AGENTS.md §0C 補索引規則 | 純文件，無需建置 |
-| 02-E | 本輪 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
+| 02-E | ba4d923／b82dd73 | 升級列＋永久道具卡搬到船塢（新元件 `FishingUpgradeCards.gd`），捕魚頁移除下方捲動區 | 已提交，未實機驗收 |
+| 02-F | 本輪 | 音訊／教學入口集中到全域設定；捕魚頁移除 ? 按鈕與空白標題列 | 已提交，未實機驗收 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -110,6 +111,15 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
   池塘因此吃滿剩餘高度；極簡工具列、購買浮窗、上下導覽皆保留。
 - 未改任何數值、價格、幣別、每日限制；未動音訊／教學／連擊／黃金時間，未處理 02-D 待驗收事項。
 
+### TASK 02-F（2026-12-30）：音訊與教學移至設定
+- `scripts/ui/modals/QuickSettingsModal.gd`：新增「捕魚教學」按鈕；`_on_fishing_help()` 先關閉設定，
+  再把既有 `FishingHelpModal` 掛到同一層 ModalLayer（沿用原內容，不重寫說明）。
+  音訊沿用原本的音效開關／音量（`/root/AudioSystem`），未新增第二套控制。
+- `scripts/ui/modules/fish/page.gd`：移除 `make_header_action()`（? 按鈕）、`_on_help_pressed()`、
+  `_help_btn` 變數，並在捕魚頁不再建任何標題列——池塘從最上面開始吃滿剩餘高度。
+  極簡工具列、購買浮窗、上下導覽皆未動。
+- 未改連擊、黃金時間、購買邏輯與任何玩法數值。
+
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、
   從船塢升級後回到捕魚頁的工具列數字同步（靠 `spear_changed`／`net_changed` 訊號）尚未實測。
@@ -118,8 +128,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 02-D 三項維持原狀：跨幣別扣款、中途部分購買成功、觸控行為（見上節）。
 
 ### 下一步
-- 將 02-C／02-D／02-E 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
-- 02-D 三項待驗收事項與 02-E 版面實測一起在該次驗收中確認。
+- 將 02-C／02-D／02-E／02-F 合併做一次候選 Web 匯出，交 Owner 實機驗收（依 §0A／§0B 僅在驗收需要時建置一次）。
+- 02-D 三項待驗收事項、02-E 船塢版面、02-F 設定內「捕魚教學」串接與捕魚頁滿版高度一起確認。
 
 ### TASK 02-D.2（2026-12-30，純文件）：Token 效率改善
 - `PROJECT_MAP.md`：新增 §0 文件索引（AGENTS／HANDOFF／PROJECT_MAP／PROGRESS／DESIGN_LOCK 各何時讀），

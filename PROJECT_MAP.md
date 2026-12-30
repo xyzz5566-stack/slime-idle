@@ -46,7 +46,7 @@
 | 購買浮窗生命週期 | `_open_refill_popup()` / `_close_refill_popup()` / `_on_refill_buy_requested(kind, groups)` | 同時只允許一個；`on_page_hidden()` 會收起 |
 | 舊購買入口（保留） | `_on_refill_pressed()` / `_on_net_refill_pressed()` | 直接買 1 次的舊路徑，仍可呼叫系統 API |
 | 升級列／永久道具 | **已移出**（TASK 02-E）→ 見 §2A 共用元件 | 捕魚頁不再有下方捲動區，池塘吃滿 |
-| 說明入口 | `make_header_action()` → `_help_btn` → `FishingHelpModal.gd` | 由 ModuleHub 標題列擺放 |
+| 說明／教學入口 | **已移出**（TASK 02-F）→ 見 §5 設定入口的「捕魚教學」 | 捕魚頁不再建標題列 |
 
 ## 2A. 升級＋永久道具共用元件（TASK 02-E）
 
@@ -98,7 +98,9 @@
 | 用途 | 路徑 | 入口 |
 |---|---|---|
 | 右上⚙快捷鍵 | `scripts/ui/UIRoot.gd` | `_make_utility_button("⚙", ...)` → `_open_quick_settings()` |
-| 快速設定彈窗 | `scripts/ui/modals/QuickSettingsModal.gd` | 由 `_modal_layer` 掛載 |
+| 快速設定彈窗 | `scripts/ui/modals/QuickSettingsModal.gd` | 由 `_modal_layer` 掛載；內容：音效開關、音量、大額確認、重播操作教學、**捕魚教學** |
+| 捕魚教學（TASK 02-F） | `QuickSettingsModal._on_fishing_help()` → `preload FishingHelpModal.gd` | 關掉設定後把說明掛到同一層 ModalLayer，沿用原有內容 |
+| 右上♪音效 | `UIRoot._utility_sound_btn` → `/root/AudioSystem.toggle()` | 全域音訊唯一入口，捕魚頁不再有自己的音訊控制 |
 | 玩家偏好 | `scripts/ui/shared/UiPrefs.gd` | ConfirmModal 等處 preload 使用 |
 
 ## 6. 共用樣式與外殼
@@ -123,3 +125,4 @@
 | 2026-12-30 | 02-D.1 | 建立本檔：§1～§7 |
 | 2026-12-30 | 02-D.2 | 新增 §0 文件索引、現況與維護方式；§8 變更紀錄 |
 | 2026-12-30 | 02-E | 升級列／永久道具移出捕魚頁 → 新增 §2A 共用元件與船塢掛載點 |
+| 2026-12-30 | 02-F | 捕魚頁 ? 按鈕與空白標題列移除；「捕魚教學」改由設定彈窗進入 |

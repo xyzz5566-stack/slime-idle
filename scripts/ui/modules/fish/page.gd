@@ -22,7 +22,6 @@ var _field: Control = null
 
 var _spear_label: Label = null
 var _net_label: Label = null
-var _help_btn: Button = null
 
 ## 工具列（方案 A）：kind -> {icon, label, line, plus, chip}
 var _tools: Dictionary = {}
@@ -34,23 +33,12 @@ var _refill_popup: Control = null
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
 
-	# 內嵌在 ModuleHub（頁籤＝船塢／捕魚）時，標題與頁籤由外框提供；
-	# 這裡不再建空的標題列，否則上方會多一條只有留白、沒有文字的列。
-	if not embedded:
-		build_header()
-
+	# TASK 02-F：音訊／教學入口已收進全域設定（⚙），捕魚頁不再有 ? 按鈕，
+	# 因此連空白標題列都不建，池塘從最上面開始吃滿。
 	# 版面：池塘吃滿剩餘高度、工具列融合在池塘底部。
 	# TASK 02-E 起，升級／永久道具卡移到船塢（FishingUpgradeCards.gd），
 	# 捕魚頁不再有下方捲動區，池塘直接吃滿。
 	_build_field_card()
-
-
-## ? 緊貼「漁港」標題右側（同一行對齊）。
-func make_header_action() -> Control:
-	_help_btn = UIStyle.button("?", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 26)
-	_help_btn.custom_minimum_size = Vector2(56, 56)
-	_help_btn.pressed.connect(_on_help_pressed)
-	return _help_btn
 
 
 func _build_field_card() -> void:
@@ -451,18 +439,6 @@ func _on_score_changed(_score: int) -> void:
 # ---------------------------------------------------------------------------
 # 互動
 # ---------------------------------------------------------------------------
-
-func _on_help_pressed() -> void:
-	var modal := FishingHelpModal.new()
-	# 掛在 UIRoot 的 ModalLayer 上，才會蓋住底部導覽列。
-	var root := get_node_or_null("/root/UIRoot")
-	if root != null and root.has_method("show_modal"):
-		root.call("show_modal", modal)
-	else:
-		var layer := get_tree().current_scene
-		if layer != null:
-			layer.add_child(modal)
-
 
 func _on_net_pressed() -> void:
 	if _fishing == null:

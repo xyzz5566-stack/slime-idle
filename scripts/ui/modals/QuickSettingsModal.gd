@@ -7,12 +7,15 @@ const UiPrefsScript := preload("res://scripts/ui/shared/UiPrefs.gd")
 ## ============================================================================
 ## QuickSettingsModal.gd — 頂角「設定」彈窗
 ##
-## 只放三個最常動的項目：音效開關、音量加減、重播教學。
+## 四個最常動的項目：音效開關、音量加減、大額確認、重播教學；
+## TASK 02-F 起再加「捕魚教學」：原本掛在捕魚頁標題列的 ? 說明搬到這裡，
+## 沿用同一份 FishingHelpModal 內容，捕魚頁不再有自己的音訊／教學按鈕。
 ## 其他規則說明一律收在「?」PageHelpModal，不在此堆文字。
 ## 研究筆記已改放餐廳頁「三格神秘研究」標題列（📝 筆記），這裡不再重複入口。
 ## ============================================================================
 
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")
+const FishingHelpModalScript := preload("res://scripts/ui/modals/FishingHelpModal.gd")
 
 var _page_id: String = ""
 var _sound_btn: Button = null
@@ -74,7 +77,21 @@ func _build_content(box: VBoxContainer) -> void:
 			close()
 			TutorialReplayScript.start(_page_id))
 
+	# 捕魚教學：玩法說明本身（不是重播指引），搬到設定裡統一入口。
+	var fishing_btn := UIStyle.button("捕魚教學", UIStyle.BG_PANEL_HI, UIStyle.TEXT_LIGHT, 32)
+	fishing_btn.pressed.connect(_on_fishing_help)
+	box.add_child(fishing_btn)
+
 	_refresh()
+
+
+## 關掉本彈窗，再把漁港玩法說明掛到同一層（ModalLayer），沿用原有內容。
+func _on_fishing_help() -> void:
+	var layer := get_parent()
+	var modal: Control = FishingHelpModalScript.new()
+	close()
+	if layer != null and is_instance_valid(layer):
+		layer.add_child(modal)
 
 
 func _audio() -> Node:
