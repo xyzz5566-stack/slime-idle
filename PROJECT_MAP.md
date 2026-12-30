@@ -1,0 +1,84 @@
+# PROJECT_MAP｜功能索引（增量維護）
+
+用途：新工作階段先讀本檔定位修改點，避免全專案掃描浪費 token。
+規則：只記「檔案路徑／主要函式／必要依賴」，不貼原始碼；每次任務只增量更新相關段落，
+不重新建立；本次未掌握的項目一律留空，不臆測。
+
+基準：`d9ac580`（handoff/slimeidle）。更新：2026-12-30。
+
+---
+
+## 1. 漁港模組外框（捕魚／船塢 雙頁）
+
+| 用途 | 路徑 | 主要入口 | 依賴 |
+|---|---|---|---|
+| 模組註冊 | `data/ui_modules.json` | `fish` 項指向 `scripts/ui/modules/fish/module.gd` | Web 匯出無法列舉 `res://`，新模組必須加此行 |
+| 模組入口 | `scripts/ui/modules/fish/module.gd` | `PAGE_SCRIPT = fish/hub.gd` | ModuleHub |
+| 雙頁切換 | `scripts/ui/modules/fish/hub.gd` | `_gameplay_script_path()`＝捕魚頁、`_panel_script_path()`＝`FishingPanel.gd`（船塢）、`_play_tab_label()`＝「捕魚」、`_auto_tab_label()`＝「船塢」 | `scripts/ui/shared/ModuleHub.gd` |
+| 雙頁骨架共用 | `scripts/ui/shared/ModuleHub.gd` | 把內層設 `embedded=true`，不重畫標題／資源列／導覽 | UIPage、AutoPanel |
+
+## 2. 捕魚頁（手動玩法）
+
+檔案：`scripts/ui/modules/fish/page.gd`（`extends UIPage`）
+
+| 區塊 | 函式 | 備註 |
+|---|---|---|
+| 版面組裝 | `_build_body()` → `_build_field_card()` / `_build_side_cards()` | 池塘吃滿剩餘高度；升級／道具卡在下方獨立捲動區 |
+| 池塘節點 | `FishingField.gd`（`res://scripts/ui/modules/fish/FishingField.gd`） | 自己 `MOUSE_FILTER_STOP`、`set_meta("no_drag_scroll", true)`，點水面射魚叉 |
+| 工具列 | `_build_tool_bar(parent)` / `_tool_half(kind)` | 方案 A 極簡橫向列：魚叉｜漁網；`_tools[kind] = {icon,label,line,plus,chip}` |
+| 工具切換 | `_select_tool(kind)` / `_active_tool()` / `_refresh_tool_styles()` / `_refresh_status()` | 漁網＝`_field.net_mode`；拖曳撒網晶片 `DragToolChip.gd` |
+| ＋號入口 | `_on_plus_pressed(kind)` → `_open_refill_popup(kind, anchor)` | TASK 02-D 起開購買浮窗 |
+| 購買浮窗生命週期 | `_open_refill_popup()` / `_close_refill_popup()` / `_on_refill_buy_requested(kind, groups)` | 同時只允許一個；`on_page_hidden()` 會收起 |
+| 舊購買入口（保留） | `_on_refill_pressed()` / `_on_net_refill_pressed()` | 直接買 1 次的舊路徑，仍可呼叫系統 API |
+| 升級列 | `_refresh_upgrades()` / `_upgrade_row()` / `_on_upgrade_spear()` / `_on_upgrade_net()` | TASK 02-E 預定搬去船塢 |
+| 永久道具 | `_build_item_card()` / `_on_buy_item()` / `_do_buy_item()` / `_item_def()` | 愛心幣道具走 `confirm_hearts()`；TASK 02-E 一併搬移 |
+| 說明入口 | `make_header_action()` → `_help_btn` → `FishingHelpModal.gd` | 由 ModuleHub 標題列擺放 |
+
+## 3. 購買浮窗（TASK 02-D）
+
+檔案：`scripts/ui/modals/RefillShopPopup.gd`（`extends Control`，`preload` 使用，無 `class_name`）
+
+| 項目 | 位置 | 說明 |
+|---|---|---|
+| 建構／注入 | `setup(kind, fishing, anchor)` | `kind`＝`"spear"`／`"net"`；`anchor`＝工具列的＋號 |
+| 訊號 | `buy_requested(kind, groups)` / `closed` | 購買實際動作留在頁面，浮窗不碰扣款 |
+| 版面 | `_qty_row()`（－／組數／＋）、`_total_label`、`_limit_label`、`_buy_btn` 最下方 | 上限 `MAX_GROUPS=10` |
+| 價格來源 | `_price_for_kind(bought_today)` → `RefillShop.price_for` / `net_price_for` | 逐組累加，金幣用完自動轉愛心幣（可混幣別） |
+| 定位 | `_relayout()` | 錨定＋號正上方，水平只做必要夾擠（`EDGE_PAD`） |
+| 觸控攔截 | `_catcher`（全螢幕 `MOUSE_FILTER_STOP`）、`_on_catcher_input()` | 點外部關閉；`_ignore_until_ms` 200ms 吞開窗殘留事件；`_closing` 防雙重關閉 |
+| 外部刷新 | `refresh_content()` | 部分購買後由頁面呼叫重算價錢與次數 |
+
+掛載點：`UIBridge.open_modal()` → `UIRoot.show_modal()` → `UIRoot._modal_layer`（最上層，
+不推擠版面、不遮上下導覽，魚群與計時持續運作）。
+
+## 4. 漁業系統與定價
+
+| 用途 | 路徑 | 主要函式 |
+|---|---|---|
+| 漁業狀態／購買 | `scripts/FishingSystem.gd` | `buy_refill()`、`buy_net_refill()`、`can_buy_refill()`、`can_buy_net_refill()`、`get_refill_price()`、`get_net_refill_price()`、`get_refill_gold_left()`、`get_net_refill_gold_left()`、`get_refill_amount()`、`get_refill_bought_today()`、`get_net_refill_bought()` |
+| 次數重置 | `FishingSystem._ensure_refill_day()` | 以 `GameManager` 遊戲時鐘跨日歸零（`refill_bought_today` / `net_refill_bought`） |
+| 價格階梯 | `scripts/RefillShop.gd`（`class_name RefillShop`，純函式） | 魚叉：金幣 500/800/1200/1800/2500 → 愛心 20/40/70/110/160 之後 +60；漁網：金幣 1500/3000/5000 → 愛心 30/60/100/150 之後 +60 |
+| 數值設定 | `scripts/FishingSystem.gd` 讀 `data/*.json`（`spear_max`、`refill_amount`、`net_max`、`net.refill_amount` 等） | 禁止在 GDScript 寫死平衡數值 |
+
+## 5. 設定入口
+
+| 用途 | 路徑 | 入口 |
+|---|---|---|
+| 右上⚙快捷鍵 | `scripts/ui/UIRoot.gd` | `_make_utility_button("⚙", ...)` → `_open_quick_settings()` |
+| 快速設定彈窗 | `scripts/ui/modals/QuickSettingsModal.gd` | 由 `_modal_layer` 掛載 |
+| 玩家偏好 | `scripts/ui/shared/UiPrefs.gd` | ConfirmModal 等處 preload 使用 |
+
+## 6. 共用樣式與外殼
+
+| 用途 | 路徑 |
+|---|---|
+| 顏色／字級／按鈕樣式 | `scripts/ui/UIStyle.gd`（`fs()`、`apply_button_style()`、`panel()`、`card_container()`、`fmt_num()`） |
+| 頁面基底 | `scripts/ui/shared/UIPage.gd`（`content()`、`_extra_input()`、`enable_blank_drag_scroll()`） |
+| 頁面↔外殼通道 | `scripts/ui/shared/UIBridge.gd`（`toast`、`open_modal`、`confirm_hearts`、`goto_page`） |
+| 彈窗基底 | `scripts/ui/modals/UIModal.gd`（全螢幕 `_dim`＋置中卡片；本浮窗未繼承，自行做錨定定位） |
+
+## 7. 尚未建立索引（本次未掌握，不臆測）
+
+- 船塢（`FishingPanel.gd`）內部卡片結構與可插入位置 → TASK 02-E 開工時再補。
+- 礦山頁 `scripts/ui/modules/mine/page.gd` 的補充入口細節（僅知存在 `_on_refill_pressed()`）：如需比照本次浮窗再補。
+- 其他模組（mine／cook／home_stead）的索引尚未建立。
