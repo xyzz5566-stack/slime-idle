@@ -1,17 +1,17 @@
 # SlimeIdle｜共同開發交接（唯一現況記錄）
 
-更新：2026-12-29 Asia/Taipei。Owner 已同意建立此交接機制。
+更新：2026-12-30 Asia/Taipei。Owner 已同意雙 AI 開發管理制度。
 固定位置：`origin/handoff/slimeidle:HANDOFF.md`；設計鎖：同分支 `DESIGN_LOCK.md`。
-本分支僅維護文件，不作遊戲程式開發基準、不合併到正式分支、不觸發 Web 建置。
-`AGENTS.md` 為專案開發規範；開工同時讀目前原始碼分支的 AGENTS.md、此文件及 DESIGN_LOCK.md。
-記錄是可核對的快照，不代表遠端 HEAD 永遠不變。
+本分支為共同開發整合及交接入口，承載未發布捕魚改版；不等同已驗收正式版。開發在獨立任務分支進行，由 ChatGPT 協調審查與整合；純文件更新不觸發 Web 建置。
+`AGENTS.md` 為唯一開發規範，§0D 為雙 AI 共同流程；開工先讀最新版規章、本文件及 PROJECT_MAP，必要時 DESIGN_LOCK。
+記錄是可核對的快照，不代表遠端 HEAD 永遠不變。下方「最近已知狀態／任務表」優先於歷史段落（歷史保留供追溯）。
 
 ## 最近已知狀態
 | 項目 | SHA／位置 | 狀態 |
 |---|---|---|
-| handoff/slimeidle HEAD | 程式 02-E 本輪（見 git log）；02-D `d9ac580`、文件 `93add75`／`c2ab52a` | 功能開發已恢復（Owner 2026-12-30）；02 系列未建置、未上線 |
+| handoff/slimeidle 最新程式基準 | `a5f1f5dd849f6baafa18b3827af58913eb5c1b96`（TASK 07-E） | 捕魚 02～07 系列已提交；本輪之後為純文件更新，HEAD 以 `git rev-parse origin/handoff/slimeidle` 為準；未宣稱最新程式已驗收／上線 |
 | 功能索引 | handoff/slimeidle:PROJECT_MAP.md | 2026-12-30 建立；往後只增量更新 |
-| 開發狀態 | 已恢復功能開發（Owner 2026-12-30 批准） | 現做 TASK 02 系列；仍未建置、未上線 |
+| 開發狀態 | 02～07 系列已提交，最新為測試資源及獨立存檔 | 本輪僅管理文件；下一輪待 Owner 指派，先處理存檔隔離風險 |
 | 正式原始碼 main | 796614ea594785bb9c38e31082120c7fc8534e34 | 2026-12-29 13:25 UTC Owner 授權後以 ff-only 推進（ed6118a→796614e） |
 | 正式 Web gh-pages | 1e2e95b10145981f953aa2e58416aacfbdcc4898 | 已部署 796614e 已驗收成品，未重新匯出 |
 | 最新已驗收候選原始碼 | 796614ea594785bb9c38e31082120c7fc8534e34 | Owner 實際試玩，無新問題回報 |
@@ -23,7 +23,7 @@
 | CLAW 本機 | 已核對（2026-12-29, handoff/slimeidle 6f47d90） | 工作樹乾淨、無 stash；origin 各基準 SHA 與本文件相符；`AGENTS.md` 與 796614e 版本 sha256 相同（764c499e…）。未改任何程式。 |
 
 正式網址：https://xyzz5566-stack.github.io/slime-idle/
-獨立測試站：796614e 專用（Owner 持有測試網址；需要時向 Owner 取得）。
+獨立測試站：Owner 持有測試網址，最新實際載入版本尚未查證；最近查到成功雲端候選為 `8ed3b487e1b8bcf6e7b041df53d3978986706580`（[run 52665879395](https://github.com/xyzz5566-stack/slime-idle/actions/runs/52665879395)，artifact 18205857557），早於 07-E，不可當作最新程式驗收證據。
 Actions：https://github.com/xyzz5566-stack/slime-idle/actions/runs/52522306839
 原始成品：SlimeIdle_796614e_Accepted_Web.zip（25,904,079 bytes；另存 Owner ChatGPT Library）
 SHA-256：ab3c1eb381bb91fcc690e106ea5511c6472223653d7048e570d4b84318125c75
@@ -33,10 +33,10 @@ Actions artifact 有期限；不可只依賴它。測試站包裝器分段提供
 
 ## 分工與開工流程
 - Owner：決定需求／方向、實玩驗收、確認是否正式上線。
-- ChatGPT：方案設計、重大物理／跨模組架構、疑難排解、差異審查與交接。
-- CLAW：日常小範圍實作、素材／UI／數值、必要的候選建置、提交與交接更新。
-- 同一功能同時只有一方持有實作權。切換 AI 前先提交或保全工作、更新本文件，禁止兩方平行改同一檔案。
-- 不靠聊天記憶，不假設 ChatGPT 或 CLAW 可讀取另一方本機與對話；任何一方接手先唯讀核對。
+- ChatGPT：GitHub 分析、定位依賴、拆分／派工、差異審查、協調整合及更新共同文件。
+- CLAW、Gemini：同等工程師，初期按預估工作量 50:50 分配；兩者均可承擔玩法、UI、數值、修復與必要驗證。
+- 同一任務由單一 AI 持有；獨立任務分支／工作目錄，重疊檔案或 API 依賴改依序開發。切換 AI 先保全工作並更新本文件。
+- 不靠聊天記憶，不假設 AI 可讀取另一方本機與對話；先唯讀核對。CLAW、Gemini 此刻本機狀態均未確認，開始任務前須查證。
 
 在 SlimeIdle 專案目錄執行（不改工作樹）：
 ```sh
@@ -46,12 +46,13 @@ git log -3 --oneline
 git fetch origin
 git show origin/handoff/slimeidle:HANDOFF.md
 git show origin/handoff/slimeidle:DESIGN_LOCK.md
-git show 796614ea594785bb9c38e31082120c7fc8534e34:AGENTS.md
-git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integration origin/backup/accepted-zigzag-796614e
+git show origin/handoff/slimeidle:AGENTS.md
+git show origin/handoff/slimeidle:PROJECT_MAP.md
+git rev-parse origin/handoff/slimeidle origin/main origin/gh-pages origin/candidate/slime-throw-integration origin/backup/accepted-zigzag-796614e
 ```
 若有未提交檔案、stash、分歧或基準不符，先保全並回報；不得 reset --hard、clean -fd、強推、git add -A。
-當 Owner 指派新功能，依當時本文件所載且查證過的最近驗收 SHA 建立獨立候選分支；目前是 796614e。不要從舊 main 或 handoff 分支開始實作。僅接手／同步文件時不要自行變更程式、工作流或部署。
-目前 candidate-web.yml 只對 candidate/slime-throw-integration 的 push 建置，不會因 handoff 分支純文件 push 建置。未來新增其他候選分支需先核對建置途徑，不可自行啟動 Godot 或改 CI 規則；一個必要候選建置即可。
+當 Owner 指派新功能，依 §0D 從 ChatGPT 指定且核對過的最新整合 SHA 建立獨立 `task/claw-<id>`／`task/gemini-<id>` 分支，避免遺漏 handoff 未發布成果；正式穩定 SHA 仍為 796614e。僅接手／同步文件時不得自行變更程式、工作流或部署。
+目前 candidate-web.yml 只對 candidate/slime-throw-integration 的 push 建置；deploy-web.yml 為手動候選建置，不部署。handoff 純文件更新不建置；整合後按需安排一次候選建置，禁止自行執行本機 Godot 或改 CI 規則。
 
 ## 驗收證據與待確認
 - 已驗：Owner 手機實際試玩 Z 字反彈，回報目前挑不出毛病；數學角度與速度上限檢查 468 組；雲端 import、headless 啟動、Web export 成功且未見腳本解析錯誤；全部 11 個 Web 檔案位元組校驗一致。
@@ -64,7 +65,19 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 2. ✅（2026-12-29）Owner 已授權；已保全回退點（backup/web-deployed-3d4e056-20261229、backup/source-deployed-ed6118a-20261229），以 796614e 原始成品部署，實測站台與成品一致。
 3. 地面深度拖曳暫緩：不干擾已驗收捏取/拋飛。只有未來有必要且 Owner 確認方案才啟動新候選。
 4. ✅（2026-12-29）Owner 正式站驗收 OK。等待 Owner 指派新功能；需要更新 DESIGN_LOCK.md 時須 Owner 另行核准。
-5. 進行中：捕魚場景 UI 重排（02 系列，handoff/slimeidle 上開發，尚未驗收、未上線）。
+5. 捕魚 02～07 系列已提交，最新為 07-E；待確認整合版與實際測試站，不能以舊候選綠燈視為最新驗收。
+
+## 共用任務表（目前有效；歷史紀錄見下方）
+
+| 任務 | 負責 AI | 基準／分支 | 狀態／完成條件 |
+|---|---|---|---|
+| 管理制度第二階段 | ChatGPT | `a5f1f5d`／`handoff/slimeidle` | Owner 已批准；只更新 AGENTS／HANDOFF／PROJECT_MAP，不改程式或建置 |
+| 存檔隔離修復 | 待指派 | 最新整合 SHA；獨立任務分支 | 待 Owner 授權；`GameManager.delete_save()` 目前同時刪除正式與測試六個檔案；先確認呼叫端，僅修必要隔離，沒有已發生存檔遺失證據 |
+| 測試成品安全檢查 | 待指派 | 最新整合 SHA；獨立任務分支 | 待 Owner 授權；兩個 workflow 尚未檢查 `test_unlimited_resources`；正式發佈需確認三個測試旗標皆 false，測試專用成品明確區分 |
+| 捕魚整合實機驗收 | Owner | 最新可驗候選來源 SHA／artifact／測試網址待確認 | 修復並整合、必要候選建置後，確認存檔隔離以及 02～07 相關功能；未驗收不得發布 |
+
+派工必填：任務編號／負責 AI／基準 SHA／工作分支／需求／允許修改檔案與函式／依賴／禁止範圍／必要驗證／完成條件／回報格式。整合者只更新相關索引與任務列；不新增重複任務文件。
+
 
 ## 捕魚 UI 重排（TASK 02 系列，2026-12-30，CLAW）
 
@@ -82,7 +95,11 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 04-A | 3ad6ab5 | 連擊視覺：捕獲點水花＋短暫連擊數字，段位加強、上限封頂、不攔觸控 | 已提交，未實機驗收 |
 | 04-B | a73e9e9 | 黃金時間特效（啟動／刷新／柔光／淡出）＋捕魚與黃金音效 | 已提交，未實機驗收 |
 | 05 | 32c313f | 集中靜態驗收（28 項通過／3 項修正），紀錄見 `docs/ACCEPTANCE_fishing_v2.md` | 已提交，待 Owner 批准測試版部署 |
-| 05-A | 本輪 | 定案數值複核：6 組規格全部相符；修正回充秒數（魚叉 5 分／漁網 20 分） | 已提交，待 Owner 批准測試版部署 |
+| 05-A | 4422e1e | 定案數值複核：6 組規格全部相符；修正回充秒數（魚叉 5 分／漁網 20 分） | 已提交，待實機驗收 |
+| 07-A | cc2de25 | 底部工具列長矩形、倒數浮層 | 已提交，待實機驗收 |
+| 07-B | 4866c37 | 池塘底部 15% 無魚操作區 | 已提交，待實機驗收 |
+| 07-C | 0971990 | 捕魚／船塢分頁等寬置中 | 已提交，待實機驗收 |
+| 07-E | a5f1f5d | 測試資源與魚叉／漁網補滿、存讀檔分流 | 已提交，`test_unlimited_resources=false`；尚未確認最新成品、刪除隔離與實機 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -259,7 +276,7 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 正式與候選分支 HEAD / 最近已驗收 SHA / 備份 ref / 實作 commit / 成品位置及 SHA-256。
 - 修改檔案與原因 / 已完成 / 未完成 / 已驗證（實玩、CI、數學或靜態分開） / 警告與未驗。
 - 待辦下一步與接手者 / 未提交工作是否已保全 / 是否需 Owner 確認。
-- 更新交接文件前先 fetch 並核對 remote handoff HEAD；只提交明確文件到 handoff/slimeidle，拒絕衝突或不確定寫入，不 force-push。不要在 handoff 文件 commit 上建遊戲，不把它當 Web 成品來源 SHA。
+- 更新交接文件前先 fetch 並核對 remote handoff HEAD；由協調整合者只提交明確文件到 handoff/slimeidle，拒絕衝突或不確定寫入，不 force-push。純文件 commit 不另建遊戲，不把文件 SHA 當作既有 Web 成品的來源 SHA。
 - 純文件更新不用建置；更新 DESIGN_LOCK.md 需 Owner 核准且寫清證據與新基準。舊備份不可移動。
 - 同一問題連續兩次修復失敗，停止盲試，提交證據及替代方向給 Owner 決策。
 

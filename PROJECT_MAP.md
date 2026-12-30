@@ -4,9 +4,9 @@
 規則：只記「檔案路徑／主要函式／必要依賴」，不貼原始碼；每次任務只增量更新相關段落，
 不重新建立；本次未掌握的項目一律留空，不臆測。
 
-基準：程式 `d9ac580`、文件 `93add75`＋（handoff/slimeidle）。更新：2026-12-30。
+基準：程式 `a5f1f5d`（handoff/slimeidle，TASK 07-E）；更新：2026-12-30。功能索引是定位提示，實作前以指派 SHA 的局部程式碼核對。
 
-**現況：Owner 已暫停後續功能開發，本輪只做文件與 Token 效率改善。**
+**現況：捕魚 02～07 系列已提交、待實機驗收；管理制度第二階段只更新文件。**
 
 **維護方式**：每完成一個任務，只補／改與該任務相關的段落（新增或修訂表格列），
 不重寫整份、不為補索引而重新掃描專案。段落編號不重排，以減少 diff。
@@ -38,9 +38,9 @@
 
 | 區塊 | 函式 | 備註 |
 |---|---|---|
-| 版面組裝 | `_build_body()` → `_build_field_card()` / `_build_side_cards()` | 池塘吃滿剩餘高度；升級／道具卡在下方獨立捲動區 |
+| 版面組裝 | `_build_body()` → `_build_field_card()` / `_build_side_cards()` | 池塘吃滿剩餘高度；升級／道具已移至船塢（§2A） |
 | 池塘節點 | `FishingField.gd`（`res://scripts/ui/modules/fish/FishingField.gd`） | 自己 `MOUSE_FILTER_STOP`、`set_meta("no_drag_scroll", true)`，點水面射魚叉 |
-| 工具列 | `_build_tool_bar(parent)` / `_tool_half(kind)` | 方案 A 極簡橫向列：魚叉｜漁網；`_tools[kind] = {icon,label,line,plus,chip}` |
+| 工具列 | `_build_tool_bar(parent)` / `_tool_half(kind)` | TASK 07-A：168×60 長矩形置中於發射台兩側；倒數為獨立浮層，滿額隱藏 |
 | 工具切換 | `_select_tool(kind)` / `_active_tool()` / `_refresh_tool_styles()` / `_refresh_status()` | 漁網＝`_field.net_mode`；拖曳撒網晶片 `DragToolChip.gd` |
 | ＋號入口 | `_on_plus_pressed(kind)` → `_open_refill_popup(kind, anchor)` | TASK 02-D 起開購買浮窗 |
 | 購買浮窗生命週期 | `_open_refill_popup()` / `_close_refill_popup()` / `_on_refill_buy_requested(kind, groups)` | 同時只允許一個；`on_page_hidden()` 會收起 |
@@ -59,7 +59,7 @@
 | 升級列 | `_refresh_upgrades()` / `_upgrade_row()` | 魚叉、漁網各一列；按鈕固定 148×52，有錢亮薄荷、沒錢灰、滿級「已滿級」 |
 | 道具列 | `_refresh_items()` | 走 `item_defs`、`get_item_owned()`、`item_currency`，已達 `max_stack` 顯示「已擁有」 |
 | 購買／升級 | `_on_upgrade_spear()` / `_on_upgrade_net()` / `_on_buy_item()` / `_do_buy_item()` / `_item_def()` | 一律呼叫 `FishingSystem` 既有 API；愛心幣道具走 `UIBridge.confirm_hearts` |
-| 訊號 | `_connect_signals()` / `_on_changed()` | 訂 `spear_changed` / `net_changed` / `item_changed` 後 `refresh()` |
+| 訊號 | `_connect_signals()` / `_on_spear_changed()` / `_on_net_changed()` / `_on_item_changed()` | TASK 05：各訊號依參數數量分開處理後 `refresh()` |
 | 對外刷新 | `refresh()` | 宿主（船塢）在 `_refresh_all()` 內呼叫 |
 
 掛載點：`scripts/ui/modules/fish/FishingPanel.gd`（船塢）
@@ -99,7 +99,7 @@
 | 連擊視覺（TASK 04-A） | `scripts/ui/modules/fish/FishingField.gd` | `add_combo_splash(pos,combo)`／`add_combo_pop(pos,combo)`；自繪陣列 `_splashes`／`_combo_pops`，上限 `SPLASH_MAX=10`／`COMBO_POP_MAX=4`，壽命 `SPLASH_LEN=0.45`／`COMBO_POP_LEN=0.7`；段位 `_combo_tier()`（1～2＝0、3～4＝1、5～6＝2、7＋＝3）；全部在 `_draw()` 內畫，不建節點、不佔觸控 |
 | 連擊視覺接線 | `scripts/ui/modules/fish/page.gd` | `_on_combo_changed(combo, failures, pos)`：`combo>0` 且 `pos != Vector2.ZERO` 才播；`combo_changed` 由 `_connect_signals()` 連接 |
 | 黃金時間特效（TASK 04-B） | `scripts/ui/modules/fish/FishingField.gd` | `play_golden_start()`／`play_golden_refresh(pos)`／`play_golden_end()`／`sync_golden(active)`；狀態 `_golden_on`／`_golden_glow`／`_golden_parts`／`_golden_rings`／`_golden_banner`；上限 `GOLDEN_PART_MAX=14`／`GOLDEN_RING_MAX=4`；柔光 `_draw_golden_glow()` 畫在魚之前、爆點與橫幅 `_draw_golden_fx()` 畫在魚之後 |
-| 捕魚音效 | `scripts/AudioSystem.gd` ＋ `data/audio.json` | 既有合成音效系統（`play(id, pitch)`，全域 `enabled`／`volume_scale`）；新增 `golden`（啟動）、`golden_refresh`（刷新）；`catch` 由頁面以連擊換算 pitch 1.0～1.6 |
+| 捕魚音效 | `scripts/AudioSystem.gd` ＋ `data/audio.json` | 既有合成音效系統（`play(id, pitch)`，全域 `enabled`／`volume_scale`）；新增 `golden`（啟動）、`golden_refresh`（刷新）；`catch` 由 AudioSystem 以連擊換算 pitch 1.0～1.6（TASK 05 修正） |
 | 音效接線 | `scripts/AudioSystem.gd` | 捕魚音效**只在 AudioSystem**：綁 `combo_changed(combo, failures, pos)`，`pos != Vector2.ZERO` 才播 `catch`，pitch 由 `catch_fish(combo)` 依連擊換算（上限 1.6）。一次操作只發一次 → 多魚不疊播 |
 | 頁面音效出口 | `scripts/ui/modules/fish/page.gd` | `_play_sfx(id, pitch)`（缺 AudioSystem／缺 id 安靜跳過）只給 `golden`／`golden_refresh` 使用；`_on_golden_started/refreshed/ended` |
 | 回充速率 | `scripts/FishingSystem.gd` | `_spear_per_second()=1/300`（單支 5 分）、`_net_per_second()=1/1200`（單張 20 分）；常數，不隨等級／道具變動。`pond.spear_refill_hours=1.6667`／`net_refill_hours=4.0` 僅代表整池回滿（100 分／240 分） |
@@ -128,6 +128,20 @@
 | 頁面↔外殼通道 | `scripts/ui/shared/UIBridge.gd`（`toast`、`open_modal`、`confirm_hearts`、`goto_page`） |
 | 彈窗基底 | `scripts/ui/modals/UIModal.gd`（全螢幕 `_dim`＋置中卡片；本浮窗未繼承，自行做錨定定位） |
 
+## 6A. 測試資源／存檔隔離（TASK 07-E）
+
+| 用途 | 路徑 | 入口／依賴 |
+|---|---|---|
+| 測試旗標 | `data/dev_config.json` | `test_unlimited_resources` 預設 false；既有 `enabled`／`unlimited_hearts` 不替代此旗標 |
+| 資源定義、來源規則 | `data/resources.json`、`data/resource_rules.json` | `ResourceDB` 讀取；`GameManager.add_resource_from()` 管制產地 |
+| ResourceDB 查詢 | `scripts/ResourceDB.gd` | `all_ids()`、`has(id)`、`get_definition(id)`、`name_of(id)`、`short_name(id)` |
+| 測試資源補滿／消耗 | `scripts/GameManager.gd` | `_load_dev_config()` → `_apply_dev_inventory()`／`_fill_test_resources()`；`refill_test_resources()`；`spend_resource()`、`has_resources()` 依旗標分流 |
+| 魚叉與漁網補滿 | `scripts/FishingSystem.gd` | `_apply_test_refill()`／`refill_all_for_test()`，只在測試旗標為 true 時生效 |
+| 設定入口 | `scripts/ui/modals/QuickSettingsModal.gd` | `_build_test_section()`、`_on_test_refill_resources()`、`_on_test_refill_tools()` |
+| 存讀檔 | `scripts/GameManager.gd` | `_load_dev_config()`、`save_game()`、`load_game()`、`_sync_save_paths()`、`_write_atomic()`；正式 `user://savegame.dat/.bak/.tmp`；測試 `user://dev_savegame.dat/.bak/.tmp` |
+| 存檔刪除風險 | `scripts/GameManager.gd` | `delete_save()` 目前同時刪除兩組路徑；呼叫端未定位，待獨立授權及修復，不可宣稱完全隔離 |
+| 候選建置 | `.github/workflows/candidate-web.yml`、`.github/workflows/deploy-web.yml` | push 特定舊候選／手動建置，不部署；既有 release settings 未檢查 `test_unlimited_resources`，待獨立授權處理 |
+
 ## 7. 尚未建立索引（本次未掌握，不臆測）
 
 - 船塢（`FishingPanel.gd`）其餘卡片（魚王鱗片兌換、歷史累計）的細節尚未逐項記錄。
@@ -142,3 +156,4 @@
 | 2026-12-30 | 02-D.2 | 新增 §0 文件索引、現況與維護方式；§8 變更紀錄 |
 | 2026-12-30 | 02-E | 升級列／永久道具移出捕魚頁 → 新增 §2A 共用元件與船塢掛載點 |
 | 2026-12-30 | 02-F | 捕魚頁 ? 按鈕與空白標題列移除；「捕魚教學」改由設定彈窗進入 |
+| 2026-12-30 | 管理制度第二階段 | 更新程式基準；修正舊版面／訊號／音效描述，新增 §6A 測試資源與存檔索引 |
