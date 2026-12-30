@@ -84,7 +84,7 @@ var special_names: Array[String] = ["閃光鱘", "幽靈鰩"]
 var _special_timer: float = 0.0
 
 # --- 幸運魚（黃金錦鯉／深海巨魷）-------------------------------------------
-# 低機率魚種，抓到額外給高階廚房素材或 1~2 愛心幣，並補魚叉。
+# 低機率魚種，抓到額外給高階餐廳素材或 1~2 愛心幣，並補魚叉。
 var lucky_ids: Array[String] = ["golden_koi", "giant_squid"]
 var lucky_heart_min: int = 1
 var lucky_heart_max: int = 2
@@ -1854,7 +1854,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 
 	# 魚王（最終階級）：三層獎勵。
 	#   (1) 首次釣獲：圖鑑永久屬性 + 專屬徽章（只給一次）
-	#   (2) 跨系統高階關鍵材料（廚房／突破）
+	#   (2) 跨系統高階關鍵材料（餐廳／突破）
 	#   (3) 大量 fish + 15~30 愛心幣 + 魚叉補給
 	var is_king := bool(fish.get("king", false)) or type_id == king_id
 	var first_king_catch := false
@@ -1894,7 +1894,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			spear_count += float(king_spear_bonus)
 			spears_changed.emit(get_spear_count(), get_spear_max())
 
-	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階廚房素材或 1~2 愛心幣，
+	# 幸運魚（黃金錦鯉／深海巨魷）：低機率出現，額外給高階餐廳素材或 1~2 愛心幣，
 	# 並補 3 支魚叉。補魚叉只有手動命中才算（撒網也吃，但要讓玩家有驚喜感）。
 	var is_lucky := false
 	if lucky_ids.has(type_id) and not type_has_hearts:
@@ -1912,7 +1912,7 @@ func _resolve_catch(fish: Dictionary, score_factor: float, at: Vector2) -> Dicti
 			spears_changed.emit(get_spear_count(), get_spear_max())
 
 	# 稀有魚種獎勵：依 JSON 的 heart_min~max 給愛心幣，並掉跨系統連動素材
-	# （廚房 / 突破用），高階另補魚叉。數值全在 data/fishing.json，程式不寫死。
+	# （餐廳 / 突破用），高階另補魚叉。數值全在 data/fishing.json，程式不寫死。
 	if not type_def.is_empty():
 		var hmin := int(type_def.get("heart_min", 0))
 		var hmax := int(type_def.get("heart_max", 0))

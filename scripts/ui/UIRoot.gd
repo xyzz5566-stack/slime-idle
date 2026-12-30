@@ -428,7 +428,7 @@ func _build_layout() -> void:
 
 ## 右上角：主頁 / 每日 / 爭奪 / 市集 四個圓形鍵，垂直排列。
 ##
-## 為什麼要獨立於底部導覽：底部只留「玩法入口」（漁港、戰鬥、礦山、廚房、
+## 為什麼要獨立於底部導覽：底部只留「玩法入口」（漁港、戰鬥、礦山、餐廳、
 ## 市集、家園），而主頁、每日、地盤是「隨時要能回去看一眼」的功能，
 ## 擺在角落才不會跟玩法搶位置。
 ## 全螢幕模式：把底部導覽、右上圓形鍵、左上小圖示列、返回鍵全部收起來，
@@ -866,7 +866,7 @@ func goto_page(page_id: String) -> void:
 	_show_page(page_id)
 
 
-## 供廚房頁在收成時讓首頁那隻家園跳一下。
+## 供餐廳頁在收成時讓首頁那隻家園跳一下。
 func find_slime_view() -> SlimeView:
 	for page: Control in pages.values():
 		var found := _search_slime(page)

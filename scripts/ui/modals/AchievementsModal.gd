@@ -287,7 +287,7 @@ func _effect_text(badge: Dictionary) -> String:
 		"mining_speed": "礦山速度",
 		"mining_yield": "礦石產量",
 		"fishing_speed": "漁港速度",
-		"cooking_speed": "廚房速度",
+		"cooking_speed": "餐廳速度",
 		"crop_yield": "作物產量",
 		"battle_atk": "攻擊力",
 		"battle_hp": "生命上限",

@@ -3,7 +3,7 @@ extends Node
 ## ============================================================================
 ## FeverSystem.gd — 生活系統的「黃金時間（Fever Mode）」
 ##
-## 為什麼要這個：礦山／漁港／農場／廚房都是「一直點」的玩法，但點久了只剩
+## 為什麼要這個：礦山／漁港／農場／餐廳都是「一直點」的玩法，但點久了只剩
 ## 數字在動。黃金時間給玩家一個短期的爆量窗口：平常累積能量，滿了就開 45 秒
 ## 加速，讓「現在多點幾下」有明確回報。
 ##
@@ -98,7 +98,7 @@ func _fallback_domains() -> Dictionary:
 			"duration": 45.0, "cooldown": 300.0, "color": "#6ee7b7"},
 		"homestead": {"id": "homestead", "name": "農場", "threshold": 18,
 			"duration": 45.0, "cooldown": 300.0, "color": "#a7d489"},
-		"cooking": {"id": "cooking", "name": "廚房", "threshold": 10,
+		"cooking": {"id": "cooking", "name": "餐廳", "threshold": 10,
 			"duration": 45.0, "cooldown": 300.0, "color": "#ffb4a2"},
 	}
 

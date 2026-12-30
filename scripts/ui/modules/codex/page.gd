@@ -8,7 +8,7 @@ extends UIPage
 ## 條件只有一份（CodexSystem），UI 自己再判一次必定會不同步。
 ##
 ## 分頁（任務 3-2）：
-##   四大收集：魚類 / 礦石 / 廚房 / 種子（走 category_entries）
+##   四大收集：魚類 / 礦石 / 餐廳 / 種子（走 category_entries）
 ##   舊有分類：職業 / 技能（走 entries_of，獎勵仍在，不能藏起來）
 ##
 ## 每列固定顯示：
@@ -19,7 +19,7 @@ extends UIPage
 const CATEGORY_TABS: Array[Dictionary] = [
 	{"id": "fish", "name": "魚類", "source": "漁港取得"},
 	{"id": "ore", "name": "礦石", "source": "礦山取得"},
-	{"id": "recipe", "name": "廚房", "source": "廚房解鎖"},
+	{"id": "recipe", "name": "餐廳", "source": "餐廳解鎖"},
 	{"id": "seed", "name": "種子", "source": "種植解鎖"},
 	{"id": "crop", "name": "農作", "source": "收成取得"},
 	{"id": "jobs", "name": "職業", "source": "轉職解鎖"},
@@ -42,7 +42,7 @@ const STAT_NAMES: Dictionary = {
 	"defense_percent": "防禦（減傷）",
 	"battle_exp_percent": "戰鬥經驗",
 	"battle_loot_percent": "戰鬥掉落",
-	"cooking_gain_percent": "廚房效果",
+	"cooking_gain_percent": "餐廳效果",
 	"farm_yield_percent": "農場產出",
 	"fish_yield_percent": "漁場產出",
 	"mine_yield_percent": "礦場產出",

@@ -11,10 +11,10 @@ func _panel_script_path() -> String:
 	return "res://scripts/ui/modules/cook/CookingPanel.gd"
 
 
-## 廚房分頁名字：玩法＝料理、掛機＝後廚。
+## 餐廳分頁名字：玩法＝料理、掛機＝廚房。
 func _play_tab_label() -> String:
 	return "料理"
 
 
 func _auto_tab_label() -> String:
-	return "後廚"
+	return "廚房"

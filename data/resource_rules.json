@@ -54,7 +54,7 @@
       "dish",
       "heart_coins"
     ],
-    "_cooking_comment": "廚房產出廚房（可賣）與少量愛心幣；不產金幣。",
+    "_cooking_comment": "餐廳產出餐廳（可賣）與少量愛心幣；不產金幣。",
     "_seed_comment": "種子由戰鬥掉落與農場系統（種子商店）產出；種植消耗。"
   },
   "fallback": [

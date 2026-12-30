@@ -3,7 +3,7 @@ extends UIPage
 const PageHelpModalScript := preload("res://scripts/ui/modals/PageHelpModal.gd")
 
 ## ============================================================================
-## cook/page.gd — 廚房頁模組：欄位狀態 + 配方清單
+## cook/page.gd — 餐廳頁模組：欄位狀態 + 配方清單
 ##
 ## 倒數由本頁自己用 _process 更新（只改 Label 文字），
 ## 不依賴 CookingSystem 每幀發訊號——那是效能陷阱。
@@ -23,8 +23,8 @@ var _collect_all_btn: Button = null
 var _collect_hint: Label = null
 var _collect_ready_seen: int = -1
 var _expand_btn: Button = null
-## 從突破廚房「前往製作」跳過來時要高亮的食譜 id。
-## 只影響下一次重建的外觀，重整後就清掉（避免每次進廚房都亮著）。
+## 從突破餐廳「前往製作」跳過來時要高亮的食譜 id。
+## 只影響下一次重建的外觀，重整後就清掉（避免每次進餐廳都亮著）。
 var _highlight_recipe: String = ""
 ## recipe_id -> 卡片節點，供跳轉後捲到正確位置。
 var _recipe_card_nodes: Dictionary = {}
@@ -71,7 +71,7 @@ func _build_body() -> void:
 
 	# 配方材料看不見就得憑記憶猜，直接在頁面上給資源列。
 
-	# 廚房欄位
+	# 餐廳欄位
 	var slot_card := UIStyle.card_container(UIStyle.BG_PANEL, 20)
 	content().add_child(slot_card)
 
@@ -87,7 +87,7 @@ func _build_body() -> void:
 	_slot_grid.add_theme_constant_override("v_separation", 10)
 	slot_stack.add_child(_slot_grid)
 
-	# 廚房格格數：3 格免費，愛心幣擴到 9 格。
+	# 餐廳格格數：3 格免費，愛心幣擴到 9 格。
 	var expand_row := HBoxContainer.new()
 	expand_row.add_theme_constant_override("separation", 12)
 	slot_stack.add_child(expand_row)
@@ -119,7 +119,7 @@ func _build_body() -> void:
 	content().add_child(_recipe_box)
 
 	enable_scroll()
-	# 廚房頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
+	# 餐廳頁：按住卡片／標籤／空白處都能上下拖曳捲頁。
 	enable_blank_drag_scroll()
 	_soften_mouse(content())
 
@@ -196,7 +196,7 @@ func make_header_action() -> Control:
 	help.custom_minimum_size = Vector2(56, 64)
 	help.pressed.connect(func() -> void:
 		var modal: Control = PageHelpModalScript.new()
-		modal.setup("cook", "廚房", [
+		modal.setup("cook", "餐廳", [
 			"選一道配方放進空閒欄位開始煮。",
 			"倒數結束後點欄位收成。",
 			"煮好的菜可餵給家園提升體型。",
@@ -518,7 +518,7 @@ func _on_research_pressed() -> void:
 		FloatingText.spawn_center_top(shell, "解鎖隱藏食譜：%s" % str(recipe.get("name", rid)), Color("#c084fc"))
 		toast("研究成功！已解鎖「%s」" % str(recipe.get("name", rid)))
 	elif bool(result.get("basic_draw", false)):
-		# 全基礎素材：抽到對應基礎廚房（1.5 倍素材、不加熟練度），別講成失敗。
+		# 全基礎素材：抽到對應基礎餐廳（1.5 倍素材、不加熟練度），別講成失敗。
 		var notice := str(result.get("notice", ""))
 		toast(notice if not notice.is_empty() else "基礎素材抽獎獲得一道菜 ×1")
 	else:
@@ -570,7 +570,7 @@ func _on_trade_pressed() -> void:
 	_refresh()
 
 
-## 有煮好的廚房才亮薄荷並顯示鍋數；沒有就壓暗不可點。
+## 有煮好的餐廳才亮薄荷並顯示鍋數；沒有就壓暗不可點。
 ## 倒數刷新每幀都會走到這裡，所以數量沒變就不重上樣式。
 func _refresh_collect_button() -> void:
 	if _collect_all_btn == null:
@@ -600,7 +600,7 @@ func _refresh_slot_expand() -> void:
 		return
 	var cur := int(_cooking.call("get_slot_count"))
 	var max_slots := int(_cooking.get("max_slot_count"))
-	_slot_info.text = "廚房格 %d / %d 格　·　累計 %d 份" % [
+	_slot_info.text = "餐廳格 %d / %d 格　·　累計 %d 份" % [
 		cur, max_slots, int(_cooking.call("get_cooked_lifetime"))
 	]
 
@@ -627,7 +627,7 @@ func _on_expand_slots() -> void:
 		return
 	var cost := int(_cooking.call("get_slot_upgrade_cost"))
 	if cost < 0:
-		toast("廚房格已經全開了")
+		toast("餐廳格已經全開了")
 		return
 	if gm() == null or not bool(gm().call("has_resources", {"heart_coins": cost})):
 		# 缺額用紅字講清楚：只說「不足」玩家還得自己算。
@@ -643,8 +643,8 @@ func _on_expand_slots() -> void:
 	_slot_info.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	var next_slot := int(_cooking.call("get_slot_count")) + 1
 	confirm_hearts(
-		"擴充廚房格",
-		["第 %d 個廚房格" % next_slot, "擴充後可同時多煮一道菜，永久保留。"],
+		"擴充餐廳格",
+		["第 %d 個餐廳格" % next_slot, "擴充後可同時多煮一道菜，永久保留。"],
 		cost,
 		_do_expand_slots
 	)
@@ -655,7 +655,7 @@ func _do_expand_slots() -> void:
 	if not bool(result.get("ok", false)):
 		toast(str(result.get("reason", "無法擴充")))
 		return
-	toast("廚房格擴充到 %d 格" % int(result.get("slots", 0)))
+	toast("餐廳格擴充到 %d 格" % int(result.get("slots", 0)))
 	_refresh()
 
 
@@ -903,7 +903,7 @@ func _on_cycle_pressed(slot_index: int) -> void:
 	var confirm: Control = ConfirmModalScript.new()
 	# 低於 100 愛心幣由 ConfirmModal 自動放行（confirmed 會自動發射）。
 	confirm.setup("解鎖循環排程", [
-		"第 %d 格廚房格" % (slot_index + 1),
+		"第 %d 格餐廳格" % (slot_index + 1),
 		"開啟後煮好會自動收成並重煮",
 		"材料不足時自動暫停",
 	], int(_cooking.get("CYCLE_UNLOCK_COST")))
@@ -959,11 +959,11 @@ func _on_slot_action(slot_index: int) -> void:
 		var recipe: Dictionary = _cooking.call(
 			"get_recipe", str(report.get("recipe_id", ""))) as Dictionary
 		toast("收進食物欄：%s ×%d（到家園頁餵食）" % [
-			str(recipe.get("name", "廚房")), int(report.get("count", 1)),
+			str(recipe.get("name", "餐廳")), int(report.get("count", 1)),
 		])
 		# 收成回饋：固定位置膠囊（連續收多鍋會合併成同一個數字）。
 		UIBridge.reward(self,
-			"%s ×%d" % [str(recipe.get("name", "廚房")), int(report.get("count", 1))],
+			"%s ×%d" % [str(recipe.get("name", "餐廳")), int(report.get("count", 1))],
 			UIStyle.ACTION_ON)
 		return
 
@@ -1174,7 +1174,7 @@ func _build_recipe_card(
 	else:
 		var check: Dictionary = _cooking.call("can_start", recipe_id, -1) as Dictionary
 		var can := bool(check.get("ok", false))
-		btn = UIStyle.button("廚房" if can else str(check.get("reason", "無法開始煮")),
+		btn = UIStyle.button("餐廳" if can else str(check.get("reason", "無法開始煮")),
 			UIStyle.MINT if can else UIStyle.LOCKED,
 			UIStyle.TEXT_DARK if can else UIStyle.TEXT_MUTED, 26)
 		btn.disabled = not can
@@ -1188,7 +1188,7 @@ func _build_recipe_card(
 
 
 ## 「推薦」小標籤：貼在卡片右上角。
-## 用 Control 疊上去而不是塞進 HBox，才不會把右邊那顆廚房鍵往下擠。
+## 用 Control 疊上去而不是塞進 HBox，才不會把右邊那顆餐廳鍵往下擠。
 ## 食譜標題底色：快炒暖橘／慢燉深青，色碼來自 data/recipes.json 的 title_bg。
 func _title_chip(recipe_id: String, name_text: String) -> Control:
 	var style: Dictionary = _cooking.call("get_recipe_style", recipe_id) as Dictionary

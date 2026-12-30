@@ -1,12 +1,12 @@
 extends Node
 
 ## ============================================================================
-## CookingSystem.gd — 廚房系統（資料層）
+## CookingSystem.gd — 餐廳系統（資料層）
 ## 建議 Autoload 名稱：CookingSystem（必須排在 GameManager 之後）
 ##
 ## 職責：
 ## 1. 由 res://data/recipes.json 讀取配方，不把任何數值寫死在程式裡。
-## 2. 管理廚房欄位、計時、材料消耗、解鎖條件。
+## 2. 管理餐廳欄位、計時、材料消耗、解鎖條件。
 ## 3. 完成後結算時，呼叫 GameManager.calculate_cooking_gain() 取得「含後追加成」的
 ##    最終屬性獲得量，再交由 GameManager 套用。
 ##
@@ -84,15 +84,15 @@ var top10_avg_stats: Dictionary = {}
 var rank50_stats: Dictionary = {}
 var rank_snapshot_season: int = 0
 
-## 廚房格格數：3 格免費，愛心幣擴到 9 格（價格表在 data/timers.json）。
+## 餐廳格格數：3 格免費，愛心幣擴到 9 格（價格表在 data/timers.json）。
 var base_slot_count: int = 3
 var max_slot_count: int = 9
 ## 已購買的擴充格數（存檔）。實際格數 = base + 已擴充。
 var slot_bought: int = 0
-## 每道廚房累計做過幾份。突破要吃指定廚房（slime_level.json 的 dish.count），
+## 每道餐廳累計做過幾份。突破要吃指定餐廳（slime_level.json 的 dish.count），
 ## 所以不能只記「有沒有做過」，必須逐道計數。
 var cooked_counts: Dictionary = {}
-## 歷史累計做過幾份廚房（不因突破吃掉而減少，純成就數字）。
+## 歷史累計做過幾份餐廳（不因突破吃掉而減少，純成就數字）。
 var cooked_total: int = 0
 ## 食物庫存：完成的菜先存這裡（收取只入庫），等玩家在家園頁餵食
 ## 才會套用屬性。cooked_counts 是「歷史做過幾份」（突破需求用），
@@ -115,7 +115,7 @@ var _gm: Node = null
 var _rng := RandomNumberGenerator.new()
 var _loaded: bool = false
 
-## --- 自動煮菜（廚房）------------------------------------------------------
+## --- 自動煮菜（餐廳）------------------------------------------------------
 var auto_enabled: bool = true
 var auto_cap_hours: float = 8.0
 var kitchen_level: int = 1
@@ -136,7 +136,7 @@ var auto_last_ts: float = 0.0
 func _ready() -> void:
 	_gm = _resolve_game_manager()
 	if _gm == null:
-		push_error("CookingSystem: 找不到 GameManager，廚房系統停用。")
+		push_error("CookingSystem: 找不到 GameManager，餐廳系統停用。")
 		set_process(false)
 		return
 
@@ -144,7 +144,7 @@ func _ready() -> void:
 	_load_recipes()
 	_load_rank_snapshot()
 
-	# 黃金時間觸發瞬間：台上所有製作中的廚房剩餘時間減半。
+	# 黃金時間觸發瞬間：台上所有製作中的餐廳剩餘時間減半。
 	var fever := get_node_or_null("/root/FeverSystem")
 	if fever != null and fever.has_signal("fever_triggered"):
 		fever.connect("fever_triggered", _on_fever_triggered)
@@ -185,7 +185,7 @@ func _process(delta: float) -> void:
 		_rank_timer = 0.0
 		refresh_rank()
 
-	# 廚房以「絕對時間戳」計時，因此關閉 App 期間仍會持續，回來即可收成。
+	# 餐廳以「絕對時間戳」計時，因此關閉 App 期間仍會持續，回來即可收成。
 	var now := _now()
 	for index in range(slots.size()):
 		var slot: Dictionary = slots[index]
@@ -623,7 +623,7 @@ func _rebuild_slots() -> void:
 	var target := get_slot_count()
 	while slots.size() < target:
 		slots.append(_empty_slot())
-	# 只增不減：縮減欄位會讓進行中的廚房消失。
+	# 只增不減：縮減欄位會讓進行中的餐廳消失。
 	if slots.size() > target and _has_active_cooking(target):
 		target = slots.size()
 
@@ -658,13 +658,13 @@ func get_slot_upgrade_cost() -> int:
 func can_buy_slot() -> Dictionary:
 	var cost := get_slot_upgrade_cost()
 	if cost < 0:
-		return {"ok": false, "reason": "廚房格已滿（%d 格）" % max_slot_count}
+		return {"ok": false, "reason": "餐廳格已滿（%d 格）" % max_slot_count}
 	if _gm != null and not bool(_gm.call("has_resources", {"heart_coins": cost})):
 		return {"ok": false, "reason": "愛心幣不足（需 %d）" % cost, "cost": cost}
 	return {"ok": true, "reason": "", "cost": cost}
 
 
-## 用愛心幣擴一格廚房格。
+## 用愛心幣擴一格餐廳格。
 func buy_slot() -> Dictionary:
 	var check := can_buy_slot()
 	if not bool(check.get("ok", false)):
@@ -686,13 +686,13 @@ func _has_active_cooking(from_index: int) -> bool:
 	return false
 
 
-## 歷史累計做過幾份廚房（成就數字，突破吃掉也不減）。
+## 歷史累計做過幾份餐廳（成就數字，突破吃掉也不減）。
 func get_cooked_lifetime() -> int:
 	return cooked_total
 
 
-## 某道廚房目前累計幾份（突破條件用）。
-## 圖鑑用：曾經做過的廚房 id（cooked_counts 是歷史累計，扣材料不會歸零到不存在）。
+## 某道餐廳目前累計幾份（突破條件用）。
+## 圖鑑用：曾經做過的餐廳 id（cooked_counts 是歷史累計，扣材料不會歸零到不存在）。
 func get_discovered_recipe_ids() -> Array[String]:
 	var out: Array[String] = []
 	for rid: Variant in cooked_counts.keys():
@@ -705,7 +705,7 @@ func get_cooked_count(recipe_id: String) -> int:
 	return maxi(0, int(cooked_counts.get(recipe_id, 0)))
 
 
-## 扣除指定數量的廚房（突破消耗）。數量不足回 false 且不扣。
+## 扣除指定數量的餐廳（突破消耗）。數量不足回 false 且不扣。
 func spend_cooked(recipe_id: String, amount: int) -> bool:
 	if amount <= 0:
 		return true
@@ -801,7 +801,7 @@ func breakthrough_recipe(recipe_id: String) -> Dictionary:
 	return {"ok": true, "level": new_level}
 
 
-## 做一份廚房的熟練度推進（collect_slot 呼叫）。規則：
+## 做一份餐廳的熟練度推進（collect_slot 呼叫）。規則：
 ##   1. 熟練度 +1。
 ##   2. 若下一級是突破節點：熟練度滿了也不能升，等玩家突破。
 ##   3. 否則熟練度達標 → 升級、熟練度歸零；一次收成可連續升多級（防舊存檔堆積）。
@@ -1069,7 +1069,7 @@ func _clamp_by_weekly_budget(
 
 
 # ============================================================================
-# 開始廚房
+# 開始餐廳
 # ============================================================================
 
 ## 回傳 {ok: bool, reason: String}；reason 供 UI 直接顯示。
@@ -1087,7 +1087,7 @@ func can_start(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			return {"ok": false, "reason": "該欄位使用中"}
 	else:
 		if find_free_slot() < 0:
-			return {"ok": false, "reason": "沒有空閒的廚房欄位"}
+			return {"ok": false, "reason": "沒有空閒的餐廳欄位"}
 
 	var recipe: Dictionary = recipes[recipe_id]
 	var costs := _dictionary(recipe, "cost")
@@ -1127,7 +1127,7 @@ func start_cooking(recipe_id: String, slot_index: int = -1) -> Dictionary:
 			return {"ok": false, "reason": "材料不足"}
 
 	var duration := maxf(1.0, _number(recipe, "duration_seconds", 60.0))
-	# 徽章加成：廚房速度（縮短製作時間）。
+	# 徽章加成：餐廳速度（縮短製作時間）。
 	var ach := get_node_or_null("/root/AchievementSystem")
 	if ach != null:
 		var speed_mult := float(ach.call("stat_multiplier", "cooking_speed"))
@@ -1296,10 +1296,10 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	var grand_success := fever_on and _rng.randf() < 0.25
 	var portion_mult := 2.0 if grand_success else 1.0
 
-	# 配方等級：這道廚房做越多次越強，屬性與體型經驗等比提升。
+	# 配方等級：這道餐廳做越多次越強，屬性與體型經驗等比提升。
 	# 在進後追計算前就先乘上，後追才不會把等級加成當成「憑空多給」。
 	var level_mult := get_recipe_mult(recipe_id) * portion_mult
-	# 圖鑑套裝【廚房大師】：所有廚房的永久屬性效果 +5%。
+	# 圖鑑套裝【餐廳大師】：所有餐廳的永久屬性效果 +5%。
 	var codex := get_node_or_null("/root/CodexSystem")
 	if codex != null and codex.has_method("get_stat_modifiers"):
 		var cm: Dictionary = codex.call("get_stat_modifiers") as Dictionary
@@ -1320,12 +1320,12 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	final_gain = _clamp_by_weekly_budget(base_gain, final_gain)
 
 	# 後追爐火：依配方階級決定要吃多少爐火、加成打幾折。
-	# 低階廚房只能吃到 5%，高階 100% —— 想追進度就得煮得起高階廚房。
+	# 低階餐廳只能吃到 5%，高階 100% —— 想追進度就得煮得起高階餐廳。
 	var furnace := _apply_furnace_catchup(recipe_id, base_gain, final_gain)
 	final_gain = furnace["gain"] as Dictionary
 
 	# 屬性類獲得量套用到 base_stats（GameManager 會再做型別上限夾制）。
-	# 只入庫時不套用 —— 這正是「廚房不收菜、餵食才算」的關鍵差別。
+	# 只入庫時不套用 —— 這正是「餐廳不收菜、餵食才算」的關鍵差別。
 	if not store_only:
 		_gm.call("apply_cooking_gain", final_gain)
 	else:
@@ -1379,7 +1379,7 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	report["store_only"] = store_only
 	report["stock"] = int(dish_stock.get(recipe_id, 0))
 
-	# 美食圖鑑：首次做出這道廚房 → 永久屬性加成（由 GameManager 匯總）。
+	# 美食圖鑑：首次做出這道餐廳 → 永久屬性加成（由 GameManager 匯總）。
 	if _gm.has_method("register_cooking_discovery"):
 		report["new_discovery"] = bool(_gm.call("register_cooking_discovery", recipe_id))
 
@@ -1392,7 +1392,7 @@ func collect_slot(slot_index: int, store_only: bool = false) -> Dictionary:
 	return report
 
 
-## 加速券：把所有進行中的廚房往前推 seconds 秒（不扣材料、不扣愛心幣）。
+## 加速券：把所有進行中的餐廳往前推 seconds 秒（不扣材料、不扣愛心幣）。
 func apply_speed_boost(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
@@ -1427,7 +1427,7 @@ func collect_all_ready() -> Array:
 # 食物庫存與餵食（家園頁）
 # ============================================================================
 
-## 目前庫存的廚房：{recipe_id: count}。只回還有貨的。
+## 目前庫存的餐廳：{recipe_id: count}。只回還有貨的。
 func get_dish_stock() -> Dictionary:
 	var out: Dictionary = {}
 	for key: Variant in dish_stock.keys():
@@ -1500,7 +1500,7 @@ func recommended_recipe() -> String:
 	if unlocked.is_empty():
 		return ""
 
-	# 1) 突破需要的那道廚房
+	# 1) 突破需要的那道餐廳
 	var slime := get_node_or_null("/root/SlimeLevelSystem")
 	if slime != null and slime.has_method("get_breakthrough_dish_need"):
 		var need: Dictionary = slime.call("get_breakthrough_dish_need") as Dictionary
@@ -1574,7 +1574,7 @@ func get_dish_amount(recipe_id: String) -> int:
 	return maxi(0, int(dish_stock.get(recipe_id, 0)))
 
 
-## 突破保護：某道廚房「至少」要留幾份不能餵。
+## 突破保護：某道餐廳「至少」要留幾份不能餵。
 ## 直接向 SlimeLevelSystem 問，不在這裡存一份 —— 存副本就得處理
 ## 「升級了但沒同步」「讀檔後忘了重建」這些失效情況，反而容易出錯。
 func get_feed_reserve(recipe_id: String) -> int:
@@ -1602,7 +1602,7 @@ func feed_slime(recipe_id: String, count: int) -> Dictionary:
 		return {"ok": false, "reason": "數量必須大於 0"}
 	var have := get_feedable_amount(recipe_id)
 	if have <= 0:
-		return {"ok": false, "reason": "沒有可餵的廚房（或已被突破預留）"}
+		return {"ok": false, "reason": "沒有可餵的餐廳（或已被突破預留）"}
 	var use := mini(count, have)
 
 	var recipe := get_recipe(recipe_id)
@@ -1646,7 +1646,7 @@ func feed_all() -> Dictionary:
 	var total_gain: Dictionary = {}
 	var total_count := 0
 	var total_shape := 0.0
-	## 特寫用的代表色：取第一道有顏色的廚房，沒有就退回廚房金。
+	## 特寫用的代表色：取第一道有顏色的餐廳，沒有就退回餐廳金。
 	var color := "#ffb86b"
 	for recipe_id: Variant in get_dish_stock().keys():
 		var rid := str(recipe_id)
@@ -1666,7 +1666,7 @@ func feed_all() -> Dictionary:
 		for key: Variant in g.keys():
 			total_gain[str(key)] = float(total_gain.get(str(key), 0.0)) + float(g[key])
 	if total_count <= 0:
-		return {"ok": false, "reason": "沒有可餵的廚房"}
+		return {"ok": false, "reason": "沒有可餵的餐廳"}
 	var report := {
 		"ok": true,
 		"count": total_count,
@@ -1728,7 +1728,7 @@ func update_rank_data(new_rank: int, top10: Dictionary, rank50: Dictionary) -> v
 ##   0 = 當前解鎖最高階（解鎖關卡最深的配方）
 ##   1 = 次一階
 ##   2+ = 其餘低階
-## 用 unlock_stage 排序而不是 tier 字串，因為快速廚房沒有 tier 欄位。
+## 用 unlock_stage 排序而不是 tier 字串，因為快速餐廳沒有 tier 欄位。
 func get_recipe_tier_rank(recipe_id: String) -> int:
 	if unlocked_recipes.is_empty():
 		return 2
@@ -1908,7 +1908,7 @@ func _on_fever_triggered(domain: String, _duration: float = 0.0) -> void:
 
 
 # ============================================================================
-# 自動煮菜（廚房）
+# 自動煮菜（餐廳）
 # ============================================================================
 
 func get_kitchen_interval() -> float:
@@ -1926,7 +1926,7 @@ func get_kitchen_upgrade_cost() -> Dictionary:
 
 func can_upgrade_kitchen() -> Dictionary:
 	if kitchen_level >= kitchen_max_level:
-		return {"ok": false, "reason": "廚房已滿級"}
+		return {"ok": false, "reason": "餐廳已滿級"}
 	var cost := get_kitchen_upgrade_cost()
 	if _gm != null and not bool(_gm.call("has_resources", cost)):
 		return {"ok": false, "reason": "資源不足", "cost": cost}
@@ -2004,7 +2004,7 @@ func get_auto_pending() -> Dictionary:
 func collect_auto() -> Dictionary:
 	var pending := get_auto_pending()
 	if pending.is_empty():
-		return {"ok": false, "reason": "廚房還沒有自動煮菜的成果"}
+		return {"ok": false, "reason": "餐廳還沒有自動煮菜的成果"}
 	if _gm != null:
 		for key: Variant in pending.keys():
 			_gm.call("add_resource_from", "cooking", str(key), int(pending[key]))
@@ -2014,7 +2014,7 @@ func collect_auto() -> Dictionary:
 	return {"ok": true, "gained": pending}
 
 
-## 統一離線介面：廚房自動煮菜的資源獎勵（不含屬性成長）。
+## 統一離線介面：餐廳自動煮菜的資源獎勵（不含屬性成長）。
 func process_offline_time(elapsed_seconds: float) -> Dictionary:
 	if not auto_enabled or elapsed_seconds <= 0.0:
 		return {}
@@ -2253,7 +2253,7 @@ func research_mystery(slot_items: Array[String], amounts: Dictionary) -> Diction
 		_gm.call("mark_dirty")
 		return {"ok": true, "discovered": true, "recipe_id": matched_id}
 
-	# 全為基礎產區素材（農作／魚／礦／肉）且未命中：改抽對應基礎廚房，
+	# 全為基礎產區素材（農作／魚／礦／肉）且未命中：改抽對應基礎餐廳，
 	# 額外再吃 0.5 倍素材（合計 1.5 倍），且不加熟練度。
 	var category_counts: Dictionary = {}
 	var is_all_basic := true
@@ -2345,7 +2345,7 @@ func _basic_category_of(item_id: String) -> String:
 	return str(BASIC_CATEGORY_BY_DOMAIN.get(str(db.call("domain_of", item_id)), ""))
 
 
-## 依分類挑一道只用該產區素材的基礎廚房（優先已解鎖，其次 JSON 宣告順序最前者）。
+## 依分類挑一道只用該產區素材的基礎餐廳（優先已解鎖，其次 JSON 宣告順序最前者）。
 func _pick_basic_dish_by_category(category: String) -> String:
 	var fallback_id := ""
 	var locked_pick := ""
@@ -2376,7 +2376,7 @@ func _pick_basic_dish_by_category(category: String) -> String:
 
 func _dish_display_name(rid: String) -> String:
 	if rid.is_empty():
-		return "基礎廚房"
+		return "基礎餐廳"
 	var r: Dictionary = recipes.get(rid, {}) as Dictionary
 	return str(r.get("name", rid))
 

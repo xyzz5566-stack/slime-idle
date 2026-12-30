@@ -75,13 +75,13 @@
     },
     {
       "id": "recipes",
-      "name": "廚房食譜",
+      "name": "餐廳食譜",
       "entry_reward": 10,
       "sets": [
         {
           "id": "set_recipe_master",
-          "name": "廚房大師",
-          "desc": "集齊全部廚房食譜",
+          "name": "餐廳大師",
+          "desc": "集齊全部餐廳食譜",
           "require_all_section": true,
           "bonus": {
             "cooking_gain_percent": 0.05

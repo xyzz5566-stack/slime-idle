@@ -2,10 +2,10 @@ class_name CookingPanel
 extends AutoPanel
 
 ## ============================================================================
-## CookingPanel.gd — 廚房掛機面板（純 GDScript，1080×1920）
+## CookingPanel.gd — 餐廳掛機面板（純 GDScript，1080×1920）
 ##
-## 版面：資源列 → 廚房自動煮菜卡 → 廚房升級卡 → 美食圖鑑 → 導覽列
-## 手動廚房（欄位倒數、收成拿屬性）仍走 cook/page.gd；
+## 版面：資源列 → 餐廳自動煮菜卡 → 餐廳升級卡 → 美食圖鑑 → 導覽列
+## 手動餐廳（欄位倒數、收成拿屬性）仍走 cook/page.gd；
 ## 這張面板是「自動煮菜」那條線：只產資源獎勵，屬性成長仍要玩家自己收成。
 ## ============================================================================
 
@@ -17,7 +17,7 @@ var _catalog_label: Label = null
 
 
 func _panel_title() -> String:
-	return "廚房"
+	return "餐廳"
 
 
 func _systems() -> Array[String]:
@@ -35,11 +35,11 @@ func _ready() -> void:
 
 
 func _build_cards(container: VBoxContainer) -> void:
-	_auto_card = build_auto_card("廚房自動煮菜", "")
+	_auto_card = build_auto_card("餐廳自動煮菜", "")
 	container.add_child(_auto_card["card"])
 	(_auto_card["button"] as Button).pressed.connect(_on_collect_auto)
 
-	_kitchen_card = build_upgrade_card("升級廚房", "升級", UIStyle.GOLD)
+	_kitchen_card = build_upgrade_card("升級餐廳", "升級", UIStyle.GOLD)
 	container.add_child(_kitchen_card["card"])
 	(_kitchen_card["button"] as Button).pressed.connect(_on_upgrade_kitchen)
 
@@ -71,7 +71,7 @@ func _refresh_auto() -> void:
 
 	refresh_auto_card(
 		_auto_card, rate, pending, cap_hours,
-		"自動製作「%s」　·　廚房 Lv.%d" % [recipe_name, level]
+		"自動製作「%s」　·　餐廳 Lv.%d" % [recipe_name, level]
 	)
 	var note := _auto_card.get("note") as Label
 	if note != null:
@@ -117,7 +117,7 @@ func _on_collect_auto() -> void:
 	if bool(result.get("ok", false)):
 		UIBridge.toast(self, "領取 " + gains_text(result.get("gained", {})))
 	else:
-		UIBridge.toast(self, str(result.get("reason", "廚房還沒有成果")))
+		UIBridge.toast(self, str(result.get("reason", "餐廳還沒有成果")))
 	refresh()
 
 
@@ -126,7 +126,7 @@ func _on_upgrade_kitchen() -> void:
 		return
 	var result: Dictionary = _cooking.call("upgrade_kitchen") as Dictionary
 	if bool(result.get("ok", false)):
-		UIBridge.toast(self, "廚房升級到 Lv.%d" % int(result.get("level", 0)))
+		UIBridge.toast(self, "餐廳升級到 Lv.%d" % int(result.get("level", 0)))
 	else:
 		UIBridge.toast(self, str(result.get("reason", "無法升級")))
 	refresh()

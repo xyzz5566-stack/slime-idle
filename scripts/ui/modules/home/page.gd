@@ -511,14 +511,14 @@ func _open_section(idx: int) -> void:
 		_drawer_scroll.scroll_vertical = int(target.position.y)
 
 
-## 右下角黃色球球 = 食物庫存。列出目前有的廚房，點一道就丟一顆進場。
+## 右下角黃色球球 = 食物庫存。列出目前有的餐廳，點一道就丟一顆進場。
 func _toggle_food_picker() -> void:
 	if _food_picker != null and is_instance_valid(_food_picker):
 		_close_food_picker()
 		return
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
-		toast("廚房系統還沒載入", 2.0)
+		toast("餐廳系統還沒載入", 2.0)
 		return
 	var stock: Dictionary = cooking.call("get_dish_stock") as Dictionary
 
@@ -555,7 +555,7 @@ func _toggle_food_picker() -> void:
 	head.add_child(close)
 
 	if stock.is_empty():
-		box.add_child(UIStyle.label("目前沒有做好的廚房，先去廚房煮。", 22, UIStyle.TEXT_MUTED))
+		box.add_child(UIStyle.label("目前沒有做好的餐廳，先去餐廳煮。", 22, UIStyle.TEXT_MUTED))
 		# owner 2026-12-29：庫存空的時候整頁完全沒有餵食入口，
 		# 連帶看不到觸手／捕食動作，沒辦法驗證動畫。
 		# 這裡補一顆「測試食物」：不扣庫存、不結算，只把食物丟到場上演一次捕食。
@@ -590,7 +590,7 @@ func _toggle_food_picker() -> void:
 		row.add_theme_font_size_override("font_size", 22)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		# 暗黑料理混在一般食物裡（owner 2026-12-29）：靠紫黑底 ＋ ☠ 標記辨識，
-		# 吃掉會演噁心，所以不能長得跟一般廚房一樣。
+		# 吃掉會演噁心，所以不能長得跟一般餐廳一樣。
 		if is_dark:
 			row.add_theme_stylebox_override("normal", UIStyle.panel(Color("#221026"), 12, Color("#8b5cf6"), 2))
 			row.add_theme_stylebox_override("hover", UIStyle.panel(Color("#2e1636"), 12, Color("#a78bfa"), 2))
@@ -616,7 +616,7 @@ func _close_food_picker() -> void:
 ## 從庫存丟一顆到場上：真正扣庫存與結算屬性都走 CookingSystem，
 ## 這裡只負責把「食物出現在畫面」演出來。演出順序（先扣再飛）是刻意的，
 ## 避免玩家連點兩下時庫存被扣成負數。
-## is_dark：暗黑料理吃到會演噁心（owner 2026-12-29），一般廚房不會。
+## is_dark：暗黑料理吃到會演噁心（owner 2026-12-29），一般餐廳不會。
 func _drop_dish_to_field(recipe_id: String, color: Color, is_dark: bool = false) -> void:
 	var cooking := get_node_or_null("/root/CookingSystem")
 	if cooking == null:
@@ -655,7 +655,7 @@ func _build_bubble_ring(stage: Control) -> void:
 	stage.add_child(ring)
 
 	var entries := [
-		["🍽", "廚房", "cook"],
+		["🍽", "餐廳", "cook"],
 		["🎣", "捕魚", "fish"],
 		["⛏", "礦山", "mine"],
 		["⚔", "戰鬥", "battle"],
@@ -675,7 +675,7 @@ func _build_bubble_ring(stage: Control) -> void:
 
 
 ## 目前還沒有真正的食物資料來源，先從固定的幾個顏色裡挑，
-## 等接上 CookingSystem 的廚房色時，把這支換掉即可（其餘不動）。
+## 等接上 CookingSystem 的餐廳色時，把這支換掉即可（其餘不動）。
 func _random_food_color() -> Color:
 	var palette := ["#ff8a7a", "#ffd166", "#a8e6cf", "#8fd8e8", "#c9a0ff", "#ffb86b"]
 	return Color(str(palette[randi() % palette.size()]))
@@ -1012,7 +1012,7 @@ func _build_level_card() -> Control:
 	_exp_bar.add_theme_stylebox_override("fill", UIStyle.panel(UIStyle.GOLD, 13))
 	box.add_child(_exp_bar)
 
-	# 體型成長：餵廚房會長大，這裡顯示倍率與體重。
+	# 體型成長：餵餐廳會長大，這裡顯示倍率與體重。
 	var body_row := HBoxContainer.new()
 	body_row.add_theme_constant_override("separation", 10)
 	box.add_child(body_row)
@@ -1147,7 +1147,7 @@ func _flash_gains(granted: Dictionary) -> void:
 	UIBridge.reward(self, "　".join(lines), UIStyle.ACTION_ON)
 
 
-## 身上廚房存在這裡，餵食才真的生效。
+## 身上餐廳存在這裡，餵食才真的生效。
 ## 放在突破卡下面而不是最上面：玩家進首頁第一眼要看的是家園長大了沒，
 ## 食物欄是「下一步該做什麼」的補充。
 func _build_feed_section() -> Control:
@@ -1245,7 +1245,7 @@ func _on_feed_all() -> void:
 
 
 ## 把這次餵食換成「幾顆食物」丟進佇列。一次餵 N 份 → N 顆；
-## feed_all 的彙總報告沒有逐道廚房，就用平均色丟一顆大的特寫。
+## feed_all 的彙總報告沒有逐道餐廳，就用平均色丟一顆大的特寫。
 func _enqueue_feed_fx(report: Dictionary) -> void:
 	if not _show_feed_fx or _slime == null:
 		return
@@ -1355,7 +1355,7 @@ func _tick_feed_fx(delta: float) -> void:
 ## 餵食演出：家園跳一下 + 屬性飄字 + 更新食物欄。
 func _after_feed(report: Dictionary) -> void:
 	if not bool(report.get("ok", false)):
-		toast(str(report.get("reason", "沒有可餵的廚房")))
+		toast(str(report.get("reason", "沒有可餵的餐廳")))
 		return
 	if _slime != null:
 		# 連餵時每份都跳會變成抽動；強度收斂一點，看起來像「咀嚼」。
@@ -1417,7 +1417,7 @@ func _connect_signals() -> void:
 
 	if _gm.has_signal("cosmetics_changed"):
 		_gm.connect("cosmetics_changed", _on_cosmetics_changed)
-	# 廚房收成 → 食物欄要立刻補上新菜，不能等玩家重進頁面。
+	# 餐廳收成 → 食物欄要立刻補上新菜，不能等玩家重進頁面。
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null:
 		if cook.has_signal("slot_collected"):
@@ -1724,7 +1724,7 @@ func _refresh_breakthrough() -> void:
 	var need_level := int(info.get("level", 0))
 	var current := int(info.get("current_level", 1))
 	var can_break := bool(info.get("can_break", false))
-	# 每 5 級是小節點（只吃戰鬥素材）、10 的倍數是大突破（多一道廚房）。
+	# 每 5 級是小節點（只吃戰鬥素材）、10 的倍數是大突破（多一道餐廳）。
 	# 不區分的話玩家會以為每個節點都要煮菜，看到「材料都有卻不能突破」時一頭霧水。
 	var is_major := need_level % 10 == 0
 
@@ -1770,7 +1770,7 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
-	# 廚房不足的整列可以點：直接跳廚房那道食譜。
+	# 餐廳不足的整列可以點：直接跳餐廳那道食譜。
 	# 素材（獸肉）沒有這種捷徑 —— 它只能打關卡，跳過去也沒東西可按。
 	var tappable := kind == "dish" and not enough
 	if tappable:
@@ -1850,7 +1850,7 @@ func _material_row(row: Dictionary, break_level: int = 0) -> Control:
 	return line
 
 
-## 點「廚房不足」那一列 → 切到廚房並定位到該食譜。
+## 點「餐廳不足」那一列 → 切到餐廳並定位到該食譜。
 func _on_dish_row_input(event: InputEvent, recipe_id: String, break_level: int) -> void:
 	if not (event is InputEventMouseButton):
 		return
@@ -1861,7 +1861,7 @@ func _on_dish_row_input(event: InputEvent, recipe_id: String, break_level: int) 
 	open_cook_recipe(recipe_id, break_level)
 
 
-## 公開：跳廚房。抽成函式是因為截圖腳本與 deep link 也會用同一條路徑。
+## 公開：跳餐廳。抽成函式是因為截圖腳本與 deep link 也會用同一條路徑。
 func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
 	var root := get_tree().get_first_node_in_group("ui_root")
 	if root == null:
@@ -1871,17 +1871,17 @@ func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
 
 	var cook_hub := (root.get("pages") as Dictionary).get("cook", null) as Control
 	if cook_hub == null:
-		toast("廚房頁尚未建立")
+		toast("餐廳頁尚未建立")
 		return
-	# 廚房是「玩法 / 掛機」雙頁，先切回玩法才看得到食譜。
+	# 餐廳是「玩法 / 掛機」雙頁，先切回玩法才看得到食譜。
 	if cook_hub.has_method("show_tab"):
 		cook_hub.call("show_tab", "play")
 	if not cook_hub.has_method("gameplay_page"):
-		toast("廚房頁尚未就緒")
+		toast("餐廳頁尚未就緒")
 		return
 	var page: Control = cook_hub.call("gameplay_page") as Control
 	if page == null or not page.has_method("open_recipe"):
-		toast("廚房頁尚未就緒")
+		toast("餐廳頁尚未就緒")
 		return
 	page.call("open_recipe", recipe_id)
 
@@ -1889,7 +1889,7 @@ func open_cook_recipe(recipe_id: String, break_level: int = 0) -> void:
 ## 素材來源：資源表有 domain，直接對應成玩家聽得懂的地名。
 func _source_text(id: String, kind: String) -> String:
 	if kind == "dish":
-		return "廚房"
+		return "餐廳"
 	var domain := ""
 	var db := get_node_or_null("/root/ResourceDB")
 	if db != null:
@@ -1904,7 +1904,7 @@ func _source_text(id: String, kind: String) -> String:
 		"homestead":
 			return "農場"
 		"cooking":
-			return "廚房"
+			return "餐廳"
 		"territory":
 			return "地盤"
 		_:
@@ -1966,7 +1966,7 @@ func _refresh_rank() -> void:
 
 	# 一句話講清楚現在好不好：不要讓玩家自己解釋名次。
 	if rank > threshold:
-		_rank_label.text = "排名 %d　·　落後了，多煮廚房可追上" % rank
+		_rank_label.text = "排名 %d　·　落後了，多煮餐廳可追上" % rank
 		_rank_label.add_theme_color_override("font_color", UIStyle.GOLD)
 	else:
 		_rank_label.text = "排名 %d　·　進度正常" % rank

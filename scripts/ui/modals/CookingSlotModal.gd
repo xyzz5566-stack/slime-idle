@@ -2,11 +2,11 @@ class_name CookingSlotModal
 extends UIModal
 
 ## ============================================================================
-## CookingSlotModal.gd — 廚房格詳情
+## CookingSlotModal.gd — 餐廳格詳情
 ##
 ## 為什麼需要：九宮格只留「菜名 + 倒數」，一眼乾淨；
 ## 材料、收益、加速價錢全部收進這個彈窗，點開才看。
-## 空格 → 直接列配方；廚房中 → 顯示進度與加速；完成 → 收取。
+## 空格 → 直接列配方；餐廳中 → 顯示進度與加速；完成 → 收取。
 ## ============================================================================
 
 ## 菜名膠囊固定深灰藍底＋亮白字（owner 2026-12-07）：原本跟著風格換色，
@@ -63,7 +63,7 @@ func _slot_dict() -> Dictionary:
 	return slots[_slot_index] as Dictionary
 
 
-## 選好食譜 → 立刻開煮並關掉彈窗，回到廚房主畫面。
+## 選好食譜 → 立刻開煮並關掉彈窗，回到餐廳主畫面。
 ## 為什麼不再多一層「確認」：選菜本身就已經看得到材料與收益，
 ## 再多按一次只是拖慢節奏（owner 2026-12-04 要求的流程）。
 ## 材料不足時留在原地把原因寫出來，不要關窗讓玩家一頭霧水。
@@ -72,7 +72,7 @@ func _start_and_close(recipe_id: String) -> void:
 	if not bool(result.get("ok", false)):
 		var recipe: Dictionary = _cooking.call("get_recipe", recipe_id) as Dictionary
 		UIBridge.toast(self, "%s：%s" % [
-			str(recipe.get("name", "廚房")), str(result.get("reason", "無法開始煮")),
+			str(recipe.get("name", "餐廳")), str(result.get("reason", "無法開始煮")),
 		])
 		return
 	close()
@@ -134,7 +134,7 @@ func _render_picker() -> void:
 			UIStyle.fmt_clock(float(recipe.get("duration_seconds", 0.0)))
 		], name_color, CHIP_BG))
 
-		# 材料「現有/需求」，缺料整行紅字（沿用廚房列表規範）。
+		# 材料「現有/需求」，缺料整行紅字（沿用餐廳列表規範）。
 		var cost: Dictionary = recipe.get("cost", {})
 		var inv := {}
 		var gm_node := get_node_or_null("/root/GameManager")
@@ -238,7 +238,7 @@ func _render_recipe_confirm(recipe_id: String) -> void:
 	if not bool(check.get("ok", false)):
 		_inner.add_child(UIStyle.label(str(check.get("reason", "")), 24, UIStyle.CORAL))
 
-	var go := UIStyle.button("開始廚房", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
+	var go := UIStyle.button("開始餐廳", UIStyle.MINT, UIStyle.TEXT_DARK, 34)
 	go.custom_minimum_size = Vector2(0, 96)
 	go.disabled = not bool(check.get("ok", false))
 	go.pressed.connect(func() -> void:
@@ -258,7 +258,7 @@ func _render_recipe_confirm(recipe_id: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 廚房中 / 已完成
+# 餐廳中 / 已完成
 # ---------------------------------------------------------------------------
 
 func _render_cooking(recipe_id: String) -> void:
@@ -302,7 +302,7 @@ func _render_cooking(recipe_id: String) -> void:
 			var dish: Dictionary = _cooking.call(
 				"get_recipe", str(report.get("recipe_id", recipe_id))) as Dictionary
 			UIBridge.reward(self,
-				"%s ×%d" % [str(dish.get("name", "廚房")), int(report.get("count", 1))],
+				"%s ×%d" % [str(dish.get("name", "餐廳")), int(report.get("count", 1))],
 				UIStyle.ACTION_ON)
 		else:
 			UIBridge.toast(self, str(report.get("reason", "加速完成")))

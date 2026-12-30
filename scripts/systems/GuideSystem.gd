@@ -4,7 +4,7 @@ extends Node
 ## GuideSystem.gd — 新手主線引導（8 步）
 ##
 ## 為什麼要這個：TutorialSystem 只負責「解鎖系統」，玩家解鎖完還是不知道
-## 下一步該做什麼。這裡給一條明確主線：漁港 → 農場 → 廚房 → 強化 →
+## 下一步該做什麼。這裡給一條明確主線：漁港 → 農場 → 餐廳 → 強化 →
 ## 戰鬥 → 礦山 → 圖鑑 → 養成，每一步都顯示標題、進度、獎勵與目標分頁。
 ##
 ## 設計原則：
@@ -42,7 +42,7 @@ const TAB_TITLES: Dictionary = {
 	"stage": "戰鬥",
 	"fish": "漁港",
 	"homestead": "農場",
-	"cook": "廚房",
+	"cook": "餐廳",
 	"mine": "礦山",
 }
 const HOME_TAB: String = "home"
@@ -619,7 +619,7 @@ func _metric_value(metric: String) -> int:
 	return 0
 
 
-## 美食圖鑑：只算已解鎖的「recipe:」條目（廚房＝美食）。
+## 美食圖鑑：只算已解鎖的「recipe:」條目（餐廳＝美食）。
 func _food_codex_count() -> int:
 	var codex := get_node_or_null("/root/CodexSystem")
 	if codex == null:

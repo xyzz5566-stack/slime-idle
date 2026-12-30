@@ -8,7 +8,7 @@ extends RefCounted
 ## ============================================================================
 
 const PAGE_ID := "cook"
-const PAGE_TITLE := "廚房"
+const PAGE_TITLE := "餐廳"
 const PAGE_SCRIPT := "res://scripts/ui/modules/cook/hub.gd"
 const NAV_ORDER := 40
 const IN_NAV := true

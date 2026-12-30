@@ -59,7 +59,7 @@
       "id": "cook_50",
       "category": "grind",
       "name": "家常廚師",
-      "desc": "累計完成 50 份廚房",
+      "desc": "累計完成 50 份餐廳",
       "metric": "dishes_cooked",
       "goal": 50,
       "badge": {
@@ -73,8 +73,8 @@
     {
       "id": "cook_500",
       "category": "grind",
-      "name": "廚房大師",
-      "desc": "累計完成 500 份廚房",
+      "name": "餐廳大師",
+      "desc": "累計完成 500 份餐廳",
       "metric": "dishes_cooked",
       "goal": 500,
       "badge": {

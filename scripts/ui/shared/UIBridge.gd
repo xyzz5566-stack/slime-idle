@@ -101,7 +101,7 @@ static func _is_currency_switch_notice(title: String, lines: Array) -> bool:
 	return false
 
 
-## 頁面切換（例如戰敗後跳去廚房）。外殼不在時靜默失敗。
+## 頁面切換（例如戰敗後跳去餐廳）。外殼不在時靜默失敗。
 static func goto_page(from: Node, page_id: String) -> bool:
 	var shell := _shell(from)
 	if shell != null and shell.has_method("goto_page"):

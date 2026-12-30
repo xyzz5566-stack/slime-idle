@@ -15,7 +15,7 @@ extends PanelContainer
 signal feed_one(recipe_id: String)
 signal feed_hold(recipe_id: String)
 ## 暗黑料理走獨立管線：CookingSystem.feed_dark_dish 自己給隨機永久屬性，
-## 不能流入一般 feed_slime（那道廚房 base_gain 是空的，餵了等於白丟）。
+## 不能流入一般 feed_slime（那道餐廳 base_gain 是空的，餵了等於白丟）。
 signal dark_fed(report: Dictionary)
 
 const HOLD_DELAY: float = 0.3
@@ -52,7 +52,7 @@ func refresh() -> void:
 
 	var stock: Dictionary = cooking.call("get_dish_stock") as Dictionary
 	if stock.is_empty():
-		_row.add_child(UIStyle.label("食物欄是空的　·　去廚房煮點東西", 22, UIStyle.TEXT_MUTED))
+		_row.add_child(UIStyle.label("食物欄是空的　·　去餐廳煮點東西", 22, UIStyle.TEXT_MUTED))
 		return
 
 	for raw_id: Variant in stock.keys():

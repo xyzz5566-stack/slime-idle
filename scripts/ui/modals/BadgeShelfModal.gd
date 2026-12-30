@@ -225,7 +225,7 @@ func _stat_text(badge: Dictionary) -> String:
 		"fishing_speed": "漁港速度",
 		"mining_speed": "礦山速度",
 		"mining_yield": "礦石產量",
-		"cooking_speed": "廚房速度",
+		"cooking_speed": "餐廳速度",
 		"crop_yield": "作物產量",
 	}
 	return "%s +%d%%" % [str(names.get(stat, stat)), int(round(pct))]

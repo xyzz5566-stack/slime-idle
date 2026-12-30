@@ -8,9 +8,9 @@ extends PanelContainer
 ##
 ## 優先順序（owner 2026-12-04 定案）：
 ##   1 有未領取的離線收益 → 直接領
-##   2 廚房有煮好的菜 → 跳廚房
+##   2 餐廳有煮好的菜 → 跳餐廳
 ##   3 戰鬥體力足夠且已解鎖掃蕩 → 跳戰鬥
-##   4 廚房有空欄位且材料夠任一配方 → 跳廚房
+##   4 餐廳有空欄位且材料夠任一配方 → 跳餐廳
 ##   5 礦場能量 >= 50 → 跳礦場
 ##   6 都沒有 → 檢視關卡
 ##
@@ -77,16 +77,16 @@ func evaluate() -> Dictionary:
 			"color": "gold",
 		}
 
-	# 2. 廚房有煮好的菜
+	# 2. 餐廳有煮好的菜
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null:
 		var ready := int(cook.call("count_ready_slots")) if cook.has_method("count_ready_slots") else 0
 		if ready > 0:
 			return {
 				"kind": "cook_collect",
-				"title": "廚房可收成",
+				"title": "餐廳可收成",
 				"detail": "有 %d 道菜煮好了，收進食物欄再餵家園。" % ready,
-				"button": "前往廚房",
+				"button": "前往餐廳",
 				"color": "mint",
 			}
 
@@ -107,13 +107,13 @@ func evaluate() -> Dictionary:
 				"color": "mint",
 			}
 
-	# 4. 廚房有空欄位且有材料
+	# 4. 餐廳有空欄位且有材料
 	if cook != null and bool(cook.call("has_cookable_free_slot")):
 		return {
 			"kind": "cook_start",
-			"title": "前往廚房變強",
+			"title": "前往餐廳變強",
 			"detail": "材料夠了，開一鍋放著，之後餵家園提升屬性。",
-			"button": "前往廚房",
+			"button": "前往餐廳",
 			"color": "mint",
 		}
 

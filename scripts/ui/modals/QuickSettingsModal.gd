@@ -9,7 +9,7 @@ const UiPrefsScript := preload("res://scripts/ui/shared/UiPrefs.gd")
 ##
 ## 只放三個最常動的項目：音效開關、音量加減、重播教學。
 ## 其他規則說明一律收在「?」PageHelpModal，不在此堆文字。
-## 研究筆記已改放廚房頁「三格神秘研究」標題列（📝 筆記），這裡不再重複入口。
+## 研究筆記已改放餐廳頁「三格神秘研究」標題列（📝 筆記），這裡不再重複入口。
 ## ============================================================================
 
 const TutorialReplayScript := preload("res://scripts/ui/shared/TutorialReplay.gd")

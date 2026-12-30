@@ -420,7 +420,7 @@ func _drop_at(local: Vector2) -> void:
 			dir = Vector2(1.0, 0.0)
 		p = body + dir.normalized() * r * 2.0
 		p = Vector2(clampf(p.x, lo.x, hi.x), clampf(p.y, lo.y, hi.y))
-	# 還沒有真實廚房資料時，先輪流用三種替代品（草莓／杯子蛋糕／柳橙）。
+	# 還沒有真實餐廳資料時，先輪流用三種替代品（草莓／杯子蛋糕／柳橙）。
 	var kinds := ["berry", "cupcake", "orange"]
 	var cols := [Color("#e8506b"), Color("#e8b978"), Color("#f59a3c")]
 	var idx := randi() % kinds.size()
@@ -1811,7 +1811,7 @@ func drop_food(local_pos: Vector2, food_color: Color, rarity: int = 1,
 		"t": 0.0,
 		# 深度：食物掉在畫面的哪個高度，就屬於那一層（越下方越大）。
 		"z": z_from_screen_y(local_pos.y),
-		# food_id → assets/food/<id>.png（廚房自己帶圖）；kind → 程式替代品。
+		# food_id → assets/food/<id>.png（餐廳自己帶圖）；kind → 程式替代品。
 		"food_id": food_id,
 		"kind": kind,
 	})
@@ -3216,7 +3216,7 @@ func _draw_drops(near_only: bool) -> void:
 		draw_set_transform(Vector2(at.x, p.y + rr * 0.92), 0.0, Vector2(1.0, 0.32))
 		draw_circle(Vector2.ZERO, rr * 1.02, Color(0.14, 0.20, 0.26, 0.13))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		# 有對應廚房圖就用圖；沒有才用程式畫的替代品。
+		# 有對應餐廳圖就用圖；沒有才用程式畫的替代品。
 		if not _draw_food_tex(d, at, rr):
 			_draw_food_fallback(d, at, rr, col)
 		if rar >= 4.0:
@@ -3228,8 +3228,8 @@ func _draw_drops(near_only: bool) -> void:
 const FOOD_PX: float = 11.0
 
 
-## 廚房圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
-## 以後每道廚房各自丟圖進來即可生效，不必改程式。
+## 餐廳圖：drop 若帶 "icon"（或 "food_id"）就找 res://assets/food/<id>.png。
+## 以後每道餐廳各自丟圖進來即可生效，不必改程式。
 var _food_tex_cache: Dictionary = {}
 
 
@@ -3252,7 +3252,7 @@ func _draw_food_tex(d: Dictionary, at: Vector2, r: float) -> bool:
 	return true
 
 
-## 替代品（等廚房圖到齊前的佔位）：草莓／杯子蛋糕／柳橙片 三選一，
+## 替代品（等餐廳圖到齊前的佔位）：草莓／杯子蛋糕／柳橙片 三選一，
 ## 用 drop 的 "kind" 決定，沒指定就依顏色挑最接近的一種。
 func _draw_food_fallback(d: Dictionary, at: Vector2, r: float, col: Color) -> void:
 	match str(d.get("kind", "")):
@@ -3355,7 +3355,7 @@ func _quad_bezier(a: Vector2, b: Vector2, c: Vector2, t: float) -> Vector2:
 	return a * (u * u) + b * (2.0 * u * t) + c * (t * t)
 
 
-## 體內的廚房：一個沒有高光、柔邊的圓，靠「縮小」消失。
+## 體內的餐廳：一個沒有高光、柔邊的圓，靠「縮小」消失。
 ## 為什麼不淡出：兩個對立色相以 RGB 線性混合必經中性灰（見消化規格 §4）。
 func _draw_food(origin: Vector2, radius: float, squash: float, stretch: float) -> void:
 	if _food_t < 0.0:

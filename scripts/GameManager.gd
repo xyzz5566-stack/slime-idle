@@ -20,7 +20,7 @@ signal stats_changed(current_stats: Dictionary)
 signal cosmetics_changed(current_cosmetics: Dictionary)
 signal equipment_changed(current_equipment: Dictionary)
 signal offline_rewards_calculated(report: Dictionary)
-## 戰鬥屬性重算後發出（廚房/鍛造/圖鑑/建築升級都會觸發）。
+## 戰鬥屬性重算後發出（餐廳/鍛造/圖鑑/建築升級都會觸發）。
 signal combat_stats_changed(stats: Dictionary)
 ## 存檔載入完成（含子系統區塊還原後）。子系統可藉此重建快取。
 signal game_loaded
@@ -183,7 +183,7 @@ var offline_decay_end_hours: float = 12.0
 
 ## --- 局外永久加成（data/progression.json）---------------------------------
 var progression: Dictionary = {}
-## 已「首次製作」過的廚房 id（美食圖鑑）。
+## 已「首次製作」過的餐廳 id（美食圖鑑）。
 var cooking_discovered: Dictionary = {}
 ## 上次存檔／登出的 Unix 時間（離線結算基準）。
 var last_save_unix_time: float = 0.0
@@ -878,7 +878,7 @@ func _merge_gain(target: Dictionary, source: Dictionary) -> void:
 # ============================================================================
 
 
-## 任務 6-2：生活系統永久加成明細（礦山／漁港／農場／廚房）。
+## 任務 6-2：生活系統永久加成明細（礦山／漁港／農場／餐廳）。
 ## 這是唯一的計算入口：戰鬥屬性、圖鑑頁、三選一提示卡都讀這一份，
 ## 避免同一條加成在兩處各算一次而數值對不上。
 ## 回傳：每家系統自己的明細 + totals（已加總，直接套進戰鬥）。
@@ -931,7 +931,7 @@ func get_life_bonus_breakdown() -> Dictionary:
 		if tg_level > 0:
 			homestead_out["attack_percent"] = _read_number(tg, "atk_percent_per_level", 0.0) * float(tg_level)
 
-	# --- 廚房：美食圖鑑（每道首次製作 + 里程碑）------------------------------
+	# --- 餐廳：美食圖鑑（每道首次製作 + 里程碑）------------------------------
 	var cooking_rules: Dictionary = _read_dict(rules, "cooking")
 	var per_recipe: Dictionary = _read_dict(cooking_rules, "per_recipe_discovered")
 	var discovered := cooking_discovered.size()
@@ -971,9 +971,9 @@ func get_life_bonus_breakdown() -> Dictionary:
 
 
 ## 最終戰鬥屬性。這是「進入關卡那一刻」的完整數值：
-##   base_stats（廚房累積）
+##   base_stats（餐廳累積）
 ##   + 鍛造（MiningSystem.forge_level）
-##   + 美食圖鑑（首次製作廚房）
+##   + 美食圖鑑（首次製作餐廳）
 ##   + 魚拓圖鑑（首次釣到魚種）
 ##   + 家園訓練場（atk 百分比）
 ##   + 領地神殿（max_hp 百分比）
@@ -994,7 +994,7 @@ func get_player_combat_stats() -> Dictionary:
 	# 職業護盾設定（預設空：沒有騎士被動就不存在這條血）。
 	var shield_cfg: Dictionary = {}
 
-	# --- 生活系統永久加成（礦山／漁港／農場／廚房，唯一入口）-----------------
+	# --- 生活系統永久加成（礦山／漁港／農場／餐廳，唯一入口）-----------------
 	# 任務 6-2：把四條線的加成集中成一份 breakdown，
 	# 戰鬥數值與 UI 都讀同一份，不會出現「面板顯示 +12% 實際只加 8%」。
 	var life := _read_dict(get_life_bonus_breakdown(), "totals")
@@ -1224,7 +1224,7 @@ func format_duration(total_seconds: int) -> String:
 # 動態後追計算
 # ============================================================================
 
-## 廚房後追加成。
+## 餐廳後追加成。
 ## 規則：
 ## - player_rank <= 50：只獲得原本的 base_gain。
 ## - player_rank > 50：逐項檢查玩家目前基礎屬性是否低於 rank50_stats × 0.8；
@@ -1288,7 +1288,7 @@ func get_catchup_ratio() -> float:
 	return _catchup_ratio
 
 
-## 將廚房結果套用到玩家基礎屬性（資料層便利函式）。
+## 將餐廳結果套用到玩家基礎屬性（資料層便利函式）。
 ## 成就／系統發放的永久基礎屬性（例如見習鐵衛 max_hp +50）。
 ## 走同一套夾制，避免繞過上限。
 func add_permanent_stats(gain: Dictionary) -> void:
@@ -1309,7 +1309,7 @@ func apply_cooking_gain(gain: Dictionary) -> void:
 	combat_stats_changed.emit(get_player_combat_stats())
 
 
-## 登記「首次製作」的廚房，觸發美食圖鑑永久加成。
+## 登記「首次製作」的餐廳，觸發美食圖鑑永久加成。
 ## 重複製作同一道不會重複給——圖鑑是一次性的。
 func register_cooking_discovery(recipe_id: String) -> bool:
 	if recipe_id.is_empty() or cooking_discovered.has(recipe_id):
@@ -1361,7 +1361,7 @@ const FISHING_BONUS_RESOURCES: Array[String] = [
 func add_resource_from(source_id: String, resource_key: String, amount: int) -> void:
 	var db := _resource_db()
 	if db != null and not bool(db.call("can_produce", source_id, resource_key)):
-		# 漁港的魚種獎勵（愛心幣／廚房素材／突破精華）一律放行。
+		# 漁港的魚種獎勵（愛心幣／餐廳素材／突破精華）一律放行。
 		if not (source_id == "fishing" and FISHING_BONUS_RESOURCES.has(resource_key)):
 			push_warning("GameManager: %s 不該產出 %s，已忽略 %d。" % [source_id, resource_key, amount])
 			return
@@ -1476,7 +1476,7 @@ func sell_resource(resource_key: String, amount: int) -> Dictionary:
 
 
 ## 賣掉背包裡所有可賣資源（市集「全部賣出」）。
-## keep：要保留的 key → 數量（例如想留著做廚房的肉）。
+## keep：要保留的 key → 數量（例如想留著做餐廳的肉）。
 func sell_all_sellable(keep: Dictionary = {}) -> Dictionary:
 	var db := _resource_db()
 	if db == null:

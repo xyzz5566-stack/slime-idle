@@ -34,7 +34,7 @@ const SYSTEM_LABELS: Dictionary = {
 	"mining": "礦場自動開採",
 	"homestead": "農場建築與佃農",
 	"fishing": "魚網自動捕魚",
-	"cooking": "廚房自動煮菜",
+	"cooking": "餐廳自動煮菜",
 	"territory": "領地榮譽",
 	"battle": "各關卡基礎產出（金幣來源）",
 }

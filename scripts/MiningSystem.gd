@@ -1172,7 +1172,7 @@ func _pick_high_tier_seed() -> String:
 	return best
 
 
-## 加速券：把進行中的廚房與農作各往前推 seconds 秒（立即生效）。
+## 加速券：把進行中的餐廳與農作各往前推 seconds 秒（立即生效）。
 func _apply_speed_ticket(seconds: float) -> void:
 	var cook := get_node_or_null("/root/CookingSystem")
 	if cook != null and cook.has_method("apply_speed_boost"):

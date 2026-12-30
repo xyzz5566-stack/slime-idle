@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## 為什麼要集中：這個對照表原本在 UIRoot、HomePage、StagePage、CookPage、
 ## CosmeticPage 各複製了一份，而且彼此不一致（「魚」/「魚類」、「農作」/「農作物」）。
-## 玩家在冒險頁看到「魚 +2」、切到廚房頁看到「魚類×5」，會以為是兩種東西。
+## 玩家在冒險頁看到「魚 +2」、切到餐廳頁看到「魚類×5」，會以為是兩種東西。
 ##
 ## 現在名稱的唯一真相是 data/resources.json（經 ResourceDB）。
 ## 本檔保留 static API，讓既有呼叫端不用改；沒有 ResourceDB 時退回內建表。
@@ -74,7 +74,7 @@ static func all_ids() -> Array[String]:
 	return out
 
 
-## 資源列要顯示的 id（依 data/resources.json 的 show_in_bar，廚房之類不擠進來）。
+## 資源列要顯示的 id（依 data/resources.json 的 show_in_bar，餐廳之類不擠進來）。
 static func bar_ids() -> Array[String]:
 	var db := _db()
 	if db != null:

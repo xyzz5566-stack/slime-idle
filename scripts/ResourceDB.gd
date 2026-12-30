@@ -220,7 +220,7 @@ func producible(system_id: String) -> Array[String]:
 
 
 func can_produce(system_id: String, resource_id: String) -> bool:
-	# 金幣只有戰鬥會掉；漁港／礦山／家園／廚房只能靠賣東西換錢。
+	# 金幣只有戰鬥會掉；漁港／礦山／家園／餐廳只能靠賣東西換錢。
 	var allowed := producible(system_id)
 	if allowed.is_empty():
 		# 沒登記的系統不阻擋（舊系統相容），但會 push_warning 方便發現漏登記。
