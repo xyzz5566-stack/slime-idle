@@ -39,8 +39,21 @@ func _setup_now() -> void:
 		return
 	_gm = get_node_or_null("/root/GameManager")
 	_build()
+	_soften_mouse(self)
 	_connect_signals()
 	refresh()
+
+
+## 卡片容器預設是 MOUSE_FILTER_STOP；放行後船塢的「按住拖曳捲頁」才滑得動，
+## 按鈕仍是 BaseButton，不受影響。（與 AutoPanel._soften_mouse 同規則）
+func _soften_mouse(node: Node) -> void:
+	if node is Control and not (node is BaseButton):
+		var c := node as Control
+		if c is PanelContainer or c is BoxContainer or c is MarginContainer \
+				or c is ColorRect or c is TextureRect or c is CenterContainer:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in node.get_children():
+		_soften_mouse(child)
 
 
 func _build() -> void:
