@@ -847,7 +847,7 @@ func _on_nav_pressed(page_id: String) -> void:
 			show_toast(str(tutorial.call("lock_reason", page_id)))
 			return
 
-	# 已經在這一頁 → 再點一次回主頁（漁港裡點漁港、田莊裡點田莊都一樣）。
+	# 已經在這一頁 → 再點一次回主頁（漁港裡點漁港、農場裡點農場都一樣）。
 	# 玩家不必先找右上角的圓形鍵，拇指留在下面就好。
 	if page_id == current_page:
 		_show_page("home")

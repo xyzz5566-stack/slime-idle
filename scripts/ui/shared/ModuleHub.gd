@@ -39,7 +39,7 @@ func _default_tab() -> String:
 
 ## 子類別覆寫：兩顆分頁按鈕的文字。
 ## 為什麼不寫死「玩法／掛機」：每個樂園都有自己的名字
-## （漁港＝捕魚／船塢、礦山＝挖礦／石室、廚房＝下廚／餐坊、田莊＝種田／農舍）。
+## （漁港＝捕魚／船塢、礦山＝挖礦／煤窩、廚房＝料理／後廚、農場＝農地／農舍）。
 func _play_tab_label() -> String:
 	return "玩法"
 
@@ -118,7 +118,7 @@ func _attach_header_action() -> void:
 	if not (extra is Control):
 		return
 	_header.add_child(extra as Control)
-	# 要放最右的（田莊種子商店）就留在最後；其餘維持「標題正右邊」。
+	# 要放最右的（農場種子商店）就留在最後；其餘維持「標題正右邊」。
 	var at_right := _gameplay.has_method("header_action_at_right") \
 		and bool(_gameplay.call("header_action_at_right"))
 	if not at_right:

@@ -15,10 +15,10 @@ func _default_tab() -> String:
 	return "play"
 
 
-## 礦山分頁名字：玩法＝挖礦、掛機＝石室。
+## 礦山分頁名字：玩法＝挖礦、掛機＝煤窩。
 func _play_tab_label() -> String:
 	return "挖礦"
 
 
 func _auto_tab_label() -> String:
-	return "石室"
+	return "煤窩"

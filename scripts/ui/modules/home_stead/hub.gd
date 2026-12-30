@@ -11,9 +11,9 @@ func _panel_script_path() -> String:
 	return "res://scripts/ui/modules/home_stead/HomesteadPanel.gd"
 
 
-## 田莊分頁名字：玩法＝種田、掛機＝農舍。
+## 農場分頁名字：玩法＝農地、掛機＝農舍。
 func _play_tab_label() -> String:
-	return "種田"
+	return "農地"
 
 
 func _auto_tab_label() -> String:

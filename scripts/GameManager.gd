@@ -657,7 +657,7 @@ func get_offline_cap_seconds() -> float:
 ##
 ## 三個把關：
 ##   1. 只算「已解鎖」的關卡（沒打過的不會自己冒收益）
-##   2. 只算「打得贏」的關卡（打不贏的關卡不能當背景田莊）
+##   2. 只算「打得贏」的關卡（打不贏的關卡不能當背景農場）
 ##   3. 產出表在 JSON，腳本不寫死數字
 func _offline_battle_yield(elapsed_seconds: float) -> Dictionary:
 	if elapsed_seconds <= 0.0:
@@ -878,7 +878,7 @@ func _merge_gain(target: Dictionary, source: Dictionary) -> void:
 # ============================================================================
 
 
-## 任務 6-2：生活系統永久加成明細（礦山／漁港／田莊／廚房）。
+## 任務 6-2：生活系統永久加成明細（礦山／漁港／農場／廚房）。
 ## 這是唯一的計算入口：戰鬥屬性、圖鑑頁、三選一提示卡都讀這一份，
 ## 避免同一條加成在兩處各算一次而數值對不上。
 ## 回傳：每家系統自己的明細 + totals（已加總，直接套進戰鬥）。
@@ -922,7 +922,7 @@ func get_life_bonus_breakdown() -> Dictionary:
 				fishing_out["move_speed_flat"] = float(fishing_out["move_speed_flat"]) \
 					+ _read_number(r, "move_speed", 0.0)
 
-	# --- 田莊：訓練場（atk 百分比，依建築等級）------------------------------
+	# --- 農場：訓練場（atk 百分比，依建築等級）------------------------------
 	var homestead := get_node_or_null("/root/HomesteadSystem")
 	if homestead != null and homestead.has_method("get_building_level"):
 		var hb: Dictionary = _read_dict(_read_dict(rules, "homestead"), "buildings")
@@ -994,7 +994,7 @@ func get_player_combat_stats() -> Dictionary:
 	# 職業護盾設定（預設空：沒有騎士被動就不存在這條血）。
 	var shield_cfg: Dictionary = {}
 
-	# --- 生活系統永久加成（礦山／漁港／田莊／廚房，唯一入口）-----------------
+	# --- 生活系統永久加成（礦山／漁港／農場／廚房，唯一入口）-----------------
 	# 任務 6-2：把四條線的加成集中成一份 breakdown，
 	# 戰鬥數值與 UI 都讀同一份，不會出現「面板顯示 +12% 實際只加 8%」。
 	var life := _read_dict(get_life_bonus_breakdown(), "totals")

@@ -24,7 +24,7 @@
     },
     {
       "id": "homestead",
-      "name": "田莊",
+      "name": "農場",
       "threshold": 18,
       "duration": 45.0,
       "cooldown": 300.0,

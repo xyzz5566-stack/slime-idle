@@ -1902,7 +1902,7 @@ func _source_text(id: String, kind: String) -> String:
 		"fishing":
 			return "漁港"
 		"homestead":
-			return "田莊"
+			return "農場"
 		"cooking":
 			return "廚房"
 		"territory":

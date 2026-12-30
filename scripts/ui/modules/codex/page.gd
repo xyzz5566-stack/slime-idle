@@ -43,7 +43,7 @@ const STAT_NAMES: Dictionary = {
 	"battle_exp_percent": "戰鬥經驗",
 	"battle_loot_percent": "戰鬥掉落",
 	"cooking_gain_percent": "廚房效果",
-	"farm_yield_percent": "田莊產出",
+	"farm_yield_percent": "農場產出",
 	"fish_yield_percent": "漁場產出",
 	"mine_yield_percent": "礦場產出",
 }
@@ -330,9 +330,9 @@ func _refresh_summary() -> void:
 
 ## 每個分頁要顯示哪一組套裝。
 ## category = 用 require_category 宣告的新式套裝；domain = require_domain 的
-## 舊式全收集套裝（田莊／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
+## 舊式全收集套裝（農場／漁場／礦場）。兩者都不寫＝整個 section 的套裝。
 ## 為什麼要分開：gathering 一個 section 同時裝了農／漁／礦三組，
-## 只靠 section 過濾會讓「魚類」分頁列出田莊套裝（實測 5 列 vs 應有 2 列）。
+## 只靠 section 過濾會讓「魚類」分頁列出農場套裝（實測 5 列 vs 應有 2 列）。
 const TAB_SET_FILTERS: Dictionary = {
 	"fish": {"category": "fish", "domain": "fish"},
 	"ore": {"category": "ore", "domain": "mine"},

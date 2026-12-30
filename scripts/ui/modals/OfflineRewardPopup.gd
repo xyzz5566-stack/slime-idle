@@ -32,7 +32,7 @@ const DOUBLE_COST_HEART_COINS: int = 2
 const SYSTEM_LABELS: Dictionary = {
 	"base": "離線基礎產出",
 	"mining": "礦場自動開採",
-	"homestead": "田莊建築與佃農",
+	"homestead": "農場建築與佃農",
 	"fishing": "魚網自動捕魚",
 	"cooking": "廚房自動煮菜",
 	"territory": "領地榮譽",

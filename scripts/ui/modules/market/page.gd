@@ -200,7 +200,7 @@ func _refresh() -> void:
 		if total_gold > 0:
 			_hint_label.text = "全賣可換 %s 金幣。金幣只能靠戰鬥取得，其他東西都拿來這裡換。" % UIStyle.fmt_num(total_gold)
 		else:
-			_hint_label.text = "背包沒有可賣的產物。去礦山、漁港、種田或戰鬥再回來。"
+			_hint_label.text = "背包沒有可賣的產物。去礦山、漁港、農地或戰鬥再回來。"
 
 
 func _on_sell(key: String, amount: int) -> void:

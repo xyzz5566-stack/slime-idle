@@ -52,8 +52,8 @@ func has_section(section: String) -> bool:
 ##   net       : bool   漁港：是否撒網命中
 ##   depth     : int    礦山：目前深度
 ##   special   : bool   礦山：這次是否炸到深層特殊岩塊
-##   level     : int    田莊：該作物的等級（每 5 級加一點機率）
-##   extra_chance : float 田莊：額外加給（作物等級節點）
+##   level     : int    農場：該作物的等級（每 5 級加一點機率）
+##   extra_chance : float 農場：額外加給（作物等級節點）
 ## 回傳 {resource_id: amount}，沒中就是空字典。
 func roll(section: String, context: Dictionary = {}) -> Dictionary:
 	var cfg: Variant = _config.get(section, {})

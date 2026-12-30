@@ -23,7 +23,7 @@ const TABS: Array[Dictionary] = [
 	{"id": "mine", "title": "採礦"},
 	{"id": "fish", "title": "漁港"},
 	{"id": "cook", "title": "廚房"},
-	{"id": "home_stead", "title": "田莊"},
+	{"id": "home_stead", "title": "農場"},
 	{"id": "territory", "title": "領地"},
 ]
 

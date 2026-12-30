@@ -80,7 +80,7 @@ func _build_body() -> void:
 	slot_stack.add_theme_constant_override("separation", 12)
 	slot_card.add_child(slot_stack)
 
-	# 3 欄九宮格：跟田莊用同一種框，玩家不必為了「第幾格」四處找按鈕。
+	# 3 欄九宮格：跟農場用同一種框，玩家不必為了「第幾格」四處找按鈕。
 	_slot_grid = GridContainer.new()
 	_slot_grid.columns = 3
 	_slot_grid.add_theme_constant_override("h_separation", 10)
@@ -101,7 +101,7 @@ func _build_body() -> void:
 	_expand_btn.pressed.connect(_on_expand_slots)
 	expand_row.add_child(_expand_btn)
 
-	# 配方標題列（收成鍵已移到頁面頂端，與田莊同一位置）。
+	# 配方標題列（收成鍵已移到頁面頂端，與農場同一位置）。
 	var recipe_head := HBoxContainer.new()
 	recipe_head.add_theme_constant_override("separation", 10)
 	content().add_child(recipe_head)
@@ -167,7 +167,7 @@ func _build_fever_bar() -> void:
 	card.add_child(bar)
 
 
-## 頂端一鍵收成：跟田莊同一位置，也有同一套「有東西可收才亮」的邏輯。
+## 頂端一鍵收成：跟農場同一位置，也有同一套「有東西可收才亮」的邏輯。
 func _build_collect_card() -> Control:
 	var card := UIStyle.card_container(UIStyle.BG_PANEL, 14)
 	var row := HBoxContainer.new()
@@ -708,7 +708,7 @@ func _rebuild_slots() -> void:
 		_slot_widgets.append(cell)
 
 	# 未購買的欄位也畫成灰格：只看得到 3 格時，玩家不會知道
-	# 「上限 9 格、擴充格往哪長」（田莊頁同理，兩邊保持一致）。
+	# 「上限 9 格、擴充格往哪長」（農場頁同理，兩邊保持一致）。
 	var max_slots := int(_cooking.get("max_slot_count"))
 	for index in range(slots.size(), max_slots):
 		_slot_grid.add_child(_build_locked_slot(index))
