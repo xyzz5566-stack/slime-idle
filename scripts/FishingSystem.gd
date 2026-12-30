@@ -654,6 +654,17 @@ func get_refill_gold_left() -> int:
 	return RefillShop.gold_left(refill_bought_today)
 
 
+## 每次補充的數量（購買浮窗顯示「每組 N 支」用）。
+func get_refill_amount() -> int:
+	return REFILL_AMOUNT
+
+
+## 今天已買次數（浮窗算下一組價格要用，順便確保跨日歸零）。
+func get_refill_bought_today() -> int:
+	_ensure_refill_day()
+	return refill_bought_today
+
+
 func can_buy_refill() -> Dictionary:
 	_ensure_refill_day()
 	# 補充包不設上限：滿池甚至超買都允許繼續買，直接累加（見 buy_refill）。
@@ -717,6 +728,12 @@ func get_net_refill_price() -> Dictionary:
 func get_net_refill_gold_left() -> int:
 	_ensure_refill_day()
 	return RefillShop.net_gold_left(net_refill_bought)
+
+
+## 漁網今天已買次數（購買浮窗用）。
+func get_net_refill_bought() -> int:
+	_ensure_refill_day()
+	return net_refill_bought
 
 
 func can_buy_net_refill() -> Dictionary:

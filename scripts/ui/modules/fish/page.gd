@@ -2,6 +2,7 @@ extends UIPage
 
 const DragToolChipScript = preload("res://scripts/ui/shared/DragToolChip.gd")
 const ToolIconScript = preload("res://scripts/ui/shared/ToolIcon.gd")
+const RefillShopPopupScript = preload("res://scripts/ui/modals/RefillShopPopup.gd")
 
 ## 未選中工具：低亮度灰藍。選中：圖示／數字轉亮並在底部畫細線（方案 A）。
 const TOOL_IDLE := Color("#54708a")
@@ -27,6 +28,9 @@ var _help_btn: Button = null
 
 ## 工具列（方案 A）：kind -> {icon, label, line, plus, chip}
 var _tools: Dictionary = {}
+
+## 目前開著的購買浮窗（同時只允許一個）。
+var _refill_popup: Control = null
 
 ## 升級列右側按鈕的固定尺寸（魚叉／漁網兩列共用，右緣才會完全切齊）。
 const UPGRADE_BTN_WIDTH: float = 148.0
@@ -222,12 +226,87 @@ func _select_tool(kind: String) -> void:
 	_refresh_tool_styles()
 
 
-## ＋號：購買浮窗入口（TASK 02-D 實作），先明確提示而不是靜默無反應。
+## ＋號：開啟購買浮窗（TASK 02-D）。
 func _on_plus_pressed(kind: String) -> void:
-	var name_text := "魚叉"
-	if _fishing != null:
-		name_text = str(_fishing.call("get_spear_name" if kind == "spear" else "get_net_name"))
-	toast("%s購買視窗將在下一階段開放" % name_text)
+	if _fishing == null:
+		return
+	var entry: Dictionary = _tools.get(kind, {})
+	var anchor: Control = entry.get("plus") as Control
+	_open_refill_popup(kind, anchor)
+
+
+# ---------------------------------------------------------------------------
+# 購買浮窗（TASK 02-D）：小型、錨在＋號上方、同時只開一個
+# ---------------------------------------------------------------------------
+
+func _open_refill_popup(kind: String, anchor: Control) -> void:
+	_close_refill_popup()
+	var popup: Control = RefillShopPopupScript.new()
+	popup.call("setup", kind, _fishing, anchor)
+	popup.connect("buy_requested", _on_refill_buy_requested)
+	popup.connect("closed", func() -> void:
+		if _refill_popup == popup:
+			_refill_popup = null
+	)
+	# 開在彈窗層：蓋在工具列之上但不會推擠版面，導覽列與魚群照常運作。
+	if not UIBridge.open_modal(self, popup):
+		add_child(popup)
+	_refill_popup = popup
+
+
+func _close_refill_popup() -> void:
+	if _refill_popup != null and is_instance_valid(_refill_popup):
+		_refill_popup.queue_free()
+	_refill_popup = null
+
+
+## 連續買 groups 組：每一組各自走系統既有的一次購買（價格階梯由 RefillShop 決定）。
+func _on_refill_buy_requested(kind: String, groups: int) -> void:
+	if _fishing == null:
+		return
+	var bought := 0
+	var added := 0
+	var gold_paid := 0
+	var heart_paid := 0
+	var reason := ""
+	for _i in range(maxi(1, groups)):
+		var result: Dictionary = _fishing.call(
+			"buy_net_refill" if kind == "net" else "buy_refill") as Dictionary
+		if not bool(result.get("ok", false)):
+			reason = str(result.get("reason", "購買失敗"))
+			break
+		bought += 1
+		if str(result.get("currency", "gold")) == "gold":
+			gold_paid += int(result.get("paid", 0))
+		else:
+			heart_paid += int(result.get("paid", 0))
+		if kind == "net":
+			added += int(result.get("amount", 0))
+		else:
+			added += int(_fishing.call("get_refill_amount"))
+
+	_refresh()
+	if _refill_popup != null and is_instance_valid(_refill_popup):
+		_refill_popup.call("refresh_content")
+	if bought <= 0:
+		toast(reason if reason != "" else "購買失敗")
+		return
+
+	var parts := PackedStringArray()
+	if gold_paid > 0:
+		parts.append("金幣 %d" % gold_paid)
+	if heart_paid > 0:
+		parts.append("愛心幣 %d" % heart_paid)
+	var paid_text := " ＋ ".join(parts) if parts.size() > 0 else "免費"
+	var what := "漁網" if kind == "net" else "魚叉"
+	var done := bought >= maxi(1, groups)
+	var text := "%s +%d（付 %s）" % [what, added, paid_text]
+	if not done:
+		text += "，本次只買到 %d 組：%s" % [bought, reason]
+	toast(text)
+	# 全部成功就自動收起；中途失敗時保留浮窗，玩家還看得到剩餘次數與價錢。
+	if done:
+		_close_refill_popup()
 
 
 ## 下方的升級／道具卡：獨立小捲動區，不影響池塘吃滿高度。
@@ -280,6 +359,7 @@ func on_page_shown() -> void:
 
 
 func on_page_hidden() -> void:
+	_close_refill_popup()
 	if _net_dragging:
 		_net_dragging = false
 		_net_drag_valid = false
