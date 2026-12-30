@@ -34,8 +34,10 @@ const UPGRADE_BTN_HEIGHT: float = 52.0
 func _build_body() -> void:
 	_fishing = get_node_or_null("/root/FishingSystem")
 
-	# 標題列由基底建立；? 由 header_actions() 緊貼在「漁港」右側同一行。
-	build_header()
+	# 內嵌在 ModuleHub（頁籤＝船塢／捕魚）時，標題與頁籤由外框提供；
+	# 這裡不再建空的標題列，否則上方會多一條只有留白、沒有文字的列。
+	if not embedded:
+		build_header()
 
 	# 版面（owner 2026-12-02 定案）：
 	#   標題＋? → 池塘 → 次數列（魚叉／魚網／撒網）→ 升級 → 道具
