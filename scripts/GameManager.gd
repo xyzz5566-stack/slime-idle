@@ -33,6 +33,12 @@ const SAVE_TMP_PATH: String = "user://savegame.tmp"
 const SAVE_MAGIC: String = "SID1"
 const SAVE_VERSION: int = 4
 const SAVE_XOR_KEY: String = "SlimeIdle_SaveKey_v1_2026"
+## 測試模式（TASK 07-E）獨立存檔：dev_config.json 開啟 test_unlimited_resources 後，
+## 存讀一律改走這三個檔，正式存檔 savegame.* 完全不會被測試資源污染。
+## 用同層不同檔名（不開子目錄）是因為 Web／IndexedDB 對子目錄寫入不穩定。
+const TEST_SAVE_PATH: String = "user://dev_savegame.dat"
+const TEST_SAVE_BACKUP_PATH: String = "user://dev_savegame.bak"
+const TEST_SAVE_TMP_PATH: String = "user://dev_savegame.tmp"
 
 const BALANCE_CONFIG_PATH: String = "res://data/balance_config.json"
 const COSMETICS_DATA_PATH: String = "res://data/cosmetics.json"
@@ -51,6 +57,8 @@ const CLOCK_ROLLBACK_TOLERANCE: float = 60.0
 
 ## 測試模式愛心幣存量（data/dev_config.json 的 unlimited_hearts）。
 const HEART_COINS_TEST_CAP: int = 999999
+## 測試模式資源存量：金幣、愛心幣與升級用貨物一律補到這個值。
+const TEST_RESOURCE_CAP: int = 999999
 # 後追機制門檻與係數（可用 balance_config.json 覆寫）
 const RANK_THRESHOLD: int = 50
 const CATCHUP_RATIO: float = 0.8      # rank50 的 80% 作為追趕上限
@@ -202,6 +210,13 @@ var _dev_log_accum: float = 0.0
 ## 測試模式：愛心幣無限。由 data/dev_config.json 的 unlimited_hearts 控制，
 ## 開啟時可直接點愛心幣補滿；上架前把該欄位改回 false。
 var unlimited_hearts: bool = false
+## 測試模式（TASK 07-E）：無限金幣／愛心幣／升級貨物，且存檔走獨立檔案。
+## 由 data/dev_config.json 的 test_unlimited_resources 控制，預設 false。
+var test_unlimited_resources: bool = false
+## 目前實際使用的存檔路徑（測試模式下指向 dev_savegame.*）。
+var _save_path: String = SAVE_PATH
+var _save_backup_path: String = SAVE_BACKUP_PATH
+var _save_tmp_path: String = SAVE_TMP_PATH
 
 
 # ============================================================================
@@ -232,9 +247,35 @@ func _ready() -> void:
 
 ## 測試模式的錢包（愛心幣補滿）。放在 reset 之後，才不會被預設值蓋掉。
 func _apply_dev_inventory() -> void:
+	# TASK 07-E：測試資源全補滿（金幣／愛心幣／升級貨物）。
+	# 只在測試存檔生效，正式存檔的數值不會被寫回。
+	if test_unlimited_resources:
+		_fill_test_resources()
+		return
 	if not unlimited_hearts:
 		return
 	inventory["heart_coins"] = HEART_COINS_TEST_CAP
+
+
+## 測試資源補滿：金幣與所有「升級可能會用到」的資源都拉到上限。
+## 只改記憶體中的 inventory；因為存檔已切到 dev_savegame.*，正式存檔不受影響。
+func _fill_test_resources() -> void:
+	for key: String in inventory.keys():
+		inventory[key] = maxi(int(inventory.get(key, 0)), TEST_RESOURCE_CAP)
+	inventory["gold"] = TEST_RESOURCE_CAP
+	inventory["heart_coins"] = TEST_RESOURCE_CAP
+	_dirty = true
+	inventory_changed.emit(inventory.duplicate(true))
+	print("[DEV] 測試模式：資源全滿（金幣／愛心幣／貨物 %d）" % TEST_RESOURCE_CAP)
+
+
+## 測試資源按鈕（設定面板的「資源全滿」入口呼叫）。
+## 非測試模式一律回 false，正式版不會有任何行為。
+func refill_test_resources() -> bool:
+	if not test_unlimited_resources:
+		return false
+	_fill_test_resources()
+	return true
 
 
 ## 由 UIRoot（場景樹最後一個節點）在啟動後呼叫：此刻所有 autoload 都已 _ready
@@ -368,9 +409,24 @@ func _load_dev_config() -> void:
 	dev_time_scale = 1.0
 	dev_log_interval = 600.0
 
+	test_unlimited_resources = false
+	_save_path = SAVE_PATH
+	_save_backup_path = SAVE_BACKUP_PATH
+	_save_tmp_path = SAVE_TMP_PATH
+
 	var cfg := read_json_file(DEV_CONFIG_PATH)
 	if cfg.is_empty():
 		return
+
+	# TASK 07-E：測試資源（金幣／愛心幣／升級貨物／魚叉漁網）。
+	# 這一步必須在 load_game() 之前，存讀路徑才會即時切到獨立測試檔。
+	test_unlimited_resources = bool(cfg.get("test_unlimited_resources", false))
+	if test_unlimited_resources:
+		_save_path = TEST_SAVE_PATH
+		_save_backup_path = TEST_SAVE_BACKUP_PATH
+		_save_tmp_path = TEST_SAVE_TMP_PATH
+		# 魚叉／漁網補滿由 FishingSystem 讀同一個旗標處理（見 apply_test_refill）。
+		print("[DEV] 測試模式：使用獨立存檔 %s（正式存檔不受影響）" % TEST_SAVE_PATH)
 
 	unlimited_hearts = bool(cfg.get("unlimited_hearts", false))
 	if unlimited_hearts:
@@ -1405,6 +1461,13 @@ func spend_resource(resource_key: String, amount: int) -> bool:
 		inventory_changed.emit(inventory.duplicate(true))
 		return true
 
+	# 測試模式（TASK 07-E）：任何資源只驗不扣，升級／商店可以連點。
+	if test_unlimited_resources:
+		inventory[resource_key] = maxi(int(inventory.get(resource_key, 0)), TEST_RESOURCE_CAP)
+		_dirty = true
+		inventory_changed.emit(inventory.duplicate(true))
+		return true
+
 	var current := int(inventory.get(resource_key, 0))
 	if current < amount:
 		return false
@@ -1419,6 +1482,8 @@ func has_resources(costs: Dictionary) -> bool:
 	for key: Variant in costs.keys():
 		if unlimited_hearts and str(key) == "heart_coins":
 			continue
+		if test_unlimited_resources:
+			continue
 		if int(inventory.get(str(key), 0)) < int(_read_number(costs, key, 0.0)):
 			return false
 	return true
@@ -1426,6 +1491,9 @@ func has_resources(costs: Dictionary) -> bool:
 
 ## 點愛心幣補滿（測試模式用；非測試模式回 false）。
 func refill_heart_coins() -> bool:
+	if test_unlimited_resources:
+		_fill_test_resources()
+		return true
 	if not unlimited_hearts:
 		return false
 	inventory["heart_coins"] = HEART_COINS_TEST_CAP
@@ -1750,6 +1818,7 @@ func get_equipped_appearance() -> Dictionary:
 func save_game() -> bool:
 	var now := _now()
 	time_high_water = maxf(time_high_water, now)
+	_sync_save_paths()
 
 	# 讓子系統先把最新狀態推進 _save_sections。
 	game_saving.emit()
@@ -1772,17 +1841,31 @@ func save_game() -> bool:
 
 
 func load_game() -> bool:
-	if _load_from_path(SAVE_PATH):
+	_sync_save_paths()
+	if _load_from_path(_save_path):
 		game_loaded.emit()
 		return true
 
-	if FileAccess.file_exists(SAVE_BACKUP_PATH):
+	if FileAccess.file_exists(_save_backup_path):
 		push_warning("GameManager: 主要存檔不可用，改用備援存檔。")
-		if _load_from_path(SAVE_BACKUP_PATH):
+		if _load_from_path(_save_backup_path):
 			game_loaded.emit()
 			return true
 
 	return false
+
+
+## 測試模式下把存檔路徑指向獨立檔（TASK 07-E）。
+## 不用 dev_reload_config 也安全：旗標為 false 時永遠是正式路徑。
+func _sync_save_paths() -> void:
+	if test_unlimited_resources:
+		_save_path = TEST_SAVE_PATH
+		_save_backup_path = TEST_SAVE_BACKUP_PATH
+		_save_tmp_path = TEST_SAVE_TMP_PATH
+	else:
+		_save_path = SAVE_PATH
+		_save_backup_path = SAVE_BACKUP_PATH
+		_save_tmp_path = SAVE_TMP_PATH
 
 
 # --- 子系統存檔區塊 API ------------------------------------------------
@@ -1920,6 +2003,9 @@ func _apply_save_data(data: Dictionary) -> void:
 	# 測試模式：讀檔不能把愛心幣蓋回舊值（否則開墾又會點不動）。
 	if unlimited_hearts:
 		inventory["heart_coins"] = HEART_COINS_TEST_CAP
+	# 測試資源（TASK 07-E）：讀檔後同樣補滿，避免重開後又要重按。
+	if test_unlimited_resources:
+		_fill_test_resources()
 
 	var cosmetics_data: Variant = data.get("cosmetics", {})
 	if typeof(cosmetics_data) == TYPE_DICTIONARY:
@@ -1999,7 +2085,8 @@ func _migrate(data: Dictionary, from_version: int) -> Dictionary:
 
 ## 測試用：刪除所有存檔。
 func delete_save() -> void:
-	for path: String in [SAVE_PATH, SAVE_BACKUP_PATH, SAVE_TMP_PATH]:
+	for path: String in [SAVE_PATH, SAVE_BACKUP_PATH, SAVE_TMP_PATH,
+			TEST_SAVE_PATH, TEST_SAVE_BACKUP_PATH, TEST_SAVE_TMP_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
 
@@ -2009,7 +2096,7 @@ func delete_save() -> void:
 # ============================================================================
 
 func _write_atomic(text: String) -> bool:
-	var file := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(_save_tmp_path, FileAccess.WRITE)
 	if file == null:
 		push_error("GameManager: 無法建立暫存檔（錯誤碼 %d）" % FileAccess.get_open_error())
 		return false
@@ -2021,38 +2108,38 @@ func _write_atomic(text: String) -> bool:
 
 	if write_error != OK:
 		push_error("GameManager: 暫存檔寫入失敗（錯誤碼 %d）" % write_error)
-		DirAccess.remove_absolute(SAVE_TMP_PATH)
+		DirAccess.remove_absolute(_save_tmp_path)
 		return false
 
 	# 先將舊檔轉為備援，再把 tmp 換成正式檔。
-	if FileAccess.file_exists(SAVE_PATH):
-		if FileAccess.file_exists(SAVE_BACKUP_PATH):
+	if FileAccess.file_exists(_save_path):
+		if FileAccess.file_exists(_save_backup_path):
 			# Web（Emscripten IndexedDB）下直接覆蓋 rename 可能失敗，
 			# 先確實刪掉目標再改名。
-			var backup_err := DirAccess.remove_absolute(SAVE_BACKUP_PATH)
-			if backup_err != OK and FileAccess.file_exists(SAVE_BACKUP_PATH):
+			var backup_err := DirAccess.remove_absolute(_save_backup_path)
+			if backup_err != OK and FileAccess.file_exists(_save_backup_path):
 				push_warning("GameManager: 無法移除舊備援檔（錯誤碼 %d）。" % backup_err)
-		if DirAccess.rename_absolute(SAVE_PATH, SAVE_BACKUP_PATH) != OK:
+		if DirAccess.rename_absolute(_save_path, _save_backup_path) != OK:
 			# rename 失敗時退回「複製內容」：至少保住一份可用備援。
-			if not _copy_file(SAVE_PATH, SAVE_BACKUP_PATH):
+			if not _copy_file(_save_path, _save_backup_path):
 				push_warning("GameManager: 備援存檔更新失敗，繼續嘗試寫入主檔。")
 
 	# 主檔若還在（備援流程失敗），先移除才能 rename，否則 WASM 會擋。
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(SAVE_PATH)
+	if FileAccess.file_exists(_save_path):
+		DirAccess.remove_absolute(_save_path)
 
-	if DirAccess.rename_absolute(SAVE_TMP_PATH, SAVE_PATH) != OK:
+	if DirAccess.rename_absolute(_save_tmp_path, _save_path) != OK:
 		# rename 失敗（例如跨檔案系統）：退回直接寫入。
-		var fallback := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		var fallback := FileAccess.open(_save_path, FileAccess.WRITE)
 		if fallback == null:
 			push_error("GameManager: 無法寫入主存檔（錯誤碼 %d）" % FileAccess.get_open_error())
-			DirAccess.remove_absolute(SAVE_TMP_PATH)
+			DirAccess.remove_absolute(_save_tmp_path)
 			return false
 		fallback.store_string(text)
 		fallback.flush()
 		var fallback_error := fallback.get_error()
 		fallback.close()
-		DirAccess.remove_absolute(SAVE_TMP_PATH)
+		DirAccess.remove_absolute(_save_tmp_path)
 		return fallback_error == OK
 
 	return true

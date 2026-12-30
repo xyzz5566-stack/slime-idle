@@ -82,7 +82,36 @@ func _build_content(box: VBoxContainer) -> void:
 	fishing_btn.pressed.connect(_on_fishing_help)
 	box.add_child(fishing_btn)
 
+	_build_test_section(box)
 	_refresh()
+
+
+## 測試資源入口（TASK 07-E）：只在 data/dev_config.json 開啟
+## test_unlimited_resources 時才出現，正式版（預設 false）完全看不到這兩顆按鈕。
+func _build_test_section(box: VBoxContainer) -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	if gm == null or not bool(gm.get("test_unlimited_resources")):
+		return
+	box.add_child(UIStyle.hsep(2, Color(0, 0, 0, 0.10)))
+	box.add_child(UIStyle.label("測試資源（僅測試版）", 24, UIStyle.TEXT_MUTED))
+	var refill_res := UIStyle.button("資源全滿", UIStyle.GOLD, UIStyle.TEXT_DARK, 30)
+	refill_res.pressed.connect(_on_test_refill_resources)
+	box.add_child(refill_res)
+	var refill_tools := UIStyle.button("魚叉／漁網補滿", UIStyle.MINT, UIStyle.TEXT_DARK, 30)
+	refill_tools.pressed.connect(_on_test_refill_tools)
+	box.add_child(refill_tools)
+
+
+func _on_test_refill_resources() -> void:
+	var gm := get_node_or_null("/root/GameManager")
+	if gm != null and gm.has_method("refill_test_resources"):
+		gm.call("refill_test_resources")
+
+
+func _on_test_refill_tools() -> void:
+	var fishing := get_node_or_null("/root/FishingSystem")
+	if fishing != null and fishing.has_method("refill_all_for_test"):
+		fishing.call("refill_all_for_test")
 
 
 ## 關掉本彈窗，再把漁港玩法說明掛到同一層（ModalLayer），沿用原有內容。

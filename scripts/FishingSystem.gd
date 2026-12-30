@@ -267,6 +267,31 @@ func _ready() -> void:
 		if bool(_gm.call("is_game_ready")):
 			_restore_from_save()
 
+	# 測試資源要在還原存檔之後才補，否則會被存檔裡的舊次數蓋回去。
+	_apply_test_refill()
+
+
+## 測試模式（TASK 07-E）：魚叉／漁網一鍵補滿。
+## 只在 GameManager.test_unlimited_resources 為 true 時動作，
+## 正式版該旗標永遠 false（dev_config.json 預設值），這段等於不存在。
+func _apply_test_refill() -> void:
+	if _gm == null or not bool(_gm.get("test_unlimited_resources")):
+		return
+	refill_all_for_test()
+
+
+## 把魚叉與漁網直接補到目前上限（測試按鈕與啟動時共用）。
+func refill_all_for_test() -> bool:
+	if _gm == null or not bool(_gm.get("test_unlimited_resources")):
+		return false
+	spear_count = float(get_spear_max())
+	net_count = float(get_net_max())
+	spears_changed.emit(get_spear_count(), get_spear_max())
+	nets_changed.emit(get_net_count(), get_net_max())
+	if _gm != null:
+		_gm.call("mark_dirty")
+	return true
+
 
 func _process(delta: float) -> void:
 	_tick_pools()
