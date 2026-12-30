@@ -48,6 +48,14 @@ func _auto_tab_label() -> String:
 	return "掛機"
 
 
+## 子類別覆寫：上方分頁列左右留白（px）。
+## 0＝沿用舊行為：整列靠左拉伸，右側由 add_below_header 保留
+## UIPage.CORNER_RESERVE_W 避開右上圓形快捷鍵（其他模組原樣不動）。
+## 覆寫成正值＝左右對稱留白，分頁鍵等寬置中，右側不再多一塊單邊空白。
+func _tab_row_side_inset() -> int:
+	return 0
+
+
 var _header: HBoxContainer = null
 
 
@@ -60,7 +68,6 @@ func _build_body() -> void:
 	# （右側又是上方圓形快捷鍵的地盤，兩者疊在一起會互相干擾）。
 	var seg := HBoxContainer.new()
 	seg.add_theme_constant_override("separation", 10)
-	add_below_header(seg, 1)
 
 	for entry: Array in [["auto", _auto_tab_label()], ["play", _play_tab_label()]]:
 		var key := str(entry[0])
@@ -69,6 +76,8 @@ func _build_body() -> void:
 		btn.pressed.connect(_switch_to.bind(key))
 		seg.add_child(btn)
 		_tab_buttons[key] = btn
+
+	_place_tab_row(seg)
 
 
 	# 兩份內容疊在同一個容器（用 full-rect 疊層），只切 visibility。
@@ -105,6 +114,25 @@ func _build_body() -> void:
 
 	_current = _default_tab()
 	_switch_to(_current)
+
+
+## 把分頁列插到標題下方（index 1）。
+func _place_tab_row(seg: Control) -> void:
+	var inset := _tab_row_side_inset()
+	if inset <= 0:
+		add_below_header(seg, 1)
+		return
+	if embedded:
+		seg.free()
+		return
+	# 對稱留白時不能走 add_below_header：它固定只加 176px 右邊距，
+	# 會讓整組分頁鍵被推向左、右側留下一塊不對稱空白。
+	var wrap := MarginContainer.new()
+	wrap.add_theme_constant_override("margin_left", inset)
+	wrap.add_theme_constant_override("margin_right", inset)
+	wrap.add_child(seg)
+	_column.add_child(wrap)
+	_column.move_child(wrap, 1)
 
 
 ## 內層玩法頁若有「緊貼標題」的小按鈕（? 說明），搬到外框標題列上，

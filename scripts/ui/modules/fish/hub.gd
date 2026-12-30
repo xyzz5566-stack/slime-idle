@@ -23,3 +23,11 @@ func _play_tab_label() -> String:
 
 func _auto_tab_label() -> String:
 	return "船塢"
+
+
+## 漁港分頁列：左右對稱留白，兩顆分頁鍵等寬置中。
+## 舊版只靠 add_below_header 的 176px 右邊距避開右上圓形鍵，
+## 整組分頁鍵被推向左，右側留下一塊沒用到的空白。
+## 圓形鍵在 y=54~166，分頁列在其下方，不會被蓋到，所以改成左右同寬留白。
+func _tab_row_side_inset() -> int:
+	return 32
