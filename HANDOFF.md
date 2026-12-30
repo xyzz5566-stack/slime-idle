@@ -80,7 +80,8 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 | 03-A | 5611960 | 連擊核心邏輯（成功／失敗 3 次／10 秒閒置／單次結算／第 7 次 golden 入口） | 已提交，未實機驗收 |
 | 03-B | d0be76f | 黃金時間：第 7 次成功啟動 10 秒、成功重設、3 次失敗終止、素材 ×2、三顆事件訊號 | 已提交，未實機驗收 |
 | 04-A | 3ad6ab5 | 連擊視覺：捕獲點水花＋短暫連擊數字，段位加強、上限封頂、不攔觸控 | 已提交，未實機驗收 |
-| 04-B | 本輪 | 黃金時間特效（啟動／刷新／柔光／淡出）＋捕魚與黃金音效 | 已提交，未實機驗收 |
+| 04-B | a73e9e9 | 黃金時間特效（啟動／刷新／柔光／淡出）＋捕魚與黃金音效 | 已提交，未實機驗收 |
+| 05 | 本輪 | 集中靜態驗收（28 項通過／3 項修正），紀錄見 `docs/ACCEPTANCE_fishing_v2.md` | 已提交，待 Owner 批准測試版部署 |
 
 ### 已完成
 - 02-D：浮窗顯示組數（－／組數／＋，1～10 組）、補充數量、總價、今日剩餘金幣次數；
@@ -201,6 +202,20 @@ git rev-parse origin/main origin/gh-pages origin/candidate/slime-throw-integrati
 - 靜態驗證（Python 複刻）：啟動 rings=1／parts=12／banner=1.1；柔光 0.5 秒內到 1.0；
   刷新只加金環不動粒子；刷新 20 次金環仍 ≤4；結束後粒子／金環／橫幅立即歸零、柔光 0.7 秒淡到 0；
   非黃金時刷新無效；8 條同瞬間只播 1 聲；pitch 上限 1.6；combo=1 時 pitch 1.0。兩檔括號平衡 0、無亂碼、JSON 可解析。
+
+### TASK 05（2026-12-30）：捕魚改版整合驗收（靜態）
+- 完整紀錄：`docs/ACCEPTANCE_fishing_v2.md`（28 項通過、4 項修正、9 項待實機、素材缺口）。
+- **修正 F1（重要）**：捕魚音效原本會被播兩次——`AudioSystem` 已綁 `fish_shot`→`catch_fish()`，
+  04-B 又在 `page.gd` 綁 `fish_shot` 用連擊換 pitch，同一條魚兩個音高同時響。
+  改為音效**只留在 `AudioSystem`**，並改綁 `combo_changed`：一次有效操作只發一次（多魚天生不疊播），
+  且帶的是結算後的連擊數（pitch 不會落後一級）；`pos == Vector2.ZERO`（失敗／歸零／逾時）不播。
+  移除 `page.gd` 的 `_on_fish_shot_sfx` 與 `_last_catch_sfx_at`。
+- **修正 F2（重要）**：`FishingUpgradeCards` 用單一 2 參數 `_on_changed` 接 `spear_changed`(3 參數)，
+  emit 時參數不符會報錯、升級列不刷新。拆成 `_on_spear_changed`／`_on_net_changed`／`_on_item_changed`。
+- 修正 F3：`page.gd` 檔頭註解仍寫「→ 升級 → 道具」，已改成現況（升級／道具在船塢）。
+- 複核 F4：`FishingField` 4 處陣列上限皆已是 `remove_at(0)`（04-B 已修），無殘留 `slice()`。
+- 未改動任何玩法數值、經濟數值、存檔結構；`combo_chain`／`golden_*` 皆為執行期狀態，不寫入存檔。
+- 未執行 Godot、未匯出、未部署、未觸碰 `main`／`gh-pages`。
 
 ### 未驗項目（02-E）
 - 未執行 Godot、未雲端匯出、未實機試玩：船塢新卡片的實際版面（字寬／換行）、

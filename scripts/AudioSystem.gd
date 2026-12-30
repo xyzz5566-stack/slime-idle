@@ -48,8 +48,18 @@ func _connect_sources() -> void:
 		mining.connect("cell_dug", func(_cells: Array) -> void: dig())
 
 	var fishing := get_node_or_null("/root/FishingSystem")
-	if fishing != null and fishing.has_signal("fish_shot"):
-		fishing.connect("fish_shot", func(_fish: Dictionary, _g: Dictionary) -> void: catch_fish())
+	if fishing != null and fishing.has_signal("combo_changed"):
+		# 捕魚音效綁 combo_changed 而不是 fish_shot：
+		# 1) fish_shot 是「每條魚」各發一次，一網八條會疊成噪音牆；
+		#    combo_changed 一次有效操作只發一次，天生就是「多魚不重複疊播」。
+		# 2) combo_changed 在結算之後才發，帶的是本次連擊數，
+		#    音調不會落後一級（若用 fish_shot，當下 combo 還是上一發的值）。
+		# pos 非零＝這一發真的捕到魚（失敗／歸零／閒置逾時一律帶 Vector2.ZERO），
+		# 因此「失敗不播放成功音效」也一併由這裡把關。
+		fishing.connect("combo_changed",
+			func(combo: int, _failures: int, pos: Vector2) -> void:
+				if pos != Vector2.ZERO:
+					catch_fish(combo))
 	if fishing != null and fishing.has_signal("species_discovered"):
 		fishing.connect("species_discovered", func(_a: String, _b: String, _c: String) -> void: win())
 
@@ -249,8 +259,13 @@ func dig() -> void:
 	play("dig")
 
 
-func catch_fish() -> void:
-	play("catch")
+## 捕魚成功：連擊越高音調越高（上限 1.6，再高會刺耳也不像同一件事）。
+## combo<=0＝失敗或歸零，不播成功音效。
+func catch_fish(combo: int = 0) -> void:
+	if combo <= 0:
+		return
+	var pitch := 1.0 + minf(0.6, float(maxi(0, combo - 1)) * 0.05)
+	play("catch", pitch)
 
 
 func cook() -> void:

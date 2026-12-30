@@ -13,7 +13,8 @@ const TOOL_ICON_SIZE: float = 42.0
 ## ============================================================================
 ## fish/page.gd — 漁港頁（無限池塘，v2）
 ##
-## 版面：池塘（點水面就射）＋底部極簡工具列 → 升級 → 道具
+## 版面：池塘吃滿剩餘高度＋底部極簡工具列（魚叉｜漁網）。
+## 升級／永久道具在船塢、音訊與教學在全域設定，本頁不含任何捲動區。
 ## 沒有「開始／結束」：點水面就射魚叉，按「撒網」再點水面就是丟網。
 ## ============================================================================
 
@@ -28,8 +29,6 @@ var _tools: Dictionary = {}
 
 ## 目前開著的購買浮窗（同時只允許一個）。
 var _refill_popup: Control = null
-## 捕魚音效去重（多魚只播一次）
-var _last_catch_sfx_at: float = -999.0
 
 
 func _build_body() -> void:
@@ -320,21 +319,6 @@ func _on_golden_ended(_max_combo: int) -> void:
 		_field.call("play_golden_end")
 
 
-## 捕魚成功音效：連擊越高音調越高，上限 1.6（再高會刺耳、也不像同一件事）。
-## fish_shot 是「每條魚」各發一次，一網八條會疊成噪音牆；
-## 這裡用 60ms 的極短間隔去重，所以一次撒網只會聽到一聲（多魚不重複疊播）。
-func _on_fish_shot_sfx(_fish: Dictionary, _gained: Dictionary) -> void:
-	var now := float(Time.get_ticks_msec()) / 1000.0
-	if now - _last_catch_sfx_at < 0.06:
-		return
-	_last_catch_sfx_at = now
-	var combo := 0
-	if _fishing != null and _fishing.has_method("get_combo"):
-		combo = int(_fishing.call("get_combo"))
-	var pitch := 1.0 + minf(0.6, float(maxi(0, combo - 1)) * 0.05)
-	_play_sfx("catch", pitch)
-
-
 ## 統一的音效出口：缺 AudioSystem 或缺少該 id 時安靜跳過（不報錯、不擋遊戲）。
 func _play_sfx(id: String, pitch: float = 1.0) -> void:
 	var audio := get_node_or_null("/root/AudioSystem")
@@ -384,8 +368,6 @@ func _connect_signals() -> void:
 		_fishing.connect("golden_refreshed", _on_golden_refreshed)
 	if _fishing.has_signal("golden_ended"):
 		_fishing.connect("golden_ended", _on_golden_ended)
-	if _fishing.has_signal("fish_shot"):
-		_fishing.connect("fish_shot", _on_fish_shot_sfx)
 
 
 func _process(_delta: float) -> void:

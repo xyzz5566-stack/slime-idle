@@ -81,12 +81,26 @@ func _build() -> void:
 func _connect_signals() -> void:
 	if _fishing == null:
 		return
-	for sig: String in ["spear_changed", "net_changed", "item_changed"]:
-		if _fishing.has_signal(sig) and not _fishing.is_connected(sig, _on_changed):
-			_fishing.connect(sig, _on_changed)
+	# 三個訊號的參數個數不同（spear_changed 3、net_changed 2、item_changed 2），
+	# 各自接對應 arity 的處理器；共用一個 2 參數 callable 會在 emit 時參數不符而噴錯，
+	# 連帶讓升級列不刷新。
+	if _fishing.has_signal("spear_changed"):
+		_fishing.connect("spear_changed", _on_spear_changed)
+	if _fishing.has_signal("net_changed"):
+		_fishing.connect("net_changed", _on_net_changed)
+	if _fishing.has_signal("item_changed"):
+		_fishing.connect("item_changed", _on_item_changed)
 
 
-func _on_changed(_a: Variant = null, _b: Variant = null) -> void:
+func _on_spear_changed(_level: int, _radius: float, _speed: float) -> void:
+	refresh()
+
+
+func _on_net_changed(_level: int, _radius: float) -> void:
+	refresh()
+
+
+func _on_item_changed(_item_id: String, _owned: int) -> void:
 	refresh()
 
 
